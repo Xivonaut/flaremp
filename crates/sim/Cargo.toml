@@ -1,0 +1,13 @@
+[package]
+name = "flaremp-sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "In-process FLAREMP simulation example"
+
+[lints]
+workspace = true
+
+[dependencies]
+flaremp-core = { path = "../core" }

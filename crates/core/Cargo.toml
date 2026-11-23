@@ -1,0 +1,10 @@
+[package]
+name = "flaremp-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Engine-independent authoritative world core for FLAREMP"
+
+[lints]
+workspace = true
