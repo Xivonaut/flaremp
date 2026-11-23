@@ -43,3 +43,9 @@ flowchart TD
 ## Performance targets (not measured)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.
+
+### Replication baseline recovery and load profile
+
+Replica state is bound to its world session, and only one snapshot is emitted per tick. Keep at most 32 sent/client history entries. Do not reference an acknowledged baseline 32 ticks old or older: emit a complete current view instead, so missing ACKs cannot permanently stall a receiver. `ApplyStatus` distinguishes a stale snapshot from a missing baseline. `request_resync` clears the server replica history without changing session identity or allowing a duplicate tick. The future reliable control channel must authenticate and rate-limit resync requests. The server uses partial selection for the best 512 entities rather than sorting the entire candidate set; tie-breaking remains deterministic by entity identity. This reduces sorting work but still scans the relevant cells; profile before claiming any speedup.
+
+The `load_profile` example constructs 128 players and 10,000 entities and records per-tick P50/P95/P99/max time and snapshot event counts for distributed and dense layouts. It measures local computation, including immediate acknowledgements, without encoding, network transfer or rendering. Run in release mode on declared hardware; separately implement encoded bandwidth, memory, latency, jitter/loss and soak testing. The CI smoke run does five ticks and has no hardware-specific performance threshold.

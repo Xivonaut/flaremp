@@ -11,6 +11,14 @@ cargo test --workspace
 cargo run -p flare-sim
 ```
 
+Run the original synthetic load profile on the target machine:
+
+```sh
+cargo run --release -p flare-sim --example load_profile -- 120
+```
+
+The profile runs 128 synthetic players and 10,000 total entities in distributed and clustered layouts. It prints measured simulation/replication tick percentiles and snapshot event counts. It deliberately does not claim encoded bytes, network latency or process memory until a real transport and OS-specific measurement exist. Linux and Windows CI build and test the same Rust workspace; CI artifacts currently contain the headless simulator only.
+
 `flare-core` owns world state and simulation; `flare-sync` owns interest and replication; `flare-sim` is the standalone verification harness. The production network transport, authentication, visual client and scripting runtime are subsequent milestones. See [architecture](docs/architecture.md), [roadmap](ROADMAP.md) and [security](SECURITY.md).
 
 ## Development

@@ -5,7 +5,9 @@ const ENTER_RADIUS: f32 = 180.0;
 const EXIT_RADIUS: f32 = 210.0;
 const CELL_SIZE: f32 = 210.0;
 const MAX_VISIBLE: usize = 512;
-const HISTORY: usize = 8;
+// At 30 Hz, retain roughly one second of replication history. A delta may
+// only reference a baseline younger than this window, even if ACKs stop.
+const HISTORY: usize = 32;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
@@ -20,6 +22,8 @@ type State = BTreeMap<EntityId, Entity>;
 
 #[derive(Default)]
 pub struct ClientReplica {
+    session: Option<SessionId>,
+    last_sent: Option<u64>,
     visible: BTreeSet<EntityId>,
     sent: VecDeque<(u64, State)>,
     acknowledged: Option<(u64, State)>,
@@ -66,14 +70,18 @@ impl SpatialIndex {
                 }
             }
         }
-        candidates.sort_by(|a, b| {
+        let priority = |a: &(f32, EntityId, Entity), b: &(f32, EntityId, Entity)| {
             // The controlled player must always be included even on a crowded spawn point.
             (a.1 != observer.id)
                 .cmp(&(b.1 != observer.id))
                 .then_with(|| a.0.total_cmp(&b.0))
                 .then_with(|| a.1.cmp(&b.1))
-        });
-        candidates.into_iter().take(MAX_VISIBLE).map(|(_, id, entity)| (id, entity)).collect()
+        };
+        if candidates.len() > MAX_VISIBLE {
+            candidates.select_nth_unstable_by(MAX_VISIBLE, priority);
+            candidates.truncate(MAX_VISIBLE);
+        }
+        candidates.into_iter().map(|(_, id, entity)| (id, entity)).collect()
     }
 }
 
@@ -94,13 +102,19 @@ impl ClientReplica {
         let player = world.session(session)?;
         let observer = world.entities().get(&player.entity)?;
         let tick = world.tick();
-        if self.sent.back().is_some_and(|(last, _)| *last >= tick)
-            || self.acknowledged.as_ref().is_some_and(|(last, _)| *last >= tick) {
+        if self.session.is_some_and(|bound| bound != session) {
+            return None;
+        }
+        self.session = Some(session);
+        if self.last_sent.is_some_and(|last| last >= tick) {
             return None;
         }
         let current = index.relevant(world, observer, &self.visible);
         self.visible = current.keys().copied().collect();
-        let (baseline, upserts, removes) = if let Some((base_tick, base)) = &self.acknowledged {
+        let usable_baseline = self.acknowledged.as_ref().filter(|(base_tick, _)| {
+            tick.saturating_sub(*base_tick) < HISTORY as u64
+        });
+        let (baseline, upserts, removes) = if let Some((base_tick, base)) = usable_baseline {
             let upserts = current.values().filter(|e| base.get(&e.id) != Some(*e)).copied().collect();
             let removes = base.keys().filter(|id| !current.contains_key(*id)).copied().collect();
             (Some(*base_tick), upserts, removes)
@@ -108,6 +122,7 @@ impl ClientReplica {
             (None, current.values().copied().collect(), Vec::new())
         };
         self.sent.push_back((tick, current));
+        self.last_sent = Some(tick);
         while self.sent.len() > HISTORY {
             self.sent.pop_front();
         }
@@ -117,6 +132,14 @@ impl ClientReplica {
     pub fn reset(&mut self) {
         *self = Self::default();
     }
+
+    /// Discard delta history without unbinding the replica from its session.
+    /// The next newer tick sends a full snapshot.
+    pub fn request_resync(&mut self) {
+        self.acknowledged = None;
+        self.sent.clear();
+        self.visible.clear();
+    }
 }
 
 #[derive(Default)]
@@ -125,20 +148,31 @@ pub struct ClientView {
     history: VecDeque<(u64, State)>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApplyStatus {
+    Applied,
+    Stale,
+    MissingBaseline,
+}
+
 impl ClientView {
     pub fn entities(&self) -> Option<&State> {
         self.latest.as_ref().map(|(_, state)| state)
     }
 
     pub fn apply(&mut self, snapshot: &Snapshot) -> bool {
+        self.apply_status(snapshot) == ApplyStatus::Applied
+    }
+
+    pub fn apply_status(&mut self, snapshot: &Snapshot) -> ApplyStatus {
         if self.latest.as_ref().is_some_and(|(tick, _)| snapshot.tick <= *tick) {
-            return false;
+            return ApplyStatus::Stale;
         }
         let mut state = match snapshot.baseline {
             None => State::new(),
             Some(baseline) => {
                 let Some((_, base)) = self.history.iter().find(|(tick, _)| *tick == baseline) else {
-                    return false;
+                    return ApplyStatus::MissingBaseline;
                 };
                 base.clone()
             }
@@ -154,6 +188,6 @@ impl ClientView {
             self.history.pop_front();
         }
         self.latest = Some((snapshot.tick, state));
-        true
+        ApplyStatus::Applied
     }
 }

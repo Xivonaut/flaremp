@@ -1,5 +1,41 @@
 # FLAREMP Roadmap
 
+Status key: **code** = implementation present, verification still required; **planned** = acceptance not reached; **verified** requires a successful exact-commit check and recorded evidence. No measured target is asserted by this roadmap.
+
+## Milestones and acceptance gates
+
+| ID | Milestone | Status | Acceptance gate |
+|---|---|---|---|
+| M01 | Foundation | code | Monorepo, ADRs, tests, Linux/Windows CI and native simulator artifacts; exact commit verified |
+| M02 | Core | code | Dedicated Linux x86_64 host, fixed 30 Hz, single-writer simulation, bounded commands, entity and session identities, graceful shutdown |
+| M03 | Net | planned | Authorized standard encrypted/authenticated transport, version negotiation, independent headless clients, rate/buffer limits, reconnect grace, timeouts |
+| M04 | Sync | code | Confirmed delta baselines, expiration/resync, sequenced inputs, prediction, reconciliation, interpolation, ownership generations and backpressure; deterministic loss tests |
+| M05 | Streaming | code | Spatial index, dimensions, hysteresis, adaptive update rates, priorities, byte budgets, fair aging, dormancy; asynchronous resource/asset streaming and cache integrity |
+| M06 | World | planned | Persistent world, checkpoint/recovery, vehicles, NPCs, traffic, weather and population budget; test instances and scoped ownership |
+| M07 | Client | planned | Primary Windows x86_64 client/launcher, secondary Linux where feasible; smoothing, asynchronous streaming, resource cache, voice/funk/phone, HTML/CSS/TypeScript UI, signed updates with rollback, crash recovery/reconnect and performance overlay |
+| M08 | Guard | planned | Server-side authorization and validation, resource isolation, permissions, execution limits, auditable admin actions; defensive tests |
+| M09 | SDK | planned | Typed, versioned SDK, resource manifests/dependencies, examples, self-hosted third-party mods and config-selectable gamemodes, isolated hot reload |
+| M10 | Studio | planned | Live world editor with role checks/undo, visual entity inspector, resource CPU/RAM/network profiler, replay debugger, synthetic load tests, FLARE Sandbox, isolated developer tooling for owned instances |
+| M11 | Platform | planned | Registry, account management, privacy-friendly optional cross-server identity, server browser, native localization, signed/reviewed resource marketplace, FLARE Insights aggregated analytics |
+| M12 | Mesh | planned | Sharding with single authority and generation-fenced handover, seamless reconnect, migration/export/import, auditable revisions and recovery, synthetic multi-process verification |
+| M13 | Reallife | planned | First official modular gamemode after infrastructure acceptance; real-life simulation requirements below |
+| M14 | Game integration | planned / conditional | Only after release and availability of a supported authorized interface. No leaked files, proprietary assets, reverse engineering, intrusion or bypass; synthetic simulator remains independent |
+| M15 | Web Experience | planned | Responsive original FLAREMP website after core milestones, original city/coastal visuals, neon/sunset palette, animated explanations of streaming/sync/mesh, Windows/Linux downloads only if available, SDK/mods/Reallife/docs, accessibility/reduced motion, mobile performance and SEO; no official affiliation or Rockstar assets; locally tested, no public deployment |
+
+## Performance acceptance
+
+Measure server simulation plus replication tick duration (P50/P95/P99), encoded bytes per client, replication latency and process memory on declared hardware. Distinguish protocol estimates from actual wire bandwidth. Separate crowded and geographically distributed original synthetic worlds. Targets (unverified): 128 concurrent players, 10,000 entities, 30 Hz, P99 <25 ms, 5% packet loss and up to 250 ms latency, 1,000 synthetic clients across test deployments, and 72-hour soak without unbounded growth. Include deterministic jitter, duplicates, reordering, reconnect, baseline expiry and ownership handover. Do not advance infrastructure acceptance until evidence exists.
+
+## Reallife acceptance
+
+After infrastructure/SDK acceptance, load the first official gamemode solely by configuration. Its independently testable resources cover character creation, inventory, real estate, government/elections/laws, treasury/taxes, dynamic weather, jobs/qualifications, companies/employment, supply chains/trade, gangs/factions, clubs/associations, banks, insurance and a persistent player-driven economy. Economy transactions must be atomic, idempotent and auditable; no real-money transactions. Use original synthetic assets and scenarios. Server operators can replace or disable resources through validated manifests and configuration.
+
+## Current implementation scope
+
+The initial core, interest filtering and snapshot/delta simulator exist. The current increment adds bounded baseline aging and explicit resync, per-session replica binding, partial selection in crowded streaming, regression tests, a reproducible local 128-player/10,000-entity load profile and a Linux/Windows CI matrix. These are code changes, not verified performance results or production networking; the prior CI result failed without accessible job logs. Native artifacts are simulator-only until dedicated server/client binaries exist.
+
+## Detailed staged dependencies
+
 The infrastructure is the priority. The first Reallife gamemode follows only once the infrastructure has reached the acceptance gate below.
 
 | Priority | Milestone | Acceptance |

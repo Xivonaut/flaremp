@@ -6,14 +6,33 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: linux-x86_64
+            binary: target/release/flare-sim
+          - os: windows-latest
+            artifact: windows-x86_64
+            binary: target/release/flare-sim.exe
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Install stable Rust tools
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
       - name: Test
-        run: cargo test --workspace
+        run: cargo +stable test --workspace
       - name: Simulator smoke test
-        run: cargo run -p flare-sim
+        run: cargo +stable run -p flare-sim
       - name: Lint
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo +stable clippy --workspace --all-targets -- -D warnings
+      - name: Build native simulator
+        run: cargo +stable build --release --workspace
+      - name: Synthetic load-profile smoke test
+        run: cargo +stable run --release -p flare-sim --example load_profile -- 5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flare-sim-${{ matrix.artifact }}
+          path: ${{ matrix.binary }}
+          if-no-files-found: error

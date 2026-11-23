@@ -1,5 +1,5 @@
 use flare_core::{AccountId, CharacterId, ConnectionId, Input, SessionId, Vec3, World, WorldError};
-use flare_sync::{ClientReplica, ClientView, SpatialIndex};
+use flare_sync::{ApplyStatus, ClientReplica, ClientView, SpatialIndex};
 
 fn join(world: &mut World, id: u64, dimension: u32, x: f32) -> SessionId {
     world.join(AccountId(id), ConnectionId(id), CharacterId(id), dimension, Vec3::new(x, 0.0, 0.0)).unwrap()
@@ -72,4 +72,66 @@ fn lost_delta_does_not_corrupt_confirmed_baseline() {
     assert!(replica.acknowledge(latest.tick));
     let id = world.session(a).unwrap().entity;
     assert_eq!(view.entities().unwrap()[&id], world.entities()[&id]);
+}
+
+#[test]
+fn expired_baseline_recovers_even_when_acknowledgements_stop() {
+    let mut world = World::default();
+    let a = join(&mut world, 1, 0, 0.0);
+    let mut replica = ClientReplica::default();
+    let mut view = ClientView::default();
+    let first = replica.snapshot(&world, &SpatialIndex::build(&world), a).unwrap();
+    assert!(view.apply(&first));
+    assert!(replica.acknowledge(first.tick));
+    let mut saw_full = false;
+    for sequence in 1..=80 {
+        world.move_input(a, Input { sequence, x: 1.0, y: 0.0 }).unwrap();
+        world.step();
+        let snapshot = replica.snapshot(&world, &SpatialIndex::build(&world), a).unwrap();
+        saw_full |= snapshot.baseline.is_none();
+        assert_eq!(view.apply_status(&snapshot), ApplyStatus::Applied);
+        let id = world.session(a).unwrap().entity;
+        assert_eq!(view.entities().unwrap()[&id], world.entities()[&id]);
+    }
+    assert!(saw_full);
+}
+
+#[test]
+fn explicit_resync_and_session_binding() {
+    let mut world = World::default();
+    let a = join(&mut world, 1, 0, 0.0);
+    let b = join(&mut world, 2, 1, 0.0);
+    let mut replica = ClientReplica::default();
+    let first = replica.snapshot(&world, &SpatialIndex::build(&world), a).unwrap();
+    assert!(replica.acknowledge(first.tick));
+    world.step();
+    assert!(replica.snapshot(&world, &SpatialIndex::build(&world), b).is_none());
+    let delta = replica.snapshot(&world, &SpatialIndex::build(&world), a).unwrap();
+    // A fresh view has not received the referenced full snapshot.
+    let mut view = ClientView::default();
+    assert_eq!(view.apply_status(&delta), ApplyStatus::MissingBaseline);
+    replica.request_resync();
+    assert!(replica.snapshot(&world, &SpatialIndex::build(&world), a).is_none());
+    world.step();
+    let full = replica.snapshot(&world, &SpatialIndex::build(&world), a).unwrap();
+    assert_eq!(full.baseline, None);
+    assert!(view.apply(&full));
+    assert_eq!(view.apply_status(&full), ApplyStatus::Stale);
+    assert_eq!(view.entities().unwrap().len(), 1);
+}
+
+#[test]
+fn crowded_streaming_keeps_own_entity_and_nearest_objects() {
+    let mut world = World::default();
+    let a = join(&mut world, 1, 0, 0.0);
+    let own = world.session(a).unwrap().entity;
+    let near = world.spawn_object(0, Vec3::new(1.0, 0.0, 0.0)).unwrap();
+    for _ in 0..600 {
+        world.spawn_object(0, Vec3::new(100.0, 0.0, 0.0)).unwrap();
+    }
+    let mut replica = ClientReplica::default();
+    let snapshot = replica.snapshot(&world, &SpatialIndex::build(&world), a).unwrap();
+    assert_eq!(snapshot.upserts.len(), 512);
+    assert!(snapshot.upserts.iter().any(|entity| entity.id == own));
+    assert!(snapshot.upserts.iter().any(|entity| entity.id == near));
 }
