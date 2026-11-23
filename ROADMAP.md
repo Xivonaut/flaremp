@@ -32,7 +32,7 @@ After infrastructure/SDK acceptance, load the first official gamemode solely by 
 
 ## Current implementation scope
 
-The initial core, interest filtering and snapshot/delta simulator exist. The current increment adds bounded baseline aging and explicit resync, per-session replica binding, partial selection in crowded streaming, regression tests, a reproducible local 128-player/10,000-entity load profile and a Linux/Windows CI matrix. These are code changes, not verified performance results or production networking; the prior CI result failed without accessible job logs. Native artifacts are simulator-only until dedicated server/client binaries exist.
+The initial core, interest filtering and snapshot/delta simulator exist. Local Linux verification now passes seven integration tests, formatting, Clippy, release build and simulator smoke tests. The 128-player/10,000-entity synthetic profile met the local P99 target in two optimized runs, with individual crowded ticks still exceeding the tick budget. See [measured results](docs/performance.md) for baseline, repeat, memory and scope. Exact-commit Linux/Windows CI remains required before merging; the prior CI result failed without accessible job logs. Native artifacts are simulator-only until dedicated server/client binaries exist. No production networking or game integration exists.
 
 ## Detailed staged dependencies
 

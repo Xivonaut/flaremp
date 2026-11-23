@@ -122,9 +122,11 @@ impl World {
         if self.sessions.len() >= MAX_PLAYERS {
             return Err(WorldError::Capacity);
         }
-        if self.sessions.values().any(|p| {
-            p.account == account || p.connection == connection || p.character == character
-        }) {
+        if self
+            .sessions
+            .values()
+            .any(|p| p.account == account || p.connection == connection || p.character == character)
+        {
             return Err(WorldError::DuplicateLogin);
         }
         let session = SessionId(self.allocate()?);
@@ -156,7 +158,15 @@ impl World {
             return Err(WorldError::Capacity);
         }
         let id = EntityId(self.allocate()?);
-        self.entities.insert(id, Entity { id, kind, dimension, position });
+        self.entities.insert(
+            id,
+            Entity {
+                id,
+                kind,
+                dimension,
+                position,
+            },
+        );
         Ok(id)
     }
 
@@ -165,11 +175,20 @@ impl World {
     }
 
     pub fn move_input(&mut self, session: SessionId, input: Input) -> Result<(), WorldError> {
-        let player = self.sessions.get_mut(&session).ok_or(WorldError::UnknownSession)?;
-        if !input.x.is_finite() || !input.y.is_finite() || input.x.abs() > 1.0 || input.y.abs() > 1.0 {
+        let player = self
+            .sessions
+            .get_mut(&session)
+            .ok_or(WorldError::UnknownSession)?;
+        if !input.x.is_finite()
+            || !input.y.is_finite()
+            || input.x.abs() > 1.0
+            || input.y.abs() > 1.0
+        {
             return Err(WorldError::InvalidInput);
         }
-        let latest = player.pending.map_or(player.last_applied_input, |p| p.sequence);
+        let latest = player
+            .pending
+            .map_or(player.last_applied_input, |p| p.sequence);
         if input.sequence <= latest {
             return Err(WorldError::StaleInput);
         }
@@ -183,7 +202,10 @@ impl World {
             if let Some(input) = player.pending.take() {
                 let length = (input.x * input.x + input.y * input.y).sqrt().max(1.0);
                 let distance = MAX_SPEED / TICK_HZ as f32;
-                let entity = self.entities.get_mut(&player.entity).expect("active player entity");
+                let entity = self
+                    .entities
+                    .get_mut(&player.entity)
+                    .expect("active player entity");
                 entity.position.x = (entity.position.x + input.x / length * distance)
                     .clamp(-WORLD_LIMIT, WORLD_LIMIT);
                 entity.position.y = (entity.position.y + input.y / length * distance)
@@ -194,7 +216,10 @@ impl World {
     }
 
     pub fn leave(&mut self, session: SessionId) -> Result<(), WorldError> {
-        let player = self.sessions.remove(&session).ok_or(WorldError::UnknownSession)?;
+        let player = self
+            .sessions
+            .remove(&session)
+            .ok_or(WorldError::UnknownSession)?;
         self.entities.remove(&player.entity);
         Ok(())
     }

@@ -31,8 +31,9 @@ pub struct ClientReplica {
 
 type Cell = (u32, i32, i32);
 
-pub struct SpatialIndex {
-    cells: BTreeMap<Cell, Vec<EntityId>>,
+pub struct SpatialIndex<'world> {
+    world: &'world World,
+    cells: BTreeMap<Cell, Vec<&'world Entity>>,
 }
 
 fn cell(entity: &Entity) -> Cell {
@@ -43,45 +44,50 @@ fn cell(entity: &Entity) -> Cell {
     )
 }
 
-impl SpatialIndex {
-    pub fn build(world: &World) -> Self {
-        let mut cells: BTreeMap<Cell, Vec<EntityId>> = BTreeMap::new();
+impl<'world> SpatialIndex<'world> {
+    pub fn build(world: &'world World) -> Self {
+        let mut cells: BTreeMap<Cell, Vec<&Entity>> = BTreeMap::new();
         for entity in world.entities().values() {
-            cells.entry(cell(entity)).or_default().push(entity.id);
+            cells.entry(cell(entity)).or_default().push(entity);
         }
-        Self { cells }
+        Self { world, cells }
     }
 
-    fn relevant(&self, world: &World, observer: &Entity, visible: &BTreeSet<EntityId>) -> State {
+    fn relevant(&self, observer: &Entity, visible: &BTreeSet<EntityId>) -> State {
         let (dimension, x, y) = cell(observer);
         let mut candidates = Vec::new();
+        let enter_squared = ENTER_RADIUS * ENTER_RADIUS;
+        let exit_squared = EXIT_RADIUS * EXIT_RADIUS;
         for dx in -1..=1 {
             for dy in -1..=1 {
-                if let Some(ids) = self.cells.get(&(dimension, x + dx, y + dy)) {
-                    for id in ids {
-                        if let Some(entity) = world.entities().get(id) {
-                            let radius = if visible.contains(id) { EXIT_RADIUS } else { ENTER_RADIUS };
-                            let distance = observer.position.distance_squared(entity.position);
-                            if distance <= radius * radius {
-                                candidates.push((distance, *id, *entity));
-                            }
+                if let Some(entities) = self.cells.get(&(dimension, x + dx, y + dy)) {
+                    for &entity in entities {
+                        let distance = observer.position.distance_squared(entity.position);
+                        // Only candidates in the hysteresis band need a set lookup.
+                        if distance <= enter_squared
+                            || (distance <= exit_squared && visible.contains(&entity.id))
+                        {
+                            candidates.push((distance, entity));
                         }
                     }
                 }
             }
         }
-        let priority = |a: &(f32, EntityId, Entity), b: &(f32, EntityId, Entity)| {
+        let priority = |a: &(f32, &Entity), b: &(f32, &Entity)| {
             // The controlled player must always be included even on a crowded spawn point.
-            (a.1 != observer.id)
-                .cmp(&(b.1 != observer.id))
+            (a.1.id != observer.id)
+                .cmp(&(b.1.id != observer.id))
                 .then_with(|| a.0.total_cmp(&b.0))
-                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.1.id.cmp(&b.1.id))
         };
         if candidates.len() > MAX_VISIBLE {
             candidates.select_nth_unstable_by(MAX_VISIBLE, priority);
             candidates.truncate(MAX_VISIBLE);
         }
-        candidates.into_iter().map(|(_, id, entity)| (id, entity)).collect()
+        candidates
+            .into_iter()
+            .map(|(_, entity)| (entity.id, *entity))
+            .collect()
     }
 }
 
@@ -98,7 +104,8 @@ impl ClientReplica {
         false
     }
 
-    pub fn snapshot(&mut self, world: &World, index: &SpatialIndex, session: SessionId) -> Option<Snapshot> {
+    pub fn snapshot(&mut self, index: &SpatialIndex<'_>, session: SessionId) -> Option<Snapshot> {
+        let world = index.world;
         let player = world.session(session)?;
         let observer = world.entities().get(&player.entity)?;
         let tick = world.tick();
@@ -109,14 +116,23 @@ impl ClientReplica {
         if self.last_sent.is_some_and(|last| last >= tick) {
             return None;
         }
-        let current = index.relevant(world, observer, &self.visible);
+        let current = index.relevant(observer, &self.visible);
         self.visible = current.keys().copied().collect();
-        let usable_baseline = self.acknowledged.as_ref().filter(|(base_tick, _)| {
-            tick.saturating_sub(*base_tick) < HISTORY as u64
-        });
+        let usable_baseline = self
+            .acknowledged
+            .as_ref()
+            .filter(|(base_tick, _)| tick.saturating_sub(*base_tick) < HISTORY as u64);
         let (baseline, upserts, removes) = if let Some((base_tick, base)) = usable_baseline {
-            let upserts = current.values().filter(|e| base.get(&e.id) != Some(*e)).copied().collect();
-            let removes = base.keys().filter(|id| !current.contains_key(*id)).copied().collect();
+            let upserts = current
+                .values()
+                .filter(|e| base.get(&e.id) != Some(*e))
+                .copied()
+                .collect();
+            let removes = base
+                .keys()
+                .filter(|id| !current.contains_key(*id))
+                .copied()
+                .collect();
             (Some(*base_tick), upserts, removes)
         } else {
             (None, current.values().copied().collect(), Vec::new())
@@ -126,7 +142,13 @@ impl ClientReplica {
         while self.sent.len() > HISTORY {
             self.sent.pop_front();
         }
-        Some(Snapshot { tick, baseline, last_input: player.last_applied_input, upserts, removes })
+        Some(Snapshot {
+            tick,
+            baseline,
+            last_input: player.last_applied_input,
+            upserts,
+            removes,
+        })
     }
 
     pub fn reset(&mut self) {
@@ -165,13 +187,18 @@ impl ClientView {
     }
 
     pub fn apply_status(&mut self, snapshot: &Snapshot) -> ApplyStatus {
-        if self.latest.as_ref().is_some_and(|(tick, _)| snapshot.tick <= *tick) {
+        if self
+            .latest
+            .as_ref()
+            .is_some_and(|(tick, _)| snapshot.tick <= *tick)
+        {
             return ApplyStatus::Stale;
         }
         let mut state = match snapshot.baseline {
             None => State::new(),
             Some(baseline) => {
-                let Some((_, base)) = self.history.iter().find(|(tick, _)| *tick == baseline) else {
+                let Some((_, base)) = self.history.iter().find(|(tick, _)| *tick == baseline)
+                else {
                     return ApplyStatus::MissingBaseline;
                 };
                 base.clone()
