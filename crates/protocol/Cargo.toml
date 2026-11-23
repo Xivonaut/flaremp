@@ -1,0 +1,13 @@
+[package]
+name = "flaremp-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Strict bounded binary protocol for the FLAREMP loopback prototype"
+
+[dependencies]
+flaremp-core = { path = "../core" }
+
+[lints]
+workspace = true

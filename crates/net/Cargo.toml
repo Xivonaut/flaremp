@@ -1,0 +1,21 @@
+[package]
+name = "flaremp-net"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+flaremp-core = { path = "../core" }
+flaremp-protocol = { path = "../protocol" }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "flaremp-server"
+path = "src/bin/server.rs"
+
+[[bin]]
+name = "flaremp-client"
+path = "src/bin/client.rs"
