@@ -1,0 +1,45 @@
+# Architecture — FLAREMP
+
+FLAREMP is exclusively aimed at a future authorized GTA VI multiplayer integration. The original simulator is the development fixture, not another supported game. Keep any future authorized adapter isolated from the server's source, wire format and gameplay semantics.
+
+## Dependency direction
+
+```mermaid
+flowchart TD
+  Core[flare-core: authoritative world]
+  Sync[flare-sync: interest and replication] --> Core
+  Sim[flare-sim: synthetic clients] --> Sync
+  Sim --> Core
+  Net[flare-net: planned transport] --> Sync
+  Server[flare-server: planned dedicated host] --> Net
+  Server --> Core
+  SDK[flare-sdk: planned script contract] --> Server
+```
+
+## ADR-001 — Single-writer simulation
+
+**Problem:** Concurrent world writes make state ordering, testing and ownership migration difficult. **Alternatives:** shared locks, actors per entity, single simulation writer per world. **Decision:** one owner of the world, fixed steps at 30 Hz, validated commands applied at the next step. I/O tasks communicate through bounded queues. **Consequences:** parallelize read-only replication and I/O only after measuring; no database calls in a tick. **Acceptance:** identical input streams produce identical states; stale, NaN and out-of-range inputs do not move players, and diagonal motion respects speed limits.
+
+## ADR-002 — Player lifecycle and world identities
+
+**Problem:** a network connection can end without ending an account or character. **Alternatives:** one player ID or distinct typed identities. **Decision:** AccountId, ConnectionId, SessionId, CharacterId and EntityId are distinct types and duplicate active login is rejected; entity IDs are non-reused within a world process. Future entity ID reuse requires generations. The current simulator supports join/active/leave; the complete state machine will add authentication, negotiation, world loading, spawn, reconnect grace and cleanup. **Acceptance:** simultaneous account, connection or character reuse rejected; reconnect and dimension transitions tested before enabling network play.
+
+## ADR-003 — Spatial streaming and acknowledged deltas
+
+**Problem:** all-to-all replication scales poorly and packet loss can corrupt a client state. **Alternatives:** unrestricted snapshots, per-client distance scans, spatial partitions. **Decision:** dimension-separated 2D grid with 3D distance filtering. Enter at 180 m; retain until 210 m; cap at 512 entities, prioritize the controlling entity then distance and stable ID. Initial full snapshot, subsequent deltas reference only a client-acknowledged snapshot. History is bounded. On missing baseline request a full snapshot and reset replica; a network resync control message is a pending milestone. **Consequences:** rebuild the grid once per tick initially, measure before introducing incremental indexing; adaptive scheduling, byte budgets, fair aging and dormancy are next-stage changes. **Acceptance:** test dimension isolation, hysteresis, despawn, dropped and reordered updates, duplicate ACKs and baseline recovery.
+
+## ADR-004 — Gameplay and simulation ownership
+
+**Problem:** vehicles and NPCs may require engine physics while sensitive gameplay needs trustworthy state. **Alternatives:** client authority or server authority with delegated simulation. **Decision:** server owns entity creation, identity, dimensions and persistent data. Future delegated vehicle/NPC simulation uses one server-issued ownership lease and monotonically increasing generation, with bounded validity and validated state; client prediction is presentation only. **Acceptance:** stale ownership generations never apply, disconnect triggers reassignment, no duplicate authoritative owners. No live-game integration is implemented.
+
+## ADR-005 — Protocol and infrastructure boundaries
+
+**Problem:** reliable lifecycle and transactions differ from transient movement snapshots. **Alternatives:** one reliable stream, UDP with custom reliability, established authenticated datagram transport. **Decision:** evaluate GameNetworkingSockets and FlatBuffers against a local original test client; separate reliable controls from sequenced transient data and HTTPS resources. Require version negotiation, authenticated encrypted transport, length bounds, timeouts and backpressure before an external network listener. Use Rust dedicated server; management services later use Symfony, PostgreSQL and Redis. The server stays autonomous when management is unavailable. **Acceptance:** two independent test clients establish a secure session, exchange inputs/snapshots and demonstrate recovery at simulated loss and jitter.
+
+## ADR-006 — Resource and gamemode deployment
+
+**Problem:** server operators need interchangeable game logic without changing core infrastructure. **Alternatives:** compile into the server, unrestricted scripts, manifest-driven resource runtime. **Decision:** one selected gamemode in server configuration; declarative manifest, versioned SDK and dependencies, scoped permissions; resource supervisor with isolation and execution budgets. First official gamemode: `reallife`, after infrastructure and SDK acceptance. No untrusted code runs directly inside the world writer. **Acceptance:** unknown/invalid resource fails startup clearly; valid resources load in dependency order, isolate failures and support graceful shutdown; replacing gamemode requires only config and resource changes.
+
+## Performance targets (not measured)
+
+128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

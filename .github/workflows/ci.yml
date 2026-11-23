@@ -1,0 +1,19 @@
+name: Rust foundation
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust tools
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Test
+        run: cargo test --workspace
+      - name: Simulator smoke test
+        run: cargo run -p flare-sim
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings

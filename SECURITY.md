@@ -1,0 +1,9 @@
+# Security boundary and threat model
+
+The server is the authority. Clients are untrusted input sources. Never trust client-provided identity, entity creation, money, inventory, ownership or dimension. Validate message length, version, permissions, numeric values, freshness and rate. Reject invalid commands before world mutation. Bound all network queues, session counts, entity counts and replay history. Fail closed on invalid authorization or missing protocol compatibility.
+
+The first implementation has no external network listener, authorization tokens, database or third-party code execution; identities are synthetic fixtures. It is a development simulation, not a public server. An externally reachable deployment requires a vetted authenticated encrypted transport, per-session authorization, rate limits, robust shutdown and limits tested under load. Do not implement custom cryptography.
+
+Resources must use isolated runtimes with explicit capabilities, limits and audit logs. Do not execute arbitrary code in the tick loop. Sensitive persistent transactions require atomicity and idempotency.
+
+No Rockstar proprietary binaries, leaked assets, reverse-engineered private protocols, intrusion, or security bypass code is permitted in this repository. Use only original fixtures and authorized public interfaces. Report security issues privately to the repository owner; avoid committing secrets, tokens or player personal data.
