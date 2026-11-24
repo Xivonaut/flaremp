@@ -94,3 +94,14 @@ test('benchmark from a different core revision is not presented',async()=>{
   assert.ok(!ids['#status'].children.some(x=>x.className==='benchmark'));
   assert.equal(ids['#status'].children.at(-1).children.length,15);
 });
+
+test('historical benchmark is labeled and current checkpoint evidence renders independently',async()=>{
+  const {ids}=simulate();await flush();
+  const panels=ids['#status'].children.filter(x=>x.className?.includes('benchmark'));
+  if(snapshot.localBenchmark?.measuredCommit&&snapshot.localBenchmark.measuredCommit!==snapshot.coreCommit){assert.ok(panels.some(p=>p.children.some(x=>x.href?.endsWith(snapshot.localBenchmark.measuredCommit))));}
+  if(snapshot.localCheckpoint){const panel=panels.find(p=>p.className==='benchmark checkpoint');assert.ok(panel);assert.equal(snapshot.localCheckpoint.sourceCommit,snapshot.coreCommit);assert.ok(panel.children.some(x=>x.textContent===snapshot.localCheckpoint.limitations));assert.ok(panel.children.some(x=>x.children?.some(y=>y.href?.endsWith(snapshot.coreCommit+'/docs/checkpoints.md'))));}
+});
+test('mismatched checkpoint revision is not rendered',async()=>{
+  const data={...snapshot,localCheckpoint:{...snapshot.localCheckpoint,sourceCommit:'0'.repeat(40)}};
+  const {ids}=simulate({data});await flush();assert.ok(!ids['#status'].children.some(x=>x.className==='benchmark checkpoint'));
+});
