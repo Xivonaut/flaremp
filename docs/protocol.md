@@ -1,8 +1,8 @@
 # Original fixture frame schema v1
 
-The `flare-protocol` crate defines a dependency-free, versioned binary representation for original synthetic worlds. These frames are passed through in-process channels only. No GTA game packets, game binaries, private interfaces or production transport are involved. This is a development schema; a production transport must still supply authenticated encrypted sessions, reliable control delivery, bounded message assembly, version negotiation and connection limits. Do not implement custom cryptography.
+The `flare-protocol` crate defines a dependency-free, versioned binary representation for original synthetic worlds. These frames are passed through in-process channels only. No GTA game packets, game binaries, private interfaces or production transport are involved. This is a development schema; a production transport must supply authenticated encrypted sessions, reliable control delivery, connection limits and independently verified network semantics. Do not implement custom cryptography.
 
-All integers and IEEE-754 `f32` values use little-endian order. A complete frame is at most 16,933 bytes. Every decoder rejects mismatched version, length, direction and reserved flags before returning a typed message. A caller supplies an already-complete bounded slice; this crate is not a streaming network parser.
+All integers and IEEE-754 `f32` values use little-endian order. A complete frame is at most 16,933 bytes. The v1 message decoder rejects mismatched version, length, direction and reserved flags before returning a typed message. A separate ordered-record assembler (below) can provide that complete slice without changing the v1 payload.
 
 ## Frame header (8 bytes)
 
@@ -28,4 +28,21 @@ The fixed 29-byte prefix contains `u64` tick, `u8` baseline-present flag (0 or 1
 
 Each upsert is 25 bytes: `u64` entity ID, `u8` entity kind (1 player, 2 vehicle, 3 NPC, 4 object), `u32` dimension, three `f32` position values. Each removal is an 8-byte entity ID. Each list is at most 512 entries (shared with the streaming cap), sorted by strictly increasing, nonzero identity; the lists cannot overlap. Positions are finite and bounded by the world coordinate limit. Count and exact remaining length are checked before allocating list storage.
 
-The receiving replica additionally rejects a delta whose reconstructed view would exceed 512 entities; it keeps the previous valid view and history unchanged. Schema compatibility is intentionally exact v1 only. An unsupported version fails closed. Explicit negotiation, feature flags, delivery semantics, reconnect authentication, MTU/fragmentation and an actual vetted transport are not implemented. Codec work runs outside the simulation writer; typed messages enter the same bounded mailbox. Tests cover full/delta round trips, sizes, canonical order, supported version, numeric validity, view capacity, and two independently bound local clients. The synthetic profile records actual encoded bytes, excluding transport and encryption overhead.
+The receiving replica additionally rejects a delta whose reconstructed view would exceed 512 entities; it keeps the previous valid view and history unchanged. Schema compatibility is intentionally exact v1 only. An unsupported version fails closed. Codec work runs outside the simulation writer; typed messages enter the same bounded mailbox. Tests cover full/delta round trips, sizes, canonical order, supported version, numeric validity, view capacity, and two independently bound local clients. Existing synthetic profiles record v1 payload bytes, excluding record, transport and encryption overhead.
+
+## Local ordered records and compatibility negotiation
+
+The optional local ordered-record layer prepends a little-endian u32 payload byte count (four bytes) to each record. The receiver selects the record kind from its trusted state, not the prefix. Negotiation permits 16 or 20 bytes, client frames permit exactly 8, 16 or 24, and server frames permit 37 through 16,933. Validate the declared size before allocating; preserve at most one partial bounded record. One call returns consumed byte count and at most one complete payload. Extra coalesced bytes remain with the caller. On malformed length or partial EOF the decoder becomes terminal; do not reuse it across connections. Semantic validation is still performed by the appropriate payload codec.
+
+Negotiation is a separate fixed compatibility envelope, not an extension of the v1 message header:
+
+| Field | Offer (20 bytes) | Accept (16 bytes) |
+|---|---|---|
+| Magic | `FLNH` (4) | `FLNH` (4) |
+| Format / kind / reserved | u8 1 / u8 1 / u16 0 | u8 1 / u8 2 / u16 0 |
+| Versions | u16 minimum, u16 maximum | u16 selected, u16 reserved 0 |
+| Capability bits | u32 required, u32 optional | u32 selected |
+
+Version lower bound must be nonzero and at most upper bound. Required and optional masks must not overlap. Implemented bits are confirmed baselines (bit 0), resync (bit 1), sequenced inputs (bit 2); all three are necessary for current v1 semantics. Reject unknown required bits, missing core bits and a range excluding v1; ignore unknown optional bits. Validate answer against the actual offered range and capabilities. No identity, credentials, reconnect token, transport claims or game metadata is included.
+
+The trusted local adapter validates a complete offer before creating an endpoint, then uses the record assembler and existing v1 codec. If the client command mailbox is full, retain exactly one complete bounded payload. Calls while pending attempt only it and return consumed=0; the caller must keep unread bytes and yield on backpressure. On success with consumed=0, call again with the unread input. EOF discards pending payload and closes the endpoint; a partial record is an error. Decoder/endpoint state is new for every admission. No network listener, authentication, reconnect negotiation, delivery guarantees over actual sockets, MTU/fragmentation or rate/time limits are implemented. See [transport plan](transport.md).

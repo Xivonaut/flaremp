@@ -24,6 +24,8 @@ Original dynamic vehicle/NPC fixtures support server-issued, generation-fenced m
 
 The local host also supports opt-in reconnect grace (up to 300 simulation ticks) through `Host::with_reconnect_grace`. During a trusted local disconnect the player remains stationary and retains identity and committed state until expiry. Resume binds a new endpoint with a complete snapshot and fresh client presentation; queued movement and ownership from the previous endpoint are discarded. This is not network authentication, automatic network reconnect or live server migration.
 
+The local transport precursor adds v1 capability negotiation and bounded ordered-record assembly, including split and coalesced records and one pending command under mailbox pressure. It is still entirely in-process. See the [transport design and dependency gate](docs/transport.md); no encrypted network listener exists.
+
 The local host can persist and explicitly restore immutable world checkpoint revisions after shutdown. Use unique filenames in a trusted local directory on a hard-link-capable filesystem:
 
 ```sh
