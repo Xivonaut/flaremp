@@ -274,3 +274,20 @@ test('hero hologram retains original artwork, concept labelling and camera motio
   assert.match(css,/hero-holo-flow\{.*animation:holo-flow/);assert.match(css,/\.pause-motion \.hero-hologram/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.hero-hologram/);
   assert.match(css,/max-width:850px\)\{\.hero\{padding-bottom:70px/);
 });
+
+test('creator blueprint selects one gamemode and toggles independent server and client examples',()=>{
+  const source=script.slice(script.indexOf('// Browser-local creator illustration'),script.indexOf('const dimensionButtons='));
+  const root={dataset:{}},summary={},name={};
+  const button=(dataset)=>({dataset,attrs:{},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,fn){this[k]=fn}});
+  const modes=['reallife','sandbox','invalid'].map(key=>button({blueprintMode:key})),plugins=['inventory','jobs','hud','invalid'].map(key=>button({blueprintPlugin:key}));
+  const ids={'#creator-blueprint':root,'#blueprint-mode-name':name,'#blueprint-summary-text':summary};
+  runInNewContext(source,{document:{querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-blueprint-mode]'?modes:plugins}});
+  assert.equal(root.dataset.mode,'reallife');assert.equal(root.dataset.inventory,'on');assert.equal(root.dataset.jobs,'off');assert.equal(root.dataset.hud,'on');
+  modes[1].click();assert.equal(root.dataset.mode,'sandbox');assert.equal(name.textContent,'Sandbox');assert.equal(modes[0].attrs['aria-pressed'],'false');assert.equal(modes[1].attrs['aria-pressed'],'true');
+  plugins[0].click();plugins[1].click();plugins[2].click();assert.equal(root.dataset.inventory,'off');assert.equal(root.dataset.jobs,'on');assert.equal(root.dataset.hud,'off');
+  assert.match(summary.textContent,/Custom sandbox · server: Jobs · client: None selected\. Planned example only/);
+  modes[2].click();plugins[3].click();assert.equal(root.dataset.mode,'sandbox');assert.equal(root.dataset.invalid,undefined);
+  plugins[1].click();assert.match(summary.textContent,/server: None selected/);
+  assert.match(html,/Illustration, not configuration syntax/);assert.match(html,/does not load or execute resources/);
+  assert.match(css,/\.pause-motion \.blueprint-stack/);
+});

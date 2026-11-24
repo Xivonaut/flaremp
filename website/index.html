@@ -515,6 +515,27 @@
 </div>
 <div class="creator-contract"><div><strong>One ecosystem. Separate permissions.</strong><p>Shared typed contracts, versioned packages, explicit grants, isolation and reviewed releases are planned acceptance requirements.</p></div><div><strong>Current foundation</strong><p>Internal TypeScript authoring generates local data-only fixtures. No public SDK or third-party runtime is available yet.</p><a href="#progress">Follow development evidence</a></div></div>
 </article>
+<article class="blueprint" id="creator-blueprint" data-mode="reallife" data-inventory="on" data-jobs="off" data-hud="on" aria-labelledby="blueprint-title">
+<div class="blueprint-head"><div><span class="badge planned">Interactive vision · planned platform</span><h3 id="blueprint-title">Build your own<br><em>multiplayer universe.</em></h3><p>Imagine composing a world from one gamemode, reusable server plugins and a separate client UI. This browser-only concept does not load or execute resources.</p></div><span class="blueprint-stamp">FLARE / CREATOR BLUEPRINT<br><small>Illustration, not configuration syntax</small></span></div>
+<div class="blueprint-layout">
+<div class="blueprint-controls">
+<div class="blueprint-control-group"><strong>01 · Choose one gamemode</strong><div class="switcher" role="group" aria-label="Illustrative gamemode"><button class="control" type="button" data-blueprint-mode="reallife" aria-pressed="true">Reallife vision</button><button class="control" type="button" data-blueprint-mode="sandbox" aria-pressed="false">Custom sandbox</button></div><p>Exactly one selected gamemode is a planned platform rule.</p></div>
+<div class="blueprint-control-group"><strong>02 · Extend the server</strong><div class="switcher" role="group" aria-label="Illustrative server plugins"><button class="control" type="button" data-blueprint-plugin="inventory" aria-pressed="true">Inventory</button><button class="control" type="button" data-blueprint-plugin="jobs" aria-pressed="false">Jobs</button></div><p>Independent reusable modules; permissions and compatibility must be verified.</p></div>
+<div class="blueprint-control-group"><strong>03 · Customize the client</strong><div class="switcher" role="group" aria-label="Illustrative client plugins"><button class="control" type="button" data-blueprint-plugin="hud" aria-pressed="true">Custom HUD</button></div><p>TypeScript and HTML/CSS presentation; never authoritative world state.</p></div>
+</div>
+<div class="blueprint-stage" aria-hidden="true">
+<div class="blueprint-grid"></div><div class="blueprint-orbit a"></div><div class="blueprint-orbit b"></div>
+<div class="blueprint-stack">
+<div class="blueprint-layer blueprint-client"><div class="blueprint-layer-label"><span>CLIENT</span><small>Presentation only</small></div><div class="blueprint-node blueprint-hud"><b>HUD</b><span>UI</span></div></div>
+<div class="blueprint-connection"><i></i><span>Typed event contract</span></div>
+<div class="blueprint-layer blueprint-server"><div class="blueprint-layer-label"><span>SERVER</span><small>Authoritative modules</small></div><div class="blueprint-node blueprint-inventory"><b>Inventory</b><span>TS</span></div><div class="blueprint-node blueprint-jobs"><b>Jobs</b><span>TS</span></div></div>
+<div class="blueprint-connection"><i></i><span>Explicit grants</span></div>
+<div class="blueprint-layer blueprint-mode"><div class="blueprint-layer-label"><span>GAMEMODE</span><small>One selected mode</small></div><div class="blueprint-node blueprint-main"><b id="blueprint-mode-name">Reallife</b><span>TS</span></div></div>
+</div><span class="blueprint-stage-label">ORIGINAL ARCHITECTURE CONCEPT · NOT A LIVE SDK</span>
+</div>
+</div>
+<div class="blueprint-summary"><span class="blueprint-summary-label">Concept selection</span><p id="blueprint-summary-text" aria-live="polite">Reallife vision · server: Inventory · client: Custom HUD. Planned example only.</p></div>
+</article>
 <article class="reallife-vision">
 <div class="vision-header">
 <span class="badge planned">Planned after infrastructure acceptance</span>

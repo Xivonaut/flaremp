@@ -26,6 +26,25 @@ if(stage&&hero&&typeof window.requestAnimationFrame==='function'){
   motion.addEventListener('click',scheduleHero);reduceMotion.addEventListener('change',scheduleHero);scheduleHero();
 }
 const dimension=document.querySelector('#dimension-demo');
+// Browser-local creator illustration; never loads packages or executes user code.
+const blueprint=document.querySelector('#creator-blueprint');
+if(blueprint){
+  const modeLabels={reallife:{name:'Reallife',label:'Reallife vision'},sandbox:{name:'Sandbox',label:'Custom sandbox'}},pluginLabels={inventory:'Inventory',jobs:'Jobs',hud:'Custom HUD'};
+  const modeButtons=[...document.querySelectorAll('[data-blueprint-mode]')],pluginButtons=[...document.querySelectorAll('[data-blueprint-plugin]')];
+  const selection={mode:'reallife',inventory:true,jobs:false,hud:true};
+  const updateBlueprint=()=>{
+    blueprint.dataset.mode=selection.mode;
+    for(const key of Object.keys(pluginLabels))blueprint.dataset[key]=selection[key]?'on':'off';
+    for(const button of modeButtons)button.setAttribute('aria-pressed',String(button.dataset.blueprintMode===selection.mode));
+    for(const button of pluginButtons)button.setAttribute('aria-pressed',String(selection[button.dataset.blueprintPlugin]===true));
+    const server=['inventory','jobs'].filter(key=>selection[key]).map(key=>pluginLabels[key]).join(', ')||'None selected';
+    document.querySelector('#blueprint-mode-name').textContent=modeLabels[selection.mode].name;
+    document.querySelector('#blueprint-summary-text').textContent=modeLabels[selection.mode].label+' · server: '+server+' · client: '+(selection.hud?pluginLabels.hud:'None selected')+'. Planned example only.';
+  };
+  for(const button of modeButtons)button.addEventListener('click',()=>{const key=button.dataset.blueprintMode;if(!Object.prototype.hasOwnProperty.call(modeLabels,key))return;selection.mode=key;updateBlueprint()});
+  for(const button of pluginButtons)button.addEventListener('click',()=>{const key=button.dataset.blueprintPlugin;if(!Object.prototype.hasOwnProperty.call(pluginLabels,key))return;selection[key]=!selection[key];updateBlueprint()});
+  updateBlueprint();
+}
 const dimensionButtons=[...document.querySelectorAll('[data-dimension]')];
 for(const button of dimensionButtons){button.addEventListener('click',()=>{const selected=button.dataset.dimension;dimension.dataset.active=selected;for(const candidate of dimensionButtons)candidate.setAttribute('aria-pressed',String(candidate===button));const other=selected==='a'?'B':'A';document.querySelector('#dimension-caption').textContent='Concept view: Dimension '+selected.toUpperCase()+' highlighted. Entities in '+other+' are not relevant to '+selected.toUpperCase()+'.';})}
 const interest=document.querySelector('#interest-demo');
