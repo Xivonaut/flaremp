@@ -237,3 +237,25 @@ test('creator section distinguishes all three planned package targets from avail
   assert.match(html,/No public SDK or third-party runtime is available yet/);
   assert.match(css,/creator-targets/);
 });
+
+test('hero camera follows native scroll, coalesces frames, clamps and resets on motion pause',()=>{
+  const code=script.slice(script.indexOf('// Natural-scroll'),script.indexOf('const dimension='));
+  let top=0,paused=false;const frames=[],events={},vars={};const stage={offsetHeight:1600,getBoundingClientRect:()=>({top})},hero={offsetHeight:800,style:{setProperty:(k,v)=>vars[k]=Number(v)}};
+  const event=(k,fn)=>events[k]=fn,media={matches:false,addEventListener:event},motion={addEventListener:event};const window={requestAnimationFrame:fn=>frames.push(fn),addEventListener:event};
+  runInNewContext(code,{window,reduceMotion:media,motion,document:{querySelector:s=>s==='#hero-stage'?stage:hero,documentElement:{classList:{contains:()=>paused}}}});
+  frames.shift()();assert.equal(vars['--camera-zoom'],1);
+  top=-400;events.scroll();events.scroll();assert.equal(frames.length,1);frames.shift()();assert.equal(vars['--camera-zoom'],1.24);assert.ok(vars['--title-alpha']<1);
+  top=-3000;events.scroll();frames.shift()();assert.equal(vars['--camera-zoom'],1.48);assert.equal(vars['--chapter-alpha'],1);
+  paused=true;events.click();frames.shift()();assert.equal(vars['--camera-zoom'],1);assert.equal(vars['--title-alpha'],1);
+  paused=false;media.matches=true;events.change();frames.shift()();assert.equal(vars['--camera-progress'],0);
+  assert.match(css,/\.hero-foreground/);assert.match(css,/\.hero-stage.*position:sticky/);assert.match(css,/prefers-reduced-motion:reduce/);
+});
+
+test('cinematic chapter transitions progressively enhance native scroll and honor motion controls',()=>{
+  assert.match(html,/chapter-portal chapter-network/);assert.match(html,/chapter-portal chapter-build/);
+  assert.match(css,/@supports\(animation-timeline:view\(\)\)/);
+  assert.match(css,/\.js:not\(\.pause-motion\) \.chapter-scenery\{animation:chapter-dive/);
+  assert.match(css,/animation-timeline:--chapter-shot/);assert.match(css,/animation:visual-dive/);
+  assert.match(css,/\.card:focus-within.*animation:none/);
+  assert.match(css,/@media\(prefers-reduced-motion:no-preference\)/);
+});

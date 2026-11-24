@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-24T21:27:49.364Z",
+  "updated": "2026-11-24T21:30:48Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 140,
   "verification": "Roadmap reports 140 Rust and 23 Node SDK/runtime/integrity/asset tests for the latest implementation; the current revision adds mandatory plugin-platform requirements. Exact-commit Rust foundation CI failed; no production acceptance is verified.",

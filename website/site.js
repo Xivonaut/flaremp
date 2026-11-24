@@ -4,6 +4,27 @@ const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
 function syncMotion(){const paused=document.documentElement.classList.contains('pause-motion');motion.setAttribute('aria-pressed',String(paused));motion.textContent=reduceMotion.matches?'Motion reduced by system':paused?'Resume animation':'Pause animation';motion.disabled=reduceMotion.matches;}
 motion.addEventListener('click',()=>{document.documentElement.classList.toggle('pause-motion');syncMotion()});
 reduceMotion.addEventListener('change',syncMotion);syncMotion();
+// Natural-scroll, frame-coalesced cinematic camera. No scroll interception.
+const stage=document.querySelector('#hero-stage'),hero=document.querySelector('#cinematic-hero');
+if(stage&&hero&&typeof window.requestAnimationFrame==='function'){
+  let pending=false,previous=-1;
+  const updateHero=()=>{
+    pending=false;
+    const rect=stage.getBoundingClientRect(),distance=Math.max(stage.offsetHeight-hero.offsetHeight,hero.offsetHeight*.72,1);
+    const paused=reduceMotion.matches||document.documentElement.classList.contains('pause-motion');
+    const progress=paused?0:Math.max(0,Math.min(1,-rect.top/distance));
+    if(Math.abs(progress-previous)<.001)return;previous=progress;
+    const ease=progress*progress*(3-2*progress);
+    hero.style.setProperty('--camera-progress',ease.toFixed(4));
+    hero.style.setProperty('--camera-zoom',(1+ease*.48).toFixed(4));
+    hero.style.setProperty('--foreground-zoom',(1+ease*.7).toFixed(4));
+    hero.style.setProperty('--title-alpha',(1-ease*.64).toFixed(4));
+    hero.style.setProperty('--chapter-alpha',Math.max(0,(ease-.35)/.65).toFixed(4));
+  };
+  const scheduleHero=()=>{if(!pending){pending=true;window.requestAnimationFrame(updateHero)}};
+  window.addEventListener('scroll',scheduleHero,{passive:true});window.addEventListener('resize',scheduleHero,{passive:true});
+  motion.addEventListener('click',scheduleHero);reduceMotion.addEventListener('change',scheduleHero);scheduleHero();
+}
 const dimension=document.querySelector('#dimension-demo');
 const dimensionButtons=[...document.querySelectorAll('[data-dimension]')];
 for(const button of dimensionButtons){button.addEventListener('click',()=>{const selected=button.dataset.dimension;dimension.dataset.active=selected;for(const candidate of dimensionButtons)candidate.setAttribute('aria-pressed',String(candidate===button));const other=selected==='a'?'B':'A';document.querySelector('#dimension-caption').textContent='Concept view: Dimension '+selected.toUpperCase()+' highlighted. Entities in '+other+' are not relevant to '+selected.toUpperCase()+'.';})}

@@ -21,7 +21,8 @@
 </div>
 </nav>
 <main id="main">
-<section class="hero">
+<div class="hero-stage" id="hero-stage">
+<section class="hero" id="cinematic-hero">
 <div class="hero-atmosphere" aria-hidden="true"></div>
 <div class="hero-vi" aria-hidden="true">VI</div>
 <svg class="scene" viewBox="0 0 900 600" aria-hidden="true">
@@ -62,6 +63,17 @@
 </g>
 <path d="M0 450H900" stroke="#ff638b" opacity=".75"/>
 </svg>
+<svg class="hero-foreground" viewBox="0 0 1000 650" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+<defs><linearGradient id="hero-foreground-gradient" x2="0" y2="1"><stop stop-color="#29172e"/><stop offset="1" stop-color="#080911"/></linearGradient></defs>
+<g fill="url(#hero-foreground-gradient)">
+<path d="M0 650V555L160 570 245 615 760 610 1000 550V650Z"/>
+<path d="M30 650Q72 450 67 285L78 280Q102 462 58 650Z"/>
+<path d="M72 295Q16 235 0 258Q30 267 73 301Q7 289 0 326Q34 308 72 306Q44 240 42 204Q75 239 82 291Q111 230 174 236Q135 249 85 298Q151 276 189 315Q144 302 85 305Q140 320 148 370Q111 334 79 312Z"/>
+<path d="M925 650Q910 471 949 335L959 338Q928 486 950 650Z"/>
+<path d="M951 345Q880 293 847 326Q903 313 947 350Q883 344 864 388Q906 363 951 359Q923 296 900 270Q944 295 959 342Q979 294 1000 284V313Q979 326 963 350Q990 334 1000 351V376Q979 359 963 359Q994 385 1000 416Q977 388 957 369Z"/>
+</g><path d="M255 615L745 610" stroke="#ff678b" opacity=".7" stroke-width="2"/><path d="M355 650L494 613M640 650L516 613" fill="none" stroke="#ffd29d" opacity=".35" stroke-width="2"/>
+</svg>
+<div class="hero-lens" aria-hidden="true"></div>
 <div class="hero-copy">
 <div class="hero-eyebrow"><span></span> THE NEXT MULTIPLAYER VISION</div>
 <h1>FLARE<span>MP</span></h1>
@@ -71,7 +83,10 @@
 <p class="hero-disclaimer">Independent project · in development · no game integration yet</p>
 </div>
 <div class="hero-coordinate" aria-hidden="true"><span>FLARE / WORLD CONCEPT</span><span>SIMULATED · NOT GAMEPLAY</span></div>
+<div class="hero-scroll-cue" aria-hidden="true"><span class="scroll-mouse"><i></i></span><span>SCROLL TO EXPLORE</span></div>
+<div class="hero-chapter" aria-hidden="true"><small>THE WORLD CONCEPT</small><strong>Beyond<br><em>the horizon.</em></strong></div>
 </section>
+</div>
 <section class="platform-strip" aria-label="Platform vision">
 <a href="#technology"><span class="platform-icon">◈</span><div><strong>FLARE Client</strong><small>Responsive presentation</small></div></a>
 <a href="#technology"><span class="platform-icon">▣</span><div><strong>FLARE Server</strong><small>Authoritative simulation</small></div></a>
@@ -109,6 +124,11 @@
 <span class="screen-label">AUTHORITATIVE LOOP / CONCEPT</span>
 </div>
 </article>
+</div>
+<div class="chapter-portal chapter-network">
+<div class="chapter-scenery" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><span></span></div>
+<div class="chapter-copy"><span class="chapter-index">02 / THE NETWORK</span><strong>Into the<br><em>world.</em></strong><p>Streaming, reconciliation and world authority — explored through original concepts.</p></div>
+<span class="chapter-label" aria-hidden="true">FLARE // CONCEPT SEQUENCE</span>
 </div>
 <div class="cards">
 <article class="card feature-stream">
@@ -381,6 +401,11 @@
 </article>
 </section>
 <section class="section" id="creators">
+<div class="chapter-portal chapter-build">
+<div class="chapter-scenery" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><span></span></div>
+<div class="chapter-copy"><span class="chapter-index">03 / THE CREATORS</span><strong>Build your<br><em>own world.</em></strong><p>Gamemodes and plugins are part of the planned creator platform.</p></div>
+<span class="chapter-label" aria-hidden="true">FLARE // CREATOR VISION</span>
+</div>
 <div class="kicker">For builders</div>
 <h2>Your world. Your rules.</h2>
 <p class="intro">A planned modular SDK, resource manifests, developer tooling and configurable gamemodes. The official Reallife experience is planned after the infrastructure passes its acceptance gates.</p>
