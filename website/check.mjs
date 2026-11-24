@@ -54,14 +54,15 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
   const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#status'].map(s=>[s,new Element('div')]));
   const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
+  const positions=['downtown','west'].map(d=>Object.assign(new Element('button'),{dataset:{position:d}}));
   const syncs=['predict','reconcile','interpolate'].map(d=>Object.assign(new Element('button'),{dataset:{sync:d}}));
   const meshes=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{mesh:d}}));
   const sdks=['preflight','lifecycle','runtime'].map(d=>Object.assign(new Element('button'),{dataset:{sdk:d}}));
   const classes=new Set();
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
-  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
-  return {ids,buttons,interests,syncs,meshes,sdks,classes};
+  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
+  return {ids,buttons,interests,positions,syncs,meshes,sdks,classes};
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -162,4 +163,37 @@ test('bounded local lifecycle is separate from preflight and planned script engi
 });
 test('dashboard section links target only actually rendered sections',async()=>{
   const {ids}=simulate();await flush();const children=ids['#status'].children,jump=children.find(x=>x.className==='status-jump');assert.ok(jump);assert.ok(jump.children.length>=1);for(const link of jump.children)assert.ok(children.some(x=>'#'+x.id===link.href));
+});
+
+test('moving the player updates streaming radius, accessible state and geometry-consistent counts',async()=>{
+  const {ids,interests,positions}=simulate();await flush();
+  const circles=[...html.matchAll(/<circle class="map-entity([^"]*)" cx="(\d+)" cy="(\d+)"/g)].map(m=>({classes:m[1].trim().split(/\s+/),x:+m[2],y:+m[3]}));
+  assert.equal(circles.length,8);
+  for(const [i,name,x,y] of [[0,'downtown',140,90],[1,'west',55,55]]){
+    positions[i].events.click();assert.equal(ids['#interest-demo'].dataset.position,name);
+    assert.equal(positions[i].attrs['aria-pressed'],'true');assert.equal(positions[1-i].attrs['aria-pressed'],'false');
+    for(const [j,range,r] of [[0,'near',43],[1,'wide',80]]){
+      interests[j].events.click();
+      const relevant=circles.filter(c=>c.classes.includes(name+'-near')||(range==='wide'&&c.classes.includes(name+'-wide')));
+      assert.deepEqual(relevant,circles.filter(c=>Math.hypot(c.x-x,c.y-y)<=r));
+      assert.ok(ids['#interest-caption'].textContent.includes(relevant.length+' of 8 entities highlighted'));
+      assert.equal(ids['#interest-demo'].dataset.range,range);
+    }
+  }
+});
+
+test('configured host evidence shows documented local runs, never arbitrary mod support',async()=>{
+  if(!snapshot.lifecycleEvidence?.hostProfile)return;
+  const {ids}=simulate();await flush();
+  const lifecycle=ids['#status'].children.find(x=>x.className==='benchmark lifecycle-panel');
+  const host=lifecycle.children.find(x=>x.className==='host-evidence');assert.ok(host);
+  const profile=host.children.find(x=>x.className==='host-profile-grid');assert.equal(profile.children.length,2);
+  assert.equal(profile.children[0].children[0].textContent,snapshot.lifecycleEvidence.hostProfile.p99Dense.map(v=>v.toFixed(3)).join(' / ')+' ms');
+  assert.ok(host.children.some(x=>x.href?.endsWith(snapshot.lifecycleEvidence.hostProfile.measuredCommit)));
+  assert.ok(host.children.some(x=>x.textContent===snapshot.lifecycleEvidence.hostProfile.limitations));
+  assert.ok(host.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/performance.md')));
+  const data={...snapshot,lifecycleEvidence:{...snapshot.lifecycleEvidence,hostProfile:{...snapshot.lifecycleEvidence.hostProfile,p99Dense:[-1,3]}}};
+  const {ids:bad}=simulate({data});await flush();const badHost=bad['#status'].children.find(x=>x.className==='benchmark lifecycle-panel').children.find(x=>x.className==='host-evidence');
+  assert.ok(!badHost.children.some(x=>x.className==='host-profile-grid'));
+  const historical={...snapshot,lifecycleEvidence:{...snapshot.lifecycleEvidence,hostProfile:{...snapshot.lifecycleEvidence.hostProfile,measuredCommit:'1'.repeat(40)}}};const {ids:old}=simulate({data:historical});await flush();const oldHost=old['#status'].children.find(x=>x.className==='benchmark lifecycle-panel').children.find(x=>x.className==='host-evidence');assert.ok(oldHost.children.some(x=>x.textContent?.includes('Historical local measurement')));
 });

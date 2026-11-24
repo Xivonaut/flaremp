@@ -9,7 +9,17 @@ const dimensionButtons=[...document.querySelectorAll('[data-dimension]')];
 for(const button of dimensionButtons){button.addEventListener('click',()=>{const selected=button.dataset.dimension;dimension.dataset.active=selected;for(const candidate of dimensionButtons)candidate.setAttribute('aria-pressed',String(candidate===button));const other=selected==='a'?'B':'A';document.querySelector('#dimension-caption').textContent='Concept view: Dimension '+selected.toUpperCase()+' highlighted. Entities in '+other+' are not relevant to '+selected.toUpperCase()+'.';})}
 const interest=document.querySelector('#interest-demo');
 const interestButtons=[...document.querySelectorAll('[data-interest]')];
-for(const button of interestButtons){button.addEventListener('click',()=>{const range=button.dataset.interest;interest.dataset.range=range;for(const candidate of interestButtons)candidate.setAttribute('aria-pressed',String(candidate===button));document.querySelector('#interest-caption').textContent='Illustration: '+(range==='wide'?'5':'2')+' of 8 entities highlighted. Not a measured game or network result.'})}
+const positionButtons=[...document.querySelectorAll('button[data-position]')];
+const positions={downtown:{label:'Downtown',near:2,wide:5},west:{label:'West district',near:2,wide:3}};
+let selectedPosition='downtown',selectedRange='near';
+function updateInterest(){
+  interest.dataset.range=selectedRange;interest.dataset.position=selectedPosition;
+  for(const b of interestButtons)b.setAttribute('aria-pressed',String(b.dataset.interest===selectedRange));
+  for(const b of positionButtons)b.setAttribute('aria-pressed',String(b.dataset.position===selectedPosition));
+  const p=positions[selectedPosition];document.querySelector('#interest-caption').textContent=p.label+' · Illustration: '+p[selectedRange]+' of 8 entities highlighted. Not a measured game or network result.';
+}
+for(const button of interestButtons)button.addEventListener('click',()=>{selectedRange=button.dataset.interest;updateInterest()});
+for(const button of positionButtons)button.addEventListener('click',()=>{selectedPosition=button.dataset.position;updateInterest()});
 function conceptToggle(selector,attr,target,captionId,descriptions){
   const scene=document.querySelector(target),buttons=[...document.querySelectorAll(selector)];
   for(const b of buttons)b.addEventListener('click',()=>{const key=b.dataset[attr];if(!Object.prototype.hasOwnProperty.call(descriptions,key))return;scene.dataset[attr==='sync'?'step':attr==='sdk'?'phase':'owner']=key;for(const candidate of buttons)candidate.setAttribute('aria-pressed',String(candidate===b));document.querySelector(captionId).textContent=descriptions[key]});
@@ -26,7 +36,7 @@ conceptToggle('[data-mesh]','mesh','#mesh-demo','#mesh-caption',{
 conceptToggle('[data-sdk]','sdk','#sdk-demo','#sdk-caption',{
   preflight:'Local fixture: metadata is checked and a plan returned; nothing is executed or activated.',
   lifecycle:'Local fixed-operation fixture: start, tick and stop stages use bounded logical work and staged state. This is not a general script engine or host activation.',
-  runtime:'Planned: isolated execution, actual activation, public SDK and enforceable runtime permissions are not available.'
+  runtime:'Planned: general-purpose isolated execution, third-party activation, public SDK and enforceable runtime permissions are not available.'
 });
 const status=document.querySelector('#status');function el(tag,txt,cls){const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n}
 function benchmarkPanel(data){
@@ -77,7 +87,17 @@ function resourcePanel(data){
 function lifecyclePanel(data){
   const l=data.lifecycleEvidence;if(!l||l.sourceCommit!==data.coreCommit||!(/^[a-f0-9]{40}$/).test(l.docsBlob||'')||![l.local,l.replacement,l.limits].every(x=>typeof x==='string'&&x.length>0))return null;
   const panel=el('article',undefined,'benchmark lifecycle-panel');panel.append(el('span','Current local fixed-operation fixture','badge'),el('h3','Controlled resource lifecycle.'),el('p','A separate synthetic supervisor executes typed operations over private state. No third-party code is loaded.','intro'));
-  const points=el('div',undefined,'lifecycle-points');for(const [title,description] of [['Bounded lifecycle',l.local],['Transactional replacement',l.replacement]]){const card=el('article');card.append(el('h4',title),el('p',description));points.append(card)}panel.append(points,el('p',l.limits,'notice'));const link=el('a','Read exact-revision fixture lifecycle contract');link.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/resources.md';panel.append(link);return panel;
+  const points=el('div',undefined,'lifecycle-points');for(const [title,description] of [['Bounded lifecycle',l.local],['Transactional replacement',l.replacement]]){const card=el('article');card.append(el('h4',title),el('p',description));points.append(card)}panel.append(points);
+  if(typeof l.host==='string'&&l.host.length>0){
+    const host=el('div',undefined,'host-evidence');host.append(el('span','Code present · built-in fixtures only','badge'),el('h4','Config-selected local host'),el('p',l.host));
+    const b=l.hostProfile;if(b&&/^[a-f0-9]{40}$/.test(b.sourceBlob||'')&&/^[a-f0-9]{40}$/.test(b.measuredCommit||'')&&[b.p99Dense,b.p99Distributed].every(a=>Array.isArray(a)&&a.length===2&&a.every(v=>Number.isFinite(v)&&v>=0))&&[b.operations,b.outputs].every(v=>Number.isInteger(v)&&v>=0)&&[b.scope,b.limitations].every(v=>typeof v==='string')){
+      const measured=el('a',b.measuredCommit===data.coreCommit?'Documented local measurement revision '+b.measuredCommit.slice(0,7):'Historical local measurement · not rerun on current revision');measured.href='https://github.com/Xivonaut/flaremp/commit/'+b.measuredCommit;host.append(measured);
+      host.append(el('p',b.scope,'bench-note'));const g=el('div',undefined,'host-profile-grid');
+      for(const [label,values] of [['Clustered P99 (run 1 / 2)',b.p99Dense],['Distributed P99 (run 1 / 2)',b.p99Distributed]]){const m=el('div',undefined,'metric');m.append(el('strong',values.map(v=>v.toFixed(3)).join(' / ')+' ms'),el('span',label));g.append(m)}
+      host.append(g,el('p',b.operations.toLocaleString('en-US')+' completed fixed operations and '+b.outputs.toLocaleString('en-US')+' inert outputs per layout.','bench-note'),el('p',b.limitations,'notice'));const report=el('a','Read the exact-revision resource host profile');report.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/performance.md';host.append(report);
+    }panel.append(host)
+  }
+  panel.append(el('p',l.limits,'notice'));const link=el('a','Read exact-revision fixture lifecycle contract');link.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/resources.md';panel.append(link);return panel;
 }
 function documentationPanel(data){
   if(!/^[a-f0-9]{40}$/.test(data.coreCommit||''))return null;
