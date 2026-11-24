@@ -2,12 +2,61 @@
 use flare_core::{
     advance_position, Entity, EntityId, EntityKind, Input, Vec3, WorldError, WORLD_LIMIT,
 };
-use flare_sync::{ClientView, MAX_VISIBLE};
+use flare_sync::{ClientView, Snapshot, MAX_VISIBLE};
 use std::collections::{BTreeMap, VecDeque};
 
 pub const MAX_PENDING_INPUTS: usize = 128;
 pub const MAX_REMOTE_SAMPLES: usize = 32;
 pub const MAX_INTERPOLATION_GAP_TICKS: u64 = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResumeError {
+    FullSnapshotRequired,
+    InvalidView,
+    MissingOwnEntity,
+    Prediction(PredictionError),
+    Interpolation(InterpolationError),
+}
+
+/// Discard all presentation state from the previous local endpoint and initialize
+/// from the first validated full snapshot of the newly admitted endpoint.
+pub struct ResumedPresentation {
+    pub view: ClientView,
+    pub predictor: Predictor,
+    pub scene: RemoteScene,
+}
+
+impl ResumedPresentation {
+    pub fn from_full_snapshot(own: EntityId, snapshot: &Snapshot) -> Result<Self, ResumeError> {
+        if snapshot.baseline.is_some() {
+            return Err(ResumeError::FullSnapshotRequired);
+        }
+        let mut view = ClientView::default();
+        if !view.apply(snapshot) {
+            return Err(ResumeError::InvalidView);
+        }
+        let entities = view.entities().expect("applied view");
+        if entities.len() != snapshot.upserts.len() {
+            return Err(ResumeError::InvalidView);
+        }
+        let entity = *entities.get(&own).ok_or(ResumeError::MissingOwnEntity)?;
+        if entities
+            .values()
+            .any(|other| other.dimension != entity.dimension)
+        {
+            return Err(ResumeError::InvalidView);
+        }
+        let predictor = Predictor::new(entity, snapshot.tick, snapshot.last_input)
+            .map_err(ResumeError::Prediction)?;
+        let mut scene = RemoteScene::new(own);
+        scene.sync(&view).map_err(ResumeError::Interpolation)?;
+        Ok(Self {
+            view,
+            predictor,
+            scene,
+        })
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PredictionError {

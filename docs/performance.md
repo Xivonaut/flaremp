@@ -115,3 +115,18 @@ The repeat during full local CI-command verification measured capture P99 2.476 
 | Clustered adaptive | 17.987 | 24.621 | 58.357 | 61.824 | 16,927,439 |
 
 All four cases had zero local backpressure. Adaptive downstream savings remain 18.7% in the clustered layout, but P99 remains above target; eager maximum also exceeded the 30 Hz tick deadline. No change to the acceptance status or default policy.
+
+## 2026-11-24 UTC — local reconnect regression
+
+The simultaneous reconnect integration test builds a dense 128-player, 10,000-entity world, drops all original local endpoints, verifies all retained session/entity IDs and positions, resumes all 128 with new connections, then applies full snapshots and rebuilds each presentation. All 128 sessions resume, entity count remains 10,000, each view contains 512 entities and no host queue backpressure is observed. This is a local deterministic correctness test, not a reconnect latency measurement on a network.
+
+Repeated 120-tick host profiles on the reconnect build (same original layouts, grace disabled):
+
+| Layout/mode | P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) | Downstream bytes |
+|---|---:|---:|---:|---:|---:|
+| Distributed eager | 1.101 | 1.816 | 3.864 | 4.245 | 983,520 |
+| Distributed adaptive | 1.255 | 3.095 | 4.097 | 22.257 | 983,520 |
+| Clustered eager | 16.936 | 23.519 | 85.780 | 103.524 | 20,820,714 |
+| Clustered adaptive | 20.390 | 26.563 | 41.775 | 102.962 | 16,927,439 |
+
+Both dense P99 values exceeded 25 ms in this shared environment; no stable timing acceptance or speedup is claimed. All encoded counts match previous runs and no backpressure occurred. Re-running the 128-player/10,000-entity budgeted prediction profile yielded the same virtual loss/jitter convergence (128/128 clients in both layouts, 4,029 corrections, maximum 1.400 original units, 11 pending inputs peak, latest-view P99 133.334 ms, zero queue overflow). The impairment harness does not simulate actual socket reconnect or network authentication.

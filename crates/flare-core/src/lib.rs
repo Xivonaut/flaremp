@@ -92,6 +92,9 @@ pub enum WorldError {
     InvalidLease,
     IneligibleOwner,
     GenerationExhausted,
+    SessionSuspended,
+    SessionAlreadyActive,
+    IdentityMismatch,
 }
 
 /// Pure movement step shared by the authoritative simulation and the original client fixture.
@@ -119,6 +122,7 @@ pub struct PlayerSession {
     pub character: CharacterId,
     pub entity: EntityId,
     pub last_applied_input: u64,
+    pub connected: bool,
     pending: Option<Input>,
 }
 
@@ -221,6 +225,7 @@ impl World {
                 character,
                 entity,
                 last_applied_input: 0,
+                connected: true,
                 pending: None,
             },
         );
@@ -282,6 +287,7 @@ impl World {
         let Some(player) = self
             .sessions
             .get(&session)
+            .filter(|session| session.connected)
             .and_then(|session| self.entities.get(&session.entity))
         else {
             return false;
@@ -364,8 +370,12 @@ impl World {
         session: SessionId,
         command: OwnedInput,
     ) -> Result<(), WorldError> {
-        if !self.sessions.contains_key(&session) {
-            return Err(WorldError::UnknownSession);
+        let player = self
+            .sessions
+            .get(&session)
+            .ok_or(WorldError::UnknownSession)?;
+        if !player.connected {
+            return Err(WorldError::SessionSuspended);
         }
         if !self.entities.contains_key(&command.entity) {
             return Err(WorldError::UnknownEntity);
@@ -422,6 +432,9 @@ impl World {
             .sessions
             .get_mut(&session)
             .ok_or(WorldError::UnknownSession)?;
+        if !player.connected {
+            return Err(WorldError::SessionSuspended);
+        }
         if !input.valid_axes() {
             return Err(WorldError::InvalidInput);
         }
@@ -456,6 +469,7 @@ impl World {
             let eligible = self
                 .sessions
                 .get(&owner)
+                .filter(|session| session.connected)
                 .and_then(|session| self.entities.get(&session.entity))
                 .is_some_and(|player| {
                     player.dimension == entity.dimension
@@ -488,17 +502,65 @@ impl World {
         }
     }
 
+    /// Disconnect a trusted local session without despawning its player entity.
+    /// Discard unapplied movement and revoke every dynamic lease immediately.
+    pub fn suspend_session(&mut self, session: SessionId) -> Result<(), WorldError> {
+        let player = self
+            .sessions
+            .get_mut(&session)
+            .ok_or(WorldError::UnknownSession)?;
+        if !player.connected {
+            return Err(WorldError::SessionSuspended);
+        }
+        player.connected = false;
+        player.pending = None;
+        self.revoke_session_leases(session);
+        Ok(())
+    }
+
+    /// Only trusted host code may rebind an already-authorized fixture identity.
+    /// Preserve the entity and the last applied input sequence, never pending inputs.
+    pub fn resume_session(
+        &mut self,
+        session: SessionId,
+        account: AccountId,
+        character: CharacterId,
+        connection: ConnectionId,
+    ) -> Result<(), WorldError> {
+        let player = self
+            .sessions
+            .get(&session)
+            .ok_or(WorldError::UnknownSession)?;
+        if player.account != account || player.character != character {
+            return Err(WorldError::IdentityMismatch);
+        }
+        if player.connected {
+            return Err(WorldError::SessionAlreadyActive);
+        }
+        if self.sessions.values().any(|p| p.connection == connection) {
+            return Err(WorldError::DuplicateLogin);
+        }
+        let player = self.sessions.get_mut(&session).expect("validated session");
+        player.connection = connection;
+        player.connected = true;
+        Ok(())
+    }
+
+    fn revoke_session_leases(&mut self, session: SessionId) {
+        for state in self.leases.values_mut() {
+            if state.lease.owner == Some(session) {
+                state.revoke();
+            }
+        }
+    }
+
     pub fn leave(&mut self, session: SessionId) -> Result<(), WorldError> {
         let player = self
             .sessions
             .remove(&session)
             .ok_or(WorldError::UnknownSession)?;
         self.entities.remove(&player.entity);
-        for state in self.leases.values_mut() {
-            if state.lease.owner == Some(session) {
-                state.revoke();
-            }
-        }
+        self.revoke_session_leases(session);
         Ok(())
     }
 }

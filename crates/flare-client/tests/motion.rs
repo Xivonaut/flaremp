@@ -1,6 +1,6 @@
 use flare_client::{
-    InterpolationError, PredictionError, Predictor, RemoteScene, RemoteTrack, MAX_PENDING_INPUTS,
-    MAX_REMOTE_SAMPLES,
+    InterpolationError, PredictionError, Predictor, RemoteScene, RemoteTrack, ResumeError,
+    ResumedPresentation, MAX_PENDING_INPUTS, MAX_REMOTE_SAMPLES,
 };
 use flare_core::{
     AccountId, CharacterId, ConnectionId, Entity, EntityId, EntityKind, Input, Vec3, World,
@@ -23,6 +23,40 @@ fn input(sequence: u64) -> Input {
         x: 1.0,
         y: 0.0,
     }
+}
+
+#[test]
+fn reconnect_presentation_rejects_invalid_full_state() {
+    let mut snapshot = Snapshot {
+        tick: 10,
+        baseline: None,
+        last_input: 5,
+        upserts: vec![entity(2, 0.0, 0)],
+        removes: vec![],
+    };
+    assert!(matches!(
+        ResumedPresentation::from_full_snapshot(EntityId(1), &snapshot),
+        Err(ResumeError::MissingOwnEntity)
+    ));
+    snapshot.upserts.push(entity(1, 0.0, 1));
+    assert!(matches!(
+        ResumedPresentation::from_full_snapshot(EntityId(1), &snapshot),
+        Err(ResumeError::InvalidView)
+    ));
+    snapshot.upserts[0].dimension = 1;
+    snapshot.upserts.push(entity(1, 0.0, 1));
+    assert!(matches!(
+        ResumedPresentation::from_full_snapshot(EntityId(1), &snapshot),
+        Err(ResumeError::InvalidView)
+    ));
+    snapshot.upserts.pop();
+    snapshot.upserts[0].position.x = f32::NAN;
+    assert!(matches!(
+        ResumedPresentation::from_full_snapshot(EntityId(1), &snapshot),
+        Err(ResumeError::Interpolation(
+            InterpolationError::InvalidEntity
+        ))
+    ));
 }
 
 #[test]

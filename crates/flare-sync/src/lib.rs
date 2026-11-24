@@ -154,6 +154,9 @@ impl ClientReplica {
     pub fn snapshot(&mut self, index: &SpatialIndex<'_>, session: SessionId) -> Option<Snapshot> {
         let world = index.world;
         let player = world.session(session)?;
+        if !player.connected {
+            return None;
+        }
         let observer = world.entities().get(&player.entity)?;
         let tick = world.tick();
         if self.session.is_some_and(|bound| bound != session) {

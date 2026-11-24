@@ -10,11 +10,13 @@ use flare_sync::{ClientReplica, ReplicationPolicy, Snapshot, SpatialIndex};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub const INPUT_CAPACITY: usize = 32;
 pub const OUTPUT_CAPACITY: usize = 2;
 pub const COMMANDS_PER_SESSION_TICK: usize = 8;
+pub const MAX_RECONNECT_GRACE_TICKS: u64 = 300;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameError {
@@ -34,6 +36,13 @@ pub struct LocalClient {
     session: SessionId,
     commands: SyncSender<LocalCommand>,
     snapshots: Receiver<Snapshot>,
+    open: Arc<AtomicBool>,
+}
+
+impl Drop for LocalClient {
+    fn drop(&mut self) {
+        self.open.store(false, Ordering::Release);
+    }
 }
 
 impl LocalClient {
@@ -42,6 +51,9 @@ impl LocalClient {
     }
 
     pub fn try_submit(&self, command: Command) -> Result<(), TrySendError<Command>> {
+        if !self.open.load(Ordering::Acquire) {
+            return Err(TrySendError::Disconnected(command));
+        }
         self.commands
             .try_send(LocalCommand::Standard(command))
             .map_err(|err| match err {
@@ -52,6 +64,9 @@ impl LocalClient {
 
     /// Typed local fixture only; the version-one frame codec does not carry ownership.
     pub fn try_submit_owned(&self, command: OwnedInput) -> Result<(), TrySendError<OwnedInput>> {
+        if !self.open.load(Ordering::Acquire) {
+            return Err(TrySendError::Disconnected(command));
+        }
         self.commands
             .try_send(LocalCommand::Owned(command))
             .map_err(|err| match err {
@@ -61,6 +76,9 @@ impl LocalClient {
     }
 
     pub fn try_receive(&self) -> Result<Snapshot, TryRecvError> {
+        if !self.open.load(Ordering::Acquire) {
+            return Err(TryRecvError::Disconnected);
+        }
         self.snapshots.try_recv()
     }
 
@@ -87,6 +105,8 @@ impl LocalClient {
 pub enum HostError {
     Stopped,
     World(WorldError),
+    InvalidReconnectGrace,
+    NotSuspended,
 }
 
 impl From<WorldError> for HostError {
@@ -99,6 +119,13 @@ struct Peer {
     commands: Receiver<LocalCommand>,
     snapshots: SyncSender<Snapshot>,
     replica: ClientReplica,
+    open: Arc<AtomicBool>,
+}
+
+impl Drop for Peer {
+    fn drop(&mut self) {
+        self.open.store(false, Ordering::Release);
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -109,6 +136,7 @@ pub struct TickReport {
     pub sent: usize,
     pub backpressure: usize,
     pub disconnected: usize,
+    pub expired: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -154,6 +182,8 @@ pub struct Host {
     peers: BTreeMap<SessionId, Peer>,
     stopped: bool,
     policy: Option<ReplicationPolicy>,
+    reconnect_grace: u64,
+    suspended: BTreeMap<SessionId, u64>,
 }
 
 impl Host {
@@ -171,6 +201,23 @@ impl Host {
             policy: Some(policy),
             ..Self::default()
         }
+    }
+
+    /// Opt in before admission; zero preserves immediate cleanup. Grace is in simulation ticks.
+    pub fn with_reconnect_grace(mut self, ticks: u64) -> Result<Self, HostError> {
+        if self.stopped
+            || !self.peers.is_empty()
+            || !self.suspended.is_empty()
+            || ticks > MAX_RECONNECT_GRACE_TICKS
+        {
+            return Err(HostError::InvalidReconnectGrace);
+        }
+        self.reconnect_grace = ticks;
+        Ok(self)
+    }
+
+    pub fn reconnect_deadline(&self, session: SessionId) -> Option<u64> {
+        self.suspended.get(&session).copied()
     }
     pub fn world(&self) -> &World {
         &self.world
@@ -248,8 +295,13 @@ impl Host {
         let session = self
             .world
             .join(account, connection, character, dimension, position)?;
+        Ok(self.attach(session))
+    }
+
+    fn attach(&mut self, session: SessionId) -> LocalClient {
         let (command_tx, command_rx) = mpsc::sync_channel(INPUT_CAPACITY);
         let (snapshot_tx, snapshot_rx) = mpsc::sync_channel(OUTPUT_CAPACITY);
+        let open = Arc::new(AtomicBool::new(true));
         self.peers.insert(
             session,
             Peer {
@@ -258,20 +310,76 @@ impl Host {
                 replica: self
                     .policy
                     .map_or_else(ClientReplica::default, ClientReplica::with_policy),
+                open: Arc::clone(&open),
             },
         );
-        Ok(LocalClient {
+        LocalClient {
             session,
             commands: command_tx,
             snapshots: snapshot_rx,
-        })
+            open,
+        }
     }
 
-    fn remove(&mut self, session: SessionId) {
-        self.peers.remove(&session);
+    /// Trusted local lifecycle only: a real transport must authenticate this identity first.
+    /// The previous endpoints and replication history are never reused.
+    pub fn resume_fixture(
+        &mut self,
+        session: SessionId,
+        account: AccountId,
+        character: CharacterId,
+        connection: ConnectionId,
+    ) -> Result<LocalClient, HostError> {
+        if self.stopped {
+            return Err(HostError::Stopped);
+        }
+        if self
+            .reconnect_deadline(session)
+            .is_none_or(|deadline| self.world.tick() >= deadline)
+        {
+            return Err(HostError::NotSuspended);
+        }
         self.world
-            .leave(session)
-            .expect("host peer owns an active session");
+            .resume_session(session, account, character, connection)?;
+        self.suspended.remove(&session);
+        Ok(self.attach(session))
+    }
+
+    /// Explicitly detach an endpoint at a trusted host boundary. No client message exposes this.
+    pub fn disconnect_fixture(&mut self, session: SessionId) -> Result<(), HostError> {
+        if self.stopped {
+            return Err(HostError::Stopped);
+        }
+        if self.peers.remove(&session).is_none() {
+            return Err(WorldError::UnknownSession.into());
+        }
+        if self.reconnect_grace != 0 {
+            self.world
+                .suspend_session(session)
+                .expect("active peer owns a connected session");
+            let deadline = self.world.tick().saturating_add(self.reconnect_grace);
+            self.suspended.insert(session, deadline);
+        } else {
+            self.world
+                .leave(session)
+                .expect("active peer owns a session");
+        }
+        Ok(())
+    }
+
+    fn expire_suspended(&mut self) -> usize {
+        let tick = self.world.tick();
+        let expired: Vec<_> = self
+            .suspended
+            .iter()
+            .filter(|(_, deadline)| tick >= **deadline)
+            .map(|(&session, _)| session)
+            .collect();
+        for session in &expired {
+            self.suspended.remove(session);
+            self.world.leave(*session).expect("retained session exists");
+        }
+        expired.len()
     }
 
     /// Executes one unpaced, deterministic simulation step. No blocking I/O or waits.
@@ -282,6 +390,10 @@ impl Host {
         let mut report = TickReport::default();
         let mut disconnected = Vec::new();
         for (&session, peer) in &mut self.peers {
+            if !peer.open.load(Ordering::Acquire) {
+                disconnected.push(session);
+                continue;
+            }
             for _ in 0..COMMANDS_PER_SESSION_TICK {
                 match peer.commands.try_recv() {
                     Ok(command) => {
@@ -312,12 +424,17 @@ impl Host {
                     }
                 }
             }
+            // A disconnect observed while dequeueing invalidates unapplied inputs as well.
+            if !peer.open.load(Ordering::Acquire) && disconnected.last() != Some(&session) {
+                disconnected.push(session);
+            }
         }
         for session in disconnected.drain(..) {
-            self.remove(session);
+            self.disconnect_fixture(session).expect("known peer");
             report.disconnected += 1;
         }
         self.world.step();
+        report.expired = self.expire_suspended();
         report.tick = self.world.tick();
         let index = SpatialIndex::build(&self.world);
         for (&session, peer) in &mut self.peers {
@@ -336,7 +453,7 @@ impl Host {
             }
         }
         for session in disconnected {
-            self.remove(session);
+            self.disconnect_fixture(session).expect("known peer");
             report.disconnected += 1;
         }
         Ok(report)
@@ -380,6 +497,9 @@ impl Host {
             self.world
                 .leave(session)
                 .expect("host peer owns an active session");
+        }
+        while let Some((session, _)) = self.suspended.pop_first() {
+            self.world.leave(session).expect("retained session exists");
         }
     }
 }
