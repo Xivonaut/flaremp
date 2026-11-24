@@ -1,8 +1,8 @@
 {
-  "updated": "2026-11-24T09:30:43+01:00",
+  "updated": "2026-11-24T10:30:40+01:00",
   "source": "foundation/streaming-core · ROADMAP.md",
-  "localTests": 57,
-  "verification": "57 local Linux tests are reported for this core revision. The exact-commit Rust foundation workflow completed with failure; Linux/Windows CI and artifacts remain unverified. No production client or external network server exists.",
+  "localTests": 64,
+  "verification": "64 local Linux tests are reported for this core revision. The exact-commit Rust foundation workflow completed with failure; Linux/Windows CI and artifacts remain unverified. No production client or external network server exists.",
   "milestones": [
     {
       "id": "M01",
@@ -38,7 +38,7 @@
       "id": "M06",
       "title": "World",
       "status": "code",
-      "detail": "Original entities and offline checkpoint recovery; persistence pending"
+      "detail": "Local entities, offline recovery and opt-in asynchronous periodic file checkpoints tested; transactional production database and instance lifecycle pending"
     },
     {
       "id": "M07",
@@ -95,18 +95,18 @@
       "detail": "Private separate website draft; verification, integration and final acceptance pending"
     }
   ],
-  "coreCommit": "9559e938655c58687436b9a205f3e2760fcf880a",
-  "roadmapBlob": "640c35c26819a5d6e17cb66150521470fb87040e",
+  "coreCommit": "bb28508a31113a3e551586480ee0e03b502c549e",
+  "roadmapBlob": "33cfec78655fc774b9605bd9ebf32aee1ca3bc76",
   "coreCi": {
     "status": "completed",
     "conclusion": "failure",
-    "runId": "45353366648",
+    "runId": "45362098127",
     "workflow": "Rust foundation"
   },
   "localBenchmark": {
-    "sourceCommit": "9559e938655c58687436b9a205f3e2760fcf880a",
-    "sourceBlob": "df1539856592abf5320654956ff51b2129dcbd53",
-    "scope": "Original dense local synthetic fixture, unpaced Linux x86_64 on a shared virtual CPU; 600 ticks, 128 synthetic players, 10,000 total entities",
+    "sourceCommit": "bb28508a31113a3e551586480ee0e03b502c549e",
+    "sourceBlob": "5cfa86425d528b0b370eeb1fd5f484406ee7de1c",
+    "scope": "Recorded earlier dense synthetic fixture (fine-grid revision 9559e93), unpaced Linux x86_64 on a shared virtual CPU; 600 ticks, 128 synthetic players, 10,000 total entities. Retained in the current performance report, not rerun for this revision.",
     "ticks": 600,
     "players": 128,
     "entities": 10000,
@@ -126,6 +126,18 @@
         "encodedDownstreamBytes": 79180405
       }
     ],
-    "limitations": "Not gameplay, actual network throughput, or paced server acceptance. Both P99 samples met the local target, but maximum ticks exceeded the nominal 33.3 ms deadline. Dedicated hardware, sustained paced load, soak and CI remain open."
+    "limitations": "Not gameplay, actual network throughput, or paced server acceptance. Both P99 samples met the local target, but maximum ticks exceeded the nominal 33.3 ms deadline. Dedicated hardware, sustained paced load, soak and CI remain open.",
+    "measuredCommit": "9559e938655c58687436b9a205f3e2760fcf880a"
+  },
+  "localCheckpoint": {
+    "sourceCommit": "bb28508a31113a3e551586480ee0e03b502c549e",
+    "sourceBlob": "5cfa86425d528b0b370eeb1fd5f484406ee7de1c",
+    "docsBlob": "c786de3e22f4e3779394354a4859e42097538543",
+    "scope": "Local Linux x86_64, 100 samples, 10,000 synthetic entities; separate in-memory copy and encoding phases",
+    "copyP99Ms": 0.574,
+    "encodeP99Ms": 1.938,
+    "restoreP99Ms": 4.44,
+    "encodedBytes": 330032,
+    "limitations": "These profile timings exclude disk latency and concurrent replication. A complete local file revision was restored in the controlled shutdown test; database transactions, retention, full-load paced persistence and power-loss guarantees remain unverified."
   }
 }
