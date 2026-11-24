@@ -1,0 +1,9 @@
+format=1
+sdk=1
+id=fixture-ui
+kind=resource
+dependencies=fixture-world
+permissions=ui.publish
+cpu_us_per_tick=500
+memory_kib=4096
+events_per_tick=32

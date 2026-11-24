@@ -1,0 +1,9 @@
+format=1
+sdk=1
+id=fixture-world
+kind=resource
+dependencies=
+permissions=world.read
+cpu_us_per_tick=500
+memory_kib=4096
+events_per_tick=32

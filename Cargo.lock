@@ -23,11 +23,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "flare-resources"
+version = "0.1.0"
+dependencies = [
+ "flare-core",
+]
+
+[[package]]
 name = "flare-server"
 version = "0.1.0"
 dependencies = [
  "flare-core",
  "flare-protocol",
+ "flare-resources",
  "flare-sync",
 ]
 

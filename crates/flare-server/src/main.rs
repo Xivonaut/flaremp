@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 
 fn main() -> Result<(), String> {
     const USAGE: &str =
-        "usage: flare-server [--ticks 1..=108000] [--restore FILE] [--checkpoint NEW_FILE] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]]";
+        "usage: flare-server [--ticks 1..=108000] [--restore FILE] [--checkpoint NEW_FILE] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]] | flare-server --check-config FILE --resource-dir DIR";
     let mut args = std::env::args_os().skip(1);
     let mut ticks = None;
     let mut restore = None;
@@ -15,6 +15,8 @@ fn main() -> Result<(), String> {
     let mut directory = None;
     let mut every = None;
     let mut limit = None;
+    let mut check_config = None;
+    let mut resource_dir = None;
     while let Some(flag) = args.next() {
         let value = args.next().ok_or(USAGE)?;
         match flag.to_str() {
@@ -50,8 +52,47 @@ fn main() -> Result<(), String> {
                         .map_err(|_| "invalid checkpoint limit")?,
                 );
             }
+            Some("--check-config") if check_config.is_none() => {
+                check_config = Some(PathBuf::from(value))
+            }
+            Some("--resource-dir") if resource_dir.is_none() => {
+                resource_dir = Some(PathBuf::from(value))
+            }
             _ => return Err(USAGE.into()),
         }
+    }
+    if check_config.is_some() || resource_dir.is_some() {
+        if ticks.is_some()
+            || restore.is_some()
+            || checkpoint.is_some()
+            || directory.is_some()
+            || every.is_some()
+            || limit.is_some()
+        {
+            return Err(USAGE.into());
+        }
+        let plan =
+            flare_resources::load_plan(&check_config.ok_or(USAGE)?, &resource_dir.ok_or(USAGE)?)
+                .map_err(|e| format!("configuration rejected: {e:?}"))?;
+        println!("validated plan: name={} gamemode={} max_players={} tick_hz=30 (plan only; no script execution or host admission)",
+            plan.config().name(), plan.config().gamemode().as_str(), plan.config().max_players());
+        for manifest in plan.ordered() {
+            let permissions = manifest
+                .permissions()
+                .iter()
+                .map(|permission| permission.as_str())
+                .collect::<Vec<_>>()
+                .join(",");
+            println!(
+                "resource={} kind={:?} permissions={} budget={:?}",
+                manifest.id().as_str(),
+                manifest.kind(),
+                permissions,
+                manifest.budget()
+            );
+        }
+        println!("total_budget={:?}", plan.total_budget());
+        return Ok(());
     }
     let ticks = ticks.unwrap_or(30);
     if !(1..=108_000).contains(&ticks) {

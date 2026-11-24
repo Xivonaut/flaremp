@@ -26,6 +26,14 @@ The local host also supports opt-in reconnect grace (up to 300 simulation ticks)
 
 The local transport precursor adds v1 capability negotiation and bounded ordered-record assembly, including split and coalesced records and one pending command under mailbox pressure. It is still entirely in-process. See the [transport design and dependency gate](docs/transport.md); no encrypted network listener exists.
 
+Validate the original data-only gamemode/resource example:
+
+```sh
+cargo run --locked -p flare-server -- --check-config examples/synthetic-gamemode/server.flare --resource-dir examples/synthetic-gamemode/resources
+```
+
+The [resource planner contract](docs/resources.md) validates one gamemode, exact dependency order, scoped permission grants and aggregate declared budgets before any host startup. It does not execute or activate scripts; the isolated runtime and public SDK are subsequent milestones.
+
 The local host can persist and explicitly restore immutable world checkpoint revisions after shutdown. Use unique filenames in a trusted local directory on a hard-link-capable filesystem:
 
 ```sh

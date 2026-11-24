@@ -8,3 +8,4 @@ publish.workspace = true
 flare-core = { path = "../flare-core" }
 flare-sync = { path = "../flare-sync" }
 flare-protocol = { path = "../flare-protocol" }
+flare-resources = { path = "../flare-resources" }
