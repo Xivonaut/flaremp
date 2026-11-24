@@ -54,6 +54,98 @@ fn supervisor(
 }
 
 #[test]
+fn profiled_ticks_match_unprofiled_results_and_count_committed_outputs() {
+    let p = standard();
+    let build = || Supervisor::new(&p, flare_resources::builtin::programs(&p).unwrap()).unwrap();
+    let (mut ordinary, mut inspected) = (build(), build());
+    ordinary.start(view(3)).unwrap();
+    inspected.start(view(3)).unwrap();
+    for tick in 1..=3 {
+        let expected = ordinary.tick(tick, view(4)).unwrap();
+        let measured = inspected.tick_profiled(tick, view(4)).unwrap();
+        assert_eq!(expected.outcomes, measured.report.outcomes);
+        assert_eq!(expected.outputs, measured.report.outputs);
+        assert_eq!(measured.samples.len(), 3);
+        for (sample, outcome) in measured.samples.iter().zip(&expected.outcomes) {
+            assert_eq!(sample.resource, outcome.resource);
+            assert_eq!(sample.generation, outcome.generation);
+            assert_eq!(sample.work_units, outcome.work_units);
+            let manifest = p
+                .ordered()
+                .iter()
+                .find(|m| m.id() == &sample.resource)
+                .unwrap();
+            assert_eq!(sample.declared_budget, manifest.budget());
+            assert!(sample.elapsed.is_some());
+            assert_eq!(
+                sample.committed_outputs,
+                expected
+                    .outputs
+                    .iter()
+                    .filter(|o| o.resource == sample.resource)
+                    .count()
+            );
+            assert!(
+                sample.logical_resident_bytes <= sample.declared_budget.memory_kib as usize * 1024
+            );
+        }
+    }
+}
+
+#[test]
+fn profiler_distinguishes_faulted_execution_from_dependency_skip() {
+    let p = standard();
+    let world = program(
+        1,
+        &[],
+        &[
+            Instruction::Set { slot: 0, value: 1 },
+            Instruction::Add { slot: 0, value: 1 },
+        ],
+        &[],
+    );
+    let mut runtime = supervisor(&p, world, empty(), empty());
+    runtime.start(view(1)).unwrap();
+    let measured = runtime.tick_profiled(1, view(1)).unwrap();
+    let fault = &measured.samples[0];
+    assert_eq!(fault.state, ResourceState::Faulted);
+    assert_eq!(fault.fault, Some(Fault::Fuel));
+    assert_eq!(fault.work_units, 1);
+    assert_eq!(fault.committed_outputs, 0);
+    assert!(fault.elapsed.is_some());
+    for skipped in &measured.samples[1..] {
+        assert_eq!(skipped.state, ResourceState::Blocked);
+        assert_eq!(skipped.elapsed, None);
+        assert_eq!(skipped.work_units, 0);
+        assert_eq!(skipped.committed_outputs, 0);
+    }
+    let next = runtime.tick_profiled(2, view(1)).unwrap();
+    assert!(next.samples.iter().all(|s| s.elapsed.is_none()));
+}
+
+#[test]
+fn samples_follow_reloaded_generation_and_logical_payload() {
+    let p = standard();
+    let mut runtime = supervisor(&p, empty(), empty(), empty());
+    runtime.start(view(1)).unwrap();
+    let old = runtime.tick_profiled(1, view(1)).unwrap();
+    let replacement = program(1, &[], &[Instruction::Set { slot: 0, value: 3 }], &[]);
+    let bytes = replacement.resident_payload_bytes();
+    runtime
+        .reload(&id("fixture-world"), replacement, view(1))
+        .unwrap();
+    assert!(matches!(
+        runtime.tick_profiled(1, view(1)),
+        Err(RuntimeError::InvalidTick)
+    ));
+    let current = runtime.tick_profiled(2, view(1)).unwrap();
+    assert_eq!(current.samples[0].generation, 2);
+    assert_eq!(current.samples[0].logical_resident_bytes, bytes);
+    assert!(current.samples[0].logical_resident_bytes > old.samples[0].logical_resident_bytes);
+    assert_eq!(current.samples[1].generation, old.samples[1].generation);
+}
+
+#[test]
 fn lifecycle_orders_dependencies_and_keeps_registers_resource_local() {
     let world = program(
         4,

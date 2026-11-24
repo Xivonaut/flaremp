@@ -1,7 +1,8 @@
 //! Fixed-operation synthetic resource supervisor. Not a general script engine or OS sandbox.
-use crate::{Manifest, PackageVersion, Permission, Plan, ResourceId};
+use crate::{Budget, Manifest, PackageVersion, Permission, Plan, ResourceId};
 use flare_core::MAX_ENTITIES;
 use std::collections::{BTreeMap, VecDeque};
+use std::time::{Duration, Instant};
 
 pub const REGISTER_COUNT: usize = 16;
 pub const MAX_PHASE_OPERATIONS: usize = 64;
@@ -163,6 +164,30 @@ pub struct PhaseReport {
     pub phase: Phase,
     pub outcomes: Vec<Outcome>,
     pub outputs: Vec<Output>,
+}
+
+/// One bounded per-resource observation, emitted only by the opt-in tick profiler.
+/// Elapsed wall time includes evaluation and committing the inert phase report,
+/// not CPU time; logical bytes exclude allocator overhead and process RSS.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResourceTickSample {
+    pub resource: ResourceId,
+    pub version: PackageVersion,
+    pub generation: u64,
+    pub state: ResourceState,
+    pub fault: Option<Fault>,
+    pub elapsed: Option<Duration>,
+    pub work_units: usize,
+    pub committed_outputs: usize,
+    pub logical_resident_bytes: usize,
+    pub fuel: usize,
+    pub declared_budget: Budget,
+}
+
+#[derive(Debug)]
+pub struct ProfiledTick {
+    pub report: PhaseReport,
+    pub samples: Vec<ResourceTickSample>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -439,6 +464,23 @@ impl Supervisor {
     }
 
     pub fn tick(&mut self, tick: u64, view: FixtureView) -> Result<PhaseReport, RuntimeError> {
+        self.tick_inner::<false>(tick, view)
+            .map(|profile| profile.report)
+    }
+
+    pub fn tick_profiled(
+        &mut self,
+        tick: u64,
+        view: FixtureView,
+    ) -> Result<ProfiledTick, RuntimeError> {
+        self.tick_inner::<true>(tick, view)
+    }
+
+    fn tick_inner<const PROFILE: bool>(
+        &mut self,
+        tick: u64,
+        view: FixtureView,
+    ) -> Result<ProfiledTick, RuntimeError> {
         if self.lifecycle != Lifecycle::Running {
             return Err(RuntimeError::InvalidState);
         }
@@ -447,17 +489,47 @@ impl Supervisor {
         }
         self.last_tick = tick;
         let mut report = self.report(Phase::Tick);
+        let mut samples = if PROFILE {
+            Vec::with_capacity(self.resources.len())
+        } else {
+            Vec::new()
+        };
         for index in 0..self.resources.len() {
+            let mut elapsed = None;
+            let outputs_before = report.outputs.len();
+            let mut executed = false;
             if self.resources[index].state == ResourceState::Running {
                 if self.dependencies_running(index) {
+                    let started = PROFILE.then(Instant::now);
                     Self::execute(&mut self.resources[index], Phase::Tick, view, &mut report);
-                    continue;
+                    elapsed = started.map(|at| at.elapsed());
+                    executed = true;
+                } else {
+                    self.resources[index].state = ResourceState::Blocked;
                 }
-                self.resources[index].state = ResourceState::Blocked;
             }
-            Self::skip(&self.resources[index], &mut report);
+            let resource = &self.resources[index];
+            if !executed {
+                Self::skip(resource, &mut report);
+            }
+            if PROFILE {
+                let outcome = report.outcomes.last().expect("one outcome per resource");
+                samples.push(ResourceTickSample {
+                    resource: outcome.resource.clone(),
+                    version: outcome.version,
+                    generation: outcome.generation,
+                    state: outcome.state,
+                    fault: outcome.fault,
+                    elapsed,
+                    work_units: outcome.work_units,
+                    committed_outputs: report.outputs.len() - outputs_before,
+                    logical_resident_bytes: resource.program.resident_payload_bytes(),
+                    fuel: resource.program.fuel,
+                    declared_budget: resource.manifest.budget(),
+                });
+            }
         }
-        Ok(report)
+        Ok(ProfiledTick { report, samples })
     }
 
     pub fn stop(&mut self, view: FixtureView) -> Result<PhaseReport, RuntimeError> {

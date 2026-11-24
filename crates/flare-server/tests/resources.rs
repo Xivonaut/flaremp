@@ -49,6 +49,55 @@ fn failing(start: bool) -> FixtureProgram {
 }
 
 #[test]
+fn resource_inspection_observes_authoritative_tick_without_extra_simulation() {
+    let (mut host, _) = FixtureHost::start_builtin(&standard()).unwrap();
+    let client = admit(&mut host, 1).unwrap();
+    let inspected = host.tick_once_resource_profiled().unwrap();
+    assert_eq!(inspected.tick.host.tick, 1);
+    assert_eq!(inspected.tick.resources.tick, 1);
+    assert_eq!(host.world().tick(), 1);
+    assert_eq!(client.try_receive().unwrap().tick, 1);
+    assert_eq!(
+        inspected
+            .resources
+            .iter()
+            .map(|s| s.work_units)
+            .sum::<usize>(),
+        5
+    );
+    assert_eq!(
+        inspected
+            .resources
+            .iter()
+            .map(|s| s.committed_outputs)
+            .sum::<usize>(),
+        2
+    );
+    assert_eq!(host.tick_once().unwrap().host.tick, 2);
+}
+
+#[test]
+fn profiled_gamemode_fault_closes_host_like_ordinary_tick() {
+    let plan = standard();
+    let mut programs = builtin::programs(&plan).unwrap();
+    programs.last_mut().unwrap().1 = failing(false);
+    let (mut host, _) = FixtureHost::start(&plan, programs).unwrap();
+    let _client = admit(&mut host, 1).unwrap();
+    assert!(matches!(
+        host.tick_once_resource_profiled(),
+        Err(Error::GamemodeUnavailable(_))
+    ));
+    assert!(matches!(
+        host.tick_once_resource_profiled(),
+        Err(Error::Host(HostError::Stopped))
+    ));
+    assert!(matches!(
+        admit(&mut host, 2),
+        Err(Error::Host(HostError::Stopped))
+    ));
+}
+
+#[test]
 fn config_limit_and_authoritative_tick_are_shared_with_resources() {
     let plan = example(&CONFIG.replace("max_players=128", "max_players=1"), MODE);
     let (mut host, started) = FixtureHost::start_builtin(&plan).unwrap();

@@ -2,8 +2,8 @@
 use crate::{Host, HostError, LocalClient, RunReport, TickReport, MAX_PROFILE_TICKS};
 use flare_core::{AccountId, CharacterId, ConnectionId, EntityId, Vec3, World};
 use flare_resources::fixture::{
-    FixtureProgram, FixtureView, PhaseReport, ReloadReceipt, ResourceState, RuntimeError,
-    Supervisor,
+    FixtureProgram, FixtureView, PhaseReport, ReloadReceipt, ResourceState, ResourceTickSample,
+    RuntimeError, Supervisor,
 };
 use flare_resources::{builtin, Plan, ResourceId};
 use std::sync::atomic::AtomicBool;
@@ -31,6 +31,12 @@ impl From<RuntimeError> for Error {
 pub struct FixtureTick {
     pub host: TickReport,
     pub resources: PhaseReport,
+}
+
+#[derive(Debug)]
+pub struct ProfiledFixtureTick {
+    pub tick: FixtureTick,
+    pub resources: Vec<ResourceTickSample>,
 }
 
 /// Bounded aggregate counters, not CPU time, RSS or network measurements.
@@ -160,6 +166,31 @@ impl FixtureHost {
                 Err(error)
             }
         }
+    }
+
+    /// Opt-in local inspector; same authority and failure semantics as tick_once.
+    /// No telemetry endpoint and no retained sample history in the host.
+    pub fn tick_once_resource_profiled(&mut self) -> Result<ProfiledFixtureTick, Error> {
+        let host = self.host.tick_once()?;
+        let result = (|| {
+            let profile = self
+                .supervisor
+                .tick_profiled(host.tick, view(self.host.world())?)?;
+            if self.supervisor.state(&self.gamemode) != Some(ResourceState::Running) {
+                return Err(Error::GamemodeUnavailable(Box::new(profile.report)));
+            }
+            Ok(ProfiledFixtureTick {
+                tick: FixtureTick {
+                    host,
+                    resources: profile.report,
+                },
+                resources: profile.samples,
+            })
+        })();
+        if result.is_err() {
+            let _ = self.shutdown();
+        }
+        result
     }
 
     /// Local operator-only replacement, between authoritative ticks.

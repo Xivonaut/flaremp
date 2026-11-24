@@ -66,6 +66,8 @@ jobs:
         run: cargo +stable run --locked --release -p flare-server --example host_profile -- 5
       - name: Config-selected resource host load-profile smoke test
         run: cargo +stable run --locked --release -p flare-server --example resource_profile -- 5
+      - name: Per-resource local inspector smoke test
+        run: cargo +stable run --locked --release -p flare-server --example resource_profile -- 5 inspect
       - name: Adaptive budget smoke test
         run: cargo +stable run --locked --release -p flare-server --example host_profile -- 5 1024
       - name: Paced synthetic host profile

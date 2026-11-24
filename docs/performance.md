@@ -309,3 +309,22 @@ Unchanged unpaced `resource_profile -- 300` repeat (128/10,000): distributed P50
 Release `flare-client-fixture`: four accepted snapshots (323 estimated encoded application bytes), three unchanged and one blended reconciliation, zero measured visual jump, one remote placeholder resident. The four caller-timed presentation work observations gave P50 0.771 µs and P95/P99/max 6.880 µs; the three virtual frame intervals were 33.334 ms by construction. This measures a tiny local fixture with no renderer or transport, not FPS or a representative client-load benchmark. The separate five diagnostic tests cover rolling windows, exact percentiles, saturation, rejected observations and prediction gauges. Reports require on-demand sorting of two fixed-size copies, not in the per-frame recording path.
 
 Unchanged 300-tick unpaced server resource profile repeat at 128/10,000: distributed P50/P95/P99/max 1.386/2.418/4.508/16.182 ms; clustered 6.559/9.381/13.244/25.806 ms. Zero backpressure, identical encoded and resource counts. Both P99 values met the local target; shared host variance and no dedicated-hardware/transport/soak validation. Diagnostic collection is a client-side component, not part of this server profile.
+
+### 2026-11-25 — Optional local resource inspector (Linux)
+
+`cargo run --locked --release -p flare-server --example resource_profile -- 300 [inspect]`, paired sequential runs, same original 128 players/10,000 entities geometry, immediate acknowledgements, no transport or actual mod scripts. All profiles had the same encoded counts, 600 committed outputs/1,500 work units per layout, zero backpressure.
+
+| Layout | Inspector | P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) |
+|---|---|---:|---:|---:|---:|
+| Distributed | Off | 1.326 | 1.818 | 2.415 | 3.043 |
+| Distributed | On | 1.432 | 1.834 | 2.816 | 8.870 |
+| Clustered | Off | 6.111 | 9.281 | 11.931 | 30.378 |
+| Clustered | On | 6.033 | 9.238 | 11.828 | 61.674 |
+
+| Resource | Logical bytes | Distributed P50/P95/P99 (µs) | Clustered P50/P95/P99 (µs) | Completed ops / committed outputs (300 ticks per layout) |
+|---|---:|---:|---:|---:|
+| fixture-world | 144 | 0.371 / 0.611 / 0.781 | 0.551 / 1.282 / 1.653 | 300 / 0 |
+| fixture-ui | 160 | 0.240 / 0.351 / 0.441 | 0.330 / 0.721 / 1.011 | 600 / 300 |
+| synthetic-demo | 160 | 0.251 / 0.691 / 0.871 | 0.340 / 0.721 / 1.031 | 600 / 300 |
+
+Elapsed samples include timer/evaluation/normal report work and scheduling variation, not CPU-time accounting. Logical bytes are program/register storage, not RSS; events are inert outputs, not wire bytes. All P99s met the local 25 ms target, but the dense inspector max 61.674 ms exceeded the 33.333 ms tick budget. Do not infer negligible overhead, speedup or deadline stability from these sequential shared-VM runs. Controlled repeated profiles and real CPU/RAM/network attribution and isolation remain pending.
