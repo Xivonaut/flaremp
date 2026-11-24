@@ -62,6 +62,17 @@ Adaptive replication preserves confirmed and already advertised state, prioritiz
 
 The exact fine-cell spatial index prunes distant cells without changing visibility, hysteresis or the 512-entity priority cap. The local host profile reports P50/P95/P99 for command processing, simulation, index construction and replication individually; ordinary ticks do not sample those phase clocks.
 
+For wall-clock pacing and actual concurrent local consumer behavior, run:
+
+```sh
+cargo run --locked --release -p flare-server --example paced_profile -- 300 eager
+cargo run --locked --release -p flare-server --example paced_profile -- 300 1024
+mkdir paced-revisions
+cargo run --locked --release -p flare-server --example paced_profile -- 300 1024 paced-revisions
+```
+
+Each layout runs at the real 30 Hz scheduler with 128 original local endpoints and 10,000 entities. The optional existing private root must have no `distributed` or `clustered` subdirectory yet; each receives periodic checkpoint files at 30-tick intervals. The profile prints tick-work and scheduled-start percentiles, effective tick-start rate, local tick-to-view observation lag, exact encoded frame totals, pressure and missing-baseline counters, and checkpoint outcomes. The harness is bounded to 3,600 ticks per layout and does not measure network RTT.
+
 The profiles run 128 synthetic players and 10,000 total entities in distributed and clustered layouts. They report simulation/replication tick percentiles, actual encoded frame bytes and virtual-time replication age with deterministic 5% frame loss, jitter up to 250 ms, duplicates and reordering. See [local benchmark results](docs/performance.md) for measured results and limitations. Actual wire bandwidth and network latency remain unmeasured. Linux and Windows CI target the same Rust workspace; artifacts are configured for the headless simulator, local host and local client fixture, not a production client or server.
 
 `flare-core` owns world state and simulation; `flare-sync` owns interest and replication; `flare-protocol` owns the original [versioned fixture frame schema](docs/protocol.md); `flare-server` owns local host scheduling and bounded channels; `flare-client` owns presentation-only prediction and interpolation; `flare-sim` is the standalone verification harness. The production network transport, authentication, visual client and scripting runtime are subsequent milestones. See [architecture](docs/architecture.md), [roadmap](ROADMAP.md) and [security](SECURITY.md).

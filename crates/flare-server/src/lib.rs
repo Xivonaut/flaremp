@@ -17,6 +17,7 @@ pub const INPUT_CAPACITY: usize = 32;
 pub const OUTPUT_CAPACITY: usize = 2;
 pub const COMMANDS_PER_SESSION_TICK: usize = 8;
 pub const MAX_RECONNECT_GRACE_TICKS: u64 = 300;
+pub const MAX_PROFILE_TICKS: u64 = 108_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameError {
@@ -107,6 +108,7 @@ pub enum HostError {
     World(WorldError),
     InvalidReconnectGrace,
     NotSuspended,
+    InvalidProfileLimit,
 }
 
 impl From<WorldError> for HostError {
@@ -154,6 +156,24 @@ pub struct RunReport {
     pub overruns: u64,
     pub max_tick_time: Duration,
     pub backpressure: u64,
+    pub elapsed: Duration,
+}
+
+/// Wall-clock evidence for the local paced scheduler; no network RTT implied.
+#[derive(Clone, Copy, Debug)]
+pub struct TickTiming {
+    pub tick: u64,
+    pub started_at: Instant,
+    pub work: Duration,
+    pub start_lateness: Duration,
+    pub overrun: bool,
+}
+
+#[derive(Debug)]
+pub struct PacedProfile {
+    pub run: RunReport,
+    pub samples: Vec<TickTiming>,
+    pub checkpoints: Option<checkpoint::PeriodicReport>,
 }
 
 /// Monotonic relative deadlines with an integer remainder: 30 periods = 1 second.
@@ -504,7 +524,7 @@ impl Host {
     /// Fixed-rate local host loop. Stop flag/limit checked between ticks; no catch-up burst.
     /// The caller owns the stop signal and can set it from a control thread.
     pub fn run(&mut self, stop: &AtomicBool, tick_limit: u64) -> Result<RunReport, HostError> {
-        self.run_inner(stop, tick_limit, |_| Ok(()))
+        self.run_inner(stop, tick_limit, |_| Ok(()), |_| {})
     }
 
     /// Run with bounded, opt-in local periodic checkpoints. The worker is drained
@@ -515,9 +535,47 @@ impl Host {
         tick_limit: u64,
         mut checkpoints: checkpoint::PeriodicCheckpoints,
     ) -> Result<(RunReport, checkpoint::PeriodicReport), checkpoint::CheckpointRunError> {
-        let run = self.run_inner(stop, tick_limit, |world| checkpoints.after_tick(world));
+        let run = self.run_inner(
+            stop,
+            tick_limit,
+            |world| checkpoints.after_tick(world),
+            |_| {},
+        );
         let persisted = checkpoints.finish();
         Ok((run?, persisted?))
+    }
+
+    /// Opt-in bounded measurements of the actual paced scheduler. Periodic capture
+    /// copy time is included in work; final checkpoint drain is outside elapsed time.
+    pub fn run_profiled(
+        &mut self,
+        stop: &AtomicBool,
+        tick_limit: u64,
+        mut checkpoints: Option<checkpoint::PeriodicCheckpoints>,
+    ) -> Result<PacedProfile, checkpoint::CheckpointRunError> {
+        if !(1..=MAX_PROFILE_TICKS).contains(&tick_limit) {
+            return Err(HostError::InvalidProfileLimit.into());
+        }
+        let mut samples = Vec::with_capacity(tick_limit as usize);
+        let run = self.run_inner(
+            stop,
+            tick_limit,
+            |world| {
+                if let Some(worker) = &mut checkpoints {
+                    worker.after_tick(world)?;
+                }
+                Ok::<_, checkpoint::CheckpointRunError>(())
+            },
+            |sample| samples.push(sample),
+        );
+        let persisted = checkpoints
+            .map(checkpoint::PeriodicCheckpoints::finish)
+            .transpose();
+        Ok(PacedProfile {
+            run: run?,
+            samples,
+            checkpoints: persisted?,
+        })
     }
 
     fn run_inner<E: From<HostError>>(
@@ -525,6 +583,7 @@ impl Host {
         stop: &AtomicBool,
         tick_limit: u64,
         mut after_tick: impl FnMut(&World) -> Result<(), E>,
+        mut observe: impl FnMut(TickTiming),
     ) -> Result<RunReport, E> {
         if self.stopped {
             return Err(HostError::Stopped.into());
@@ -542,15 +601,28 @@ impl Host {
                     break;
                 }
                 let start = Instant::now();
+                let start_since_origin = start.duration_since(origin);
+                let start_lateness = start_since_origin.saturating_sub(schedule.deadline);
                 let tick = self.tick_once()?;
                 after_tick(&self.world)?;
-                report.max_tick_time = report.max_tick_time.max(start.elapsed());
+                let completed = origin.elapsed();
+                let work = completed.saturating_sub(start_since_origin);
+                report.max_tick_time = report.max_tick_time.max(work);
                 report.ticks += 1;
                 report.backpressure += tick.backpressure as u64;
-                if schedule.complete(origin.elapsed()) {
+                let overrun = schedule.complete(completed);
+                if overrun {
                     report.overruns += 1;
                 }
+                observe(TickTiming {
+                    tick: tick.tick,
+                    started_at: start,
+                    work,
+                    start_lateness,
+                    overrun,
+                });
             }
+            report.elapsed = origin.elapsed();
             Ok(report)
         })();
         self.shutdown();

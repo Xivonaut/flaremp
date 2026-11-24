@@ -177,3 +177,38 @@ The existing release `checkpoint_profile` now measures the owned world-state cop
 | Validate + restore | 2.719 | 3.132 | 4.440 |
 
 Only the copy is needed on due periodic ticks; queue polling is nonblocking. These samples exclude disk latency and concurrent replication, and phase percentiles must not be added. An injected stalled worker test proves 20 further simulation ticks progress with one outstanding capture and all 20 later due intervals counted as busy skips. The real-file paced host test writes and restores a complete 10,000-entity revision at controlled shutdown; byte size and entity map match exactly. No full-load paced persistence P99 or power-loss guarantee is claimed; this remains a separate acceptance task.
+
+## 2026-11-24 UTC — paced host with concurrent local consumer and periodic persistence
+
+Run `cargo run --locked --release -p flare-server --example paced_profile -- 300 eager`, repeat with `300 1024`, and with `300 1024 <existing-private-empty-root>` for checkpointing. The same shared Linux x86_64 AMD EPYC 9V74 environment; 128 synthetic clients, 10,000 entities, 300 actual wall-clock-paced ticks per layout, approximately 10 seconds. A single concurrent consumer decodes original frames, applies reconstructed views, and sends ACKs plus sequenced movement, outside the host writer. Work includes command processing, simulation, index, replication, and any due immutable checkpoint copy; it excludes final worker drain. A deadline overrun includes scheduler lateness. Effective Hz uses the interval from first to last tick start.
+
+| Layout/mode | P50 work (ms) | P95 | P99 | Max | Overruns | Mean Hz |
+|---|---:|---:|---:|---:|---:|---:|
+| Distributed eager | 2.392 | 4.160 | 13.885 | 28.647 | 0 | 30.000 |
+| Clustered eager | 8.328 | 11.742 | 16.347 | 19.775 | 0 | 30.000 |
+| Distributed adaptive | 2.275 | 4.673 | 19.354 | 36.429 | 1 | 29.890 |
+| Clustered adaptive | 13.471 | 17.148 | 20.549 | 35.170 | 1 | 29.894 |
+| Distributed adaptive + checkpoints | 2.039 | 3.845 | 20.501 | 56.044 | 2 | 29.719 |
+| Clustered adaptive + checkpoints | 12.949 | 16.785 | 19.093 | 20.568 | 0 | 30.000 |
+
+| Layout/mode | Start lateness P99 (ms) | Tick-start-to-view P50 / P95 / P99 (ms) | Applied snapshots |
+|---|---:|---:|---:|
+| Distributed eager | 0.538 | 2.607 / 4.207 / 17.326 | 38,329 |
+| Clustered eager | 0.314 | 6.852 / 14.254 / 20.426 | 38,348 |
+| Distributed adaptive | 0.216 | 2.555 / 4.780 / 21.029 | 38,361 |
+| Clustered adaptive | 0.346 | 8.828 / 16.047 / 21.210 | 38,400 |
+| Distributed adaptive + checkpoints | 0.313 | 2.312 / 3.500 / 21.214 | 38,400 |
+| Clustered adaptive + checkpoints | 0.150 | 8.490 / 15.600 / 20.042 | 38,400 |
+
+The observation lag pairs the monotonic tick start with the consumer's completed application of its decoded view. It includes simulation and consumer scheduling/queue work, not network RTT or wire transit. All layouts/modes had 128 clients with a view, zero host/ingress backpressure, zero missing/stale snapshots, and final observed ticks between 299 and 300. Shutdown closes local endpoints, so last queued snapshots may not be observed (not packet loss). The adaptive checkpoint cases observed tick 300 for all 128 clients and wrote all ten due revisions per layout (325,808 bytes each, 9,872 non-player entities), no busy/limit skips.
+
+| Layout/mode | Encoded upstream bytes successfully submitted | Encoded downstream bytes received |
+|---|---:|---:|
+| Distributed eager | 1,536,072 | 2,413,873 |
+| Clustered eager | 1,536,752 | 54,257,162 |
+| Distributed adaptive | 1,537,392 | 2,415,857 |
+| Clustered adaptive | 1,539,072 | 40,252,819 |
+| Distributed adaptive + checkpoints | 1,539,072 | 2,418,275 |
+| Clustered adaptive + checkpoints | 1,539,072 | 40,252,819 |
+
+Dense adaptive received volume is approximately 25.8% lower in these 300-tick runs; final observation counts differ, so it is not a byte-for-byte fixed-input comparison. Peak process RSS for both sequential layouts (Linux `getrusage(RUSAGE_CHILDREN)` of the direct executable) was 174,308 KiB eager, 178,712 KiB adaptive, 180,068 KiB adaptive + checkpoints. This includes the consumer's 128 reconstructed view histories, host, worker, and measurement samples. It is not server-only memory or a leak test. All six work P99s were below 25 ms; the occasional deadline miss means stable pacing is not yet guaranteed. No performance threshold is imposed on shared CI smoke runners. No actual transport, engine integration, 72-hour soak or dedicated-machine evidence is claimed.

@@ -53,6 +53,59 @@ fn profiled_tick_preserves_unprofiled_reports_and_snapshots() {
 }
 
 #[test]
+fn paced_profile_has_one_bounded_sample_per_completed_tick() {
+    let mut host = Host::default();
+    let profile = host.run_profiled(&AtomicBool::new(false), 3, None).unwrap();
+    assert_eq!(profile.run.ticks, 3);
+    assert_eq!(profile.samples.len(), 3);
+    assert_eq!(
+        profile
+            .samples
+            .iter()
+            .map(|sample| sample.tick)
+            .collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
+    assert!(profile
+        .samples
+        .windows(2)
+        .all(|pair| pair[0].started_at <= pair[1].started_at));
+    assert_eq!(
+        profile.samples.iter().map(|sample| sample.work).max(),
+        Some(profile.run.max_tick_time)
+    );
+    assert_eq!(
+        profile
+            .samples
+            .iter()
+            .filter(|sample| sample.overrun)
+            .count() as u64,
+        profile.run.overruns
+    );
+    assert!(profile.run.elapsed >= profile.run.max_tick_time);
+    assert_eq!(profile.checkpoints, None);
+    assert_eq!(host.tick_once(), Err(HostError::Stopped));
+}
+
+#[test]
+fn paced_profile_rejects_unbounded_limits_and_honors_preexisting_stop() {
+    use flare_server::{checkpoint::CheckpointRunError, MAX_PROFILE_TICKS};
+    let mut host = Host::default();
+    assert!(matches!(
+        host.run_profiled(&AtomicBool::new(false), 0, None),
+        Err(CheckpointRunError::Host(HostError::InvalidProfileLimit))
+    ));
+    assert!(matches!(
+        host.run_profiled(&AtomicBool::new(false), MAX_PROFILE_TICKS + 1, None),
+        Err(CheckpointRunError::Host(HostError::InvalidProfileLimit))
+    ));
+    let profile = host.run_profiled(&AtomicBool::new(true), 3, None).unwrap();
+    assert_eq!(profile.run.ticks, 0);
+    assert!(profile.samples.is_empty());
+    assert_eq!(host.tick_once(), Err(HostError::Stopped));
+}
+
+#[test]
 fn local_endpoint_handover_fences_queued_commands_and_replicates_authoritative_motion() {
     let mut host = Host::default();
     let a = admit(&mut host, 1);

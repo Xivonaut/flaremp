@@ -58,9 +58,14 @@ fn paced_host_flushes_one_periodic_revision_on_shutdown() {
             .unwrap();
     }
     let checkpoints = PeriodicCheckpoints::start(dir.0.clone(), 1, 1).unwrap();
-    let (run, report) = host
-        .run_with_checkpoints(&AtomicBool::new(false), 1, checkpoints)
+    let profile = host
+        .run_profiled(&AtomicBool::new(false), 1, Some(checkpoints))
         .unwrap();
+    let run = profile.run;
+    let report = profile.checkpoints.unwrap();
+    assert_eq!(profile.samples.len(), 1);
+    assert_eq!(profile.samples[0].tick, 1);
+    assert_eq!(profile.samples[0].work, run.max_tick_time);
     assert_eq!(run.ticks, 1);
     assert_eq!(report.written, 1);
     assert_eq!(report.last_written_tick, Some(1));
