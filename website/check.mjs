@@ -36,14 +36,16 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
     setAttribute(k,v){this.attrs[k]=v}
     addEventListener(k,fn){this.events[k]=fn}
   }
-  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#status'].map(s=>[s,new Element('div')]));
+  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#status'].map(s=>[s,new Element('div')]));
   const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
+  const syncs=['predict','reconcile','interpolate'].map(d=>Object.assign(new Element('button'),{dataset:{sync:d}}));
+  const meshes=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{mesh:d}}));
   const classes=new Set();
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
-  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
-  return {ids,buttons,interests,classes};
+  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
+  return {ids,buttons,interests,syncs,meshes,classes};
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -114,9 +116,17 @@ test('mismatched paced data is hidden and roadmap filters are reversible',async(
   const data={...snapshot,pacedBenchmark:{...snapshot.pacedBenchmark,sourceCommit:'0'.repeat(40)}};const {ids}=simulate({data});await flush();const children=ids['#status'].children;assert.ok(!children.some(x=>x.className==='benchmark paced-panel'));const filters=children.find(x=>x.className==='road-filter'),rows=children.at(-1);assert.equal(rows.children.length,15);filters.children[1].events.click();const code=snapshot.milestones.filter(x=>x.status==='code').length;if(code)assert.equal(rows.children.length,code);else assert.match(rows.children[0].textContent,/No milestones/);filters.children[2].events.click();const verified=snapshot.milestones.filter(x=>x.status==='verified').length;if(verified)assert.equal(rows.children.length,verified);else assert.match(rows.children[0].textContent,/No milestones/);filters.children[0].events.click();assert.equal(rows.children.length,15);assert.equal(filters.children[0].attrs['aria-pressed'],'true');
 });
 test('developer reading room uses only exact-revision repository sources',async()=>{
-  const {ids}=simulate();await flush();const panel=ids['#status'].children.find(x=>x.className==='docs-panel');assert.ok(panel);const links=panel.children.find(x=>x.className==='docs-grid').children;assert.equal(links.length,5);for(const a of links)assert.ok(a.href.startsWith('https://github.com/Xivonaut/flaremp/blob/'+snapshot.coreCommit+'/'));
+  const {ids}=simulate();await flush();const panel=ids['#status'].children.find(x=>x.className==='docs-panel');assert.ok(panel);const links=panel.children.find(x=>x.className==='docs-grid').children;assert.equal(links.length,snapshot.transportEvidence?6:5);for(const a of links)assert.ok(a.href.startsWith('https://github.com/Xivonaut/flaremp/blob/'+snapshot.coreCommit+'/'));
 });
 test('retained paced evidence is visibly historical rather than a new measurement',async()=>{
   if(!snapshot.pacedBenchmark)return;
   const earlier='1'.repeat(40),data={...snapshot,pacedBenchmark:{...snapshot.pacedBenchmark,measuredCommit:earlier}};const {ids}=simulate({data});await flush();const p=ids['#status'].children.find(x=>x.className==='benchmark paced-panel');assert.ok(p);assert.match(p.children[0].textContent,/Historical/);assert.ok(p.children.some(x=>x.href?.endsWith(earlier)));
+});
+
+test('sync stages and planned mesh toggle update their concept captions and pressed state',async()=>{
+  const {ids,syncs,meshes}=simulate();await flush();syncs[1].events.click();assert.equal(ids['#sync-demo'].dataset.step,'reconcile');assert.match(ids['#sync-caption'].textContent,/authoritative state corrects/);syncs[2].events.click();assert.equal(syncs[2].attrs['aria-pressed'],'true');assert.equal(syncs[1].attrs['aria-pressed'],'false');assert.match(ids['#sync-caption'].textContent,/not game rendering/);meshes[1].events.click();assert.equal(ids['#mesh-demo'].dataset.owner,'b');assert.equal(meshes[1].attrs['aria-pressed'],'true');assert.match(ids['#mesh-caption'].textContent,/No live mesh is implemented/);
+});
+test('transport evidence distinguishes local implementation, planned adapter and dependency blocker',async()=>{
+  const {ids}=simulate();await flush();if(snapshot.transportEvidence){const t=ids['#status'].children.find(x=>x.className==='benchmark transport-panel');assert.ok(t);const states=t.children.find(x=>x.className==='transport-states');assert.equal(states.children.length,3);assert.deepEqual(states.children.map(x=>x.children[0].textContent),['Code present','Planned','Blocked']);assert.ok(t.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/transport.md')));}
+  const data={...snapshot,transportEvidence:{...snapshot.transportEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark transport-panel'));
 });
