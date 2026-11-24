@@ -1,4 +1,4 @@
-use flare_sim::impairment::{run, Scenario};
+use flare_sim::impairment::{run, run_prediction, Scenario};
 use flare_sync::ReplicationPolicy;
 
 #[test]
@@ -38,6 +38,33 @@ fn budgeted_replication_converges_under_virtual_loss() {
         policy: Some(ReplicationPolicy::new(128).unwrap()),
     });
     assert_eq!(report.converged_clients, 8);
+    assert_eq!(
+        report.upstream.overflow
+            + report.downstream.overflow
+            + report.host_backpressure
+            + report.ingress_backpressure,
+        0
+    );
+}
+
+#[test]
+fn presentation_prediction_reconciles_after_lost_and_coalesced_inputs() {
+    let scenario = Scenario {
+        players: 8,
+        entities: 100,
+        movement_ticks: 120,
+        settle_ticks: 60,
+        clustered: true,
+        policy: Some(ReplicationPolicy::new(128).unwrap()),
+    };
+    let report = run_prediction(scenario);
+    assert_eq!(report, run_prediction(scenario));
+    assert_eq!(report.predicted_converged_clients, 8);
+    assert_eq!(report.converged_clients, 8);
+    assert!(report.prediction_corrections > 0);
+    assert!(report.max_correction_mm > 0);
+    assert!(report.peak_pending_inputs <= flare_client::MAX_PENDING_INPUTS);
+    assert!(report.peak_remote_tracks > 0 && report.peak_remote_tracks < flare_sync::MAX_VISIBLE);
     assert_eq!(
         report.upstream.overflow
             + report.downstream.overflow

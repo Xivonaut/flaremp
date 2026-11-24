@@ -1,6 +1,7 @@
 //! Virtual-time frame delivery: no sockets, external addresses, or wall-clock waits.
+use flare_client::{Predictor, RemoteScene};
 use flare_core::{
-    AccountId, CharacterId, ConnectionId, Input, Vec3, MAX_ENTITIES, MAX_PLAYERS, TICK_HZ,
+    AccountId, CharacterId, ConnectionId, EntityId, Input, Vec3, MAX_ENTITIES, MAX_PLAYERS, TICK_HZ,
 };
 use flare_protocol::{decode_snapshot, encode_client, MAX_FRAME_BYTES};
 use flare_server::{Command, FrameError, Host, LocalClient};
@@ -101,6 +102,9 @@ struct Peer {
     view: ClientView,
     last_resync: Option<u64>,
     latest_tick: Option<u64>,
+    own: EntityId,
+    prediction: Option<Predictor>,
+    remote_scene: Option<RemoteScene>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,6 +138,11 @@ pub struct ImpairmentReport {
     pub freshness_max_us: u64,
     pub no_view_samples: u64,
     pub converged_clients: usize,
+    pub predicted_converged_clients: usize,
+    pub prediction_corrections: u64,
+    pub max_correction_mm: u64,
+    pub peak_pending_inputs: usize,
+    pub peak_remote_tracks: usize,
 }
 
 fn position(i: usize, clustered: bool) -> Vec3 {
@@ -151,6 +160,16 @@ fn percentile(sorted: &[u64], p: usize) -> u64 {
 
 /// Runs a finite, deterministic original local scenario. A single virtual tick is the delivery polling boundary.
 pub fn run(scenario: Scenario) -> ImpairmentReport {
+    run_inner(scenario, false)
+}
+
+/// Like the impairment fixture, but also predict each input locally. During settle
+/// continue sending neutral sequenced commands, so a lost final motion input is superseded.
+pub fn run_prediction(scenario: Scenario) -> ImpairmentReport {
+    run_inner(scenario, true)
+}
+
+fn run_inner(scenario: Scenario, predict: bool) -> ImpairmentReport {
     assert!((1..=MAX_PLAYERS).contains(&scenario.players));
     assert!((scenario.players..=MAX_ENTITIES).contains(&scenario.entities));
     assert!(scenario.movement_ticks <= 3_600 && (60..=600).contains(&scenario.settle_ticks));
@@ -174,6 +193,12 @@ pub fn run(scenario: Scenario) -> ImpairmentReport {
                 position(at, scenario.clustered),
             )
             .unwrap();
+        let own = host.world().session(endpoint.session()).unwrap().entity;
+        let prediction = if predict {
+            Some(Predictor::new(host.world().entities()[&own], 0, 0).unwrap())
+        } else {
+            None
+        };
         peers.push(Peer {
             endpoint,
             up: Link::new(id * 3),
@@ -181,6 +206,9 @@ pub fn run(scenario: Scenario) -> ImpairmentReport {
             view: ClientView::default(),
             last_resync: None,
             latest_tick: None,
+            own,
+            prediction,
+            remote_scene: predict.then(|| RemoteScene::new(own)),
         });
     }
     for i in scenario.players..scenario.entities {
@@ -194,16 +222,23 @@ pub fn run(scenario: Scenario) -> ImpairmentReport {
     for tick in 1..=end_tick {
         let now = time_us(tick);
         for peer in &mut peers {
-            if tick <= scenario.movement_ticks {
-                peer.up.offer(
-                    now,
-                    encode_client(Command::Input(Input {
-                        sequence: tick,
-                        x: 1.0,
-                        y: 0.0,
-                    }))
-                    .unwrap(),
-                );
+            if tick <= scenario.movement_ticks || predict {
+                let input = Input {
+                    sequence: tick,
+                    x: if tick <= scenario.movement_ticks {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                    y: 0.0,
+                };
+                if let Some(predictor) = &mut peer.prediction {
+                    predictor.predict(input).unwrap();
+                    report.peak_pending_inputs =
+                        report.peak_pending_inputs.max(predictor.pending_count());
+                }
+                peer.up
+                    .offer(now, encode_client(Command::Input(input)).unwrap());
             }
             for frame in peer.up.take_due(now) {
                 match peer.endpoint.try_submit_frame(&frame) {
@@ -234,6 +269,22 @@ pub fn run(scenario: Scenario) -> ImpairmentReport {
                         report.applied += 1;
                         latency.push(now - time_us(snapshot.tick));
                         peer.latest_tick = Some(snapshot.tick);
+                        if let Some(predictor) = &mut peer.prediction {
+                            let own = peer.view.entities().unwrap()[&peer.own];
+                            let correction = predictor
+                                .reconcile(own, snapshot.tick, snapshot.last_input)
+                                .unwrap();
+                            let mm = (correction.distance * 1_000.0).round() as u64;
+                            if mm > 0 {
+                                report.prediction_corrections += 1;
+                            }
+                            report.max_correction_mm = report.max_correction_mm.max(mm);
+                        }
+                        if let Some(scene) = &mut peer.remote_scene {
+                            scene.sync(&peer.view).unwrap();
+                            report.peak_remote_tracks =
+                                report.peak_remote_tracks.max(scene.track_count());
+                        }
                         peer.up.offer(
                             now,
                             encode_client(Command::Acknowledge(snapshot.tick)).unwrap(),
@@ -262,11 +313,12 @@ pub fn run(scenario: Scenario) -> ImpairmentReport {
     for peer in &peers {
         report.upstream.merge(peer.up.stats);
         report.downstream.merge(peer.down.stats);
-        let own = host
-            .world()
-            .session(peer.endpoint.session())
-            .unwrap()
-            .entity;
+        let own = peer.own;
+        if let Some(predictor) = &peer.prediction {
+            if predictor.position() == host.world().entities()[&own].position {
+                report.predicted_converged_clients += 1;
+            }
+        }
         let expected = ClientReplica::default()
             .snapshot(&index, peer.endpoint.session())
             .unwrap();

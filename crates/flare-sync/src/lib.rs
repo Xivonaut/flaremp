@@ -379,6 +379,10 @@ pub enum ApplyStatus {
 }
 
 impl ClientView {
+    pub fn latest_tick(&self) -> Option<u64> {
+        self.latest.as_ref().map(|(tick, _)| *tick)
+    }
+
     pub fn entities(&self) -> Option<&State> {
         self.latest.as_ref().map(|(_, state)| state)
     }

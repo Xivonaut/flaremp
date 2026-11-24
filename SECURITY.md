@@ -8,4 +8,6 @@ Resources must use isolated runtimes with explicit capabilities, limits and audi
 
 The original fixture codec accepts only complete, bounded v1 frames. Unknown versions, wrong directions, malformed lengths and invalid values are rejected before enqueueing. The input frame carries no session or entity identity; the local endpoint supplies the session binding. Codec validation supplements server-side authorization and simulation validation; it is not authentication or an encrypted transport.
 
+Client prediction and interpolation are presentation-only. The shared pure movement helper does not confer authority. The client still submits validated sequenced axes, never authoritative entity positions. Prediction history and remote interpolation samples are bounded and discontinuities clear pending presentation state.
+
 No Rockstar proprietary binaries, leaked assets, reverse-engineered private protocols, intrusion, or security bypass code is permitted in this repository. Use only original fixtures and authorized public interfaces. Report security issues privately to the repository owner; avoid committing secrets, tokens or player personal data.

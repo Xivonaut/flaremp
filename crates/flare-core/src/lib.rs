@@ -64,6 +64,12 @@ pub struct Input {
     pub y: f32,
 }
 
+impl Input {
+    fn valid_axes(self) -> bool {
+        self.x.is_finite() && self.y.is_finite() && self.x.abs() <= 1.0 && self.y.abs() <= 1.0
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorldError {
     Capacity,
@@ -73,6 +79,24 @@ pub enum WorldError {
     InvalidInput,
     StaleInput,
     IdExhausted,
+}
+
+/// Pure movement step shared by the authoritative simulation and the original client fixture.
+/// This does not grant a client authority over position or input acceptance.
+pub fn advance_position(position: Vec3, input: Input) -> Result<Vec3, WorldError> {
+    if !position.valid_position() {
+        return Err(WorldError::InvalidPosition);
+    }
+    if !input.valid_axes() {
+        return Err(WorldError::InvalidInput);
+    }
+    let length = (input.x * input.x + input.y * input.y).sqrt().max(1.0);
+    let distance = MAX_SPEED / TICK_HZ as f32;
+    Ok(Vec3::new(
+        (position.x + input.x / length * distance).clamp(-WORLD_LIMIT, WORLD_LIMIT),
+        (position.y + input.y / length * distance).clamp(-WORLD_LIMIT, WORLD_LIMIT),
+        position.z,
+    ))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -179,11 +203,7 @@ impl World {
             .sessions
             .get_mut(&session)
             .ok_or(WorldError::UnknownSession)?;
-        if !input.x.is_finite()
-            || !input.y.is_finite()
-            || input.x.abs() > 1.0
-            || input.y.abs() > 1.0
-        {
+        if !input.valid_axes() {
             return Err(WorldError::InvalidInput);
         }
         let latest = player
@@ -200,16 +220,12 @@ impl World {
         self.tick = self.tick.checked_add(1).expect("simulation tick exhausted");
         for player in self.sessions.values_mut() {
             if let Some(input) = player.pending.take() {
-                let length = (input.x * input.x + input.y * input.y).sqrt().max(1.0);
-                let distance = MAX_SPEED / TICK_HZ as f32;
                 let entity = self
                     .entities
                     .get_mut(&player.entity)
                     .expect("active player entity");
-                entity.position.x = (entity.position.x + input.x / length * distance)
-                    .clamp(-WORLD_LIMIT, WORLD_LIMIT);
-                entity.position.y = (entity.position.y + input.y / length * distance)
-                    .clamp(-WORLD_LIMIT, WORLD_LIMIT);
+                entity.position = advance_position(entity.position, input)
+                    .expect("validated world position and input");
                 player.last_applied_input = input.sequence;
             }
         }

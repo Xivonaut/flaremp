@@ -14,10 +14,12 @@ jobs:
             artifact: linux-x86_64
             binary: target/release/flare-sim
             server_binary: target/release/flare-server
+            client_binary: target/release/flare-client-fixture
           - os: windows-latest
             artifact: windows-x86_64
             binary: target/release/flare-sim.exe
             server_binary: target/release/flare-server.exe
+            client_binary: target/release/flare-client-fixture.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +31,8 @@ jobs:
         run: cargo +stable test --workspace --locked
       - name: Simulator smoke test
         run: cargo +stable run --locked -p flare-sim
+      - name: Local client fixture smoke test
+        run: cargo +stable run --locked -p flare-client --bin flare-client-fixture
       - name: Paced local host smoke test
         run: cargo +stable run --locked -p flare-server -- --ticks 3
       - name: Lint
@@ -45,6 +49,8 @@ jobs:
         run: cargo +stable run --locked --release -p flare-sim --example impairment_profile -- 2 100 60
       - name: Budgeted impairment smoke test
         run: cargo +stable run --locked --release -p flare-sim --example impairment_profile -- 2 100 60 128
+      - name: Prediction and interpolation smoke test
+        run: cargo +stable run --locked --release -p flare-sim --example prediction_profile -- 2 100 128
       - uses: actions/upload-artifact@v4
         with:
           name: flare-sim-${{ matrix.artifact }}
@@ -54,4 +60,9 @@ jobs:
         with:
           name: flare-server-local-${{ matrix.artifact }}
           path: ${{ matrix.server_binary }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flare-client-fixture-${{ matrix.artifact }}
+          path: ${{ matrix.client_binary }}
           if-no-files-found: error

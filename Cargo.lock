@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "flare-client"
+version = "0.1.0"
+dependencies = [
+ "flare-core",
+ "flare-sync",
+]
+
+[[package]]
 name = "flare-core"
 version = "0.1.0"
 
@@ -27,6 +35,7 @@ dependencies = [
 name = "flare-sim"
 version = "0.1.0"
 dependencies = [
+ "flare-client",
  "flare-core",
  "flare-protocol",
  "flare-server",

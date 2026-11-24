@@ -15,9 +15,10 @@ Run the single-writer, paced local host for a finite 30-tick smoke test:
 
 ```sh
 cargo run --locked -p flare-server -- --ticks 30
+cargo run --locked -p flare-client --bin flare-client-fixture
 ```
 
-The host has independent in-process synthetic client channels, per-session work budgets and snapshot backpressure, a 30 Hz monotonic clock, and a controlled stop API. It does not open network sockets or accept game clients. Integration tests exercise two independently bound local endpoints and the slow-consumer recovery path. Linux is the primary server target; Windows is included in the portable fixture CI matrix.
+The host has independent in-process synthetic client channels, per-session work budgets and snapshot backpressure, a 30 Hz monotonic clock, and a controlled stop API. It does not open network sockets or accept game clients. The local client fixture demonstrates client prediction, authoritative reconciliation and remote interpolation without a real game or external network. Linux is the primary server target; Windows is the primary future client target and is included in the portable fixture CI matrix.
 
 Run the original synthetic load profile on the target machine:
 
@@ -32,13 +33,14 @@ Compare the opt-in adaptive policy with eager replication by passing a steady-st
 ```sh
 cargo run --locked --release -p flare-server --example host_profile -- 120 1024
 cargo run --locked --release -p flare-sim --example impairment_profile -- 128 10000 120 1024
+cargo run --locked --release -p flare-sim --example prediction_profile -- 128 10000 1024
 ```
 
 Adaptive replication preserves confirmed and already advertised state, prioritizes the controlling entity, checks mandatory removals first, and schedules eligible changes by age and distance. The local host remains eager by default until the adaptive mode consistently meets the tick-budget target. See [performance evidence](docs/performance.md).
 
-The profiles run 128 synthetic players and 10,000 total entities in distributed and clustered layouts. They report simulation/replication tick percentiles, actual encoded frame bytes and virtual-time replication age with deterministic 5% frame loss, jitter up to 250 ms, duplicates and reordering. See [local benchmark results](docs/performance.md) for measured results and limitations. Actual wire bandwidth and network latency remain unmeasured. Linux and Windows CI target the same Rust workspace; artifacts are configured for the headless simulator and local host, not a production client or server.
+The profiles run 128 synthetic players and 10,000 total entities in distributed and clustered layouts. They report simulation/replication tick percentiles, actual encoded frame bytes and virtual-time replication age with deterministic 5% frame loss, jitter up to 250 ms, duplicates and reordering. See [local benchmark results](docs/performance.md) for measured results and limitations. Actual wire bandwidth and network latency remain unmeasured. Linux and Windows CI target the same Rust workspace; artifacts are configured for the headless simulator, local host and local client fixture, not a production client or server.
 
-`flare-core` owns world state and simulation; `flare-sync` owns interest and replication; `flare-protocol` owns the original [versioned fixture frame schema](docs/protocol.md); `flare-server` owns local host scheduling and bounded channels; `flare-sim` is the standalone verification harness. The production network transport, authentication, visual client and scripting runtime are subsequent milestones. See [architecture](docs/architecture.md), [roadmap](ROADMAP.md) and [security](SECURITY.md).
+`flare-core` owns world state and simulation; `flare-sync` owns interest and replication; `flare-protocol` owns the original [versioned fixture frame schema](docs/protocol.md); `flare-server` owns local host scheduling and bounded channels; `flare-client` owns presentation-only prediction and interpolation; `flare-sim` is the standalone verification harness. The production network transport, authentication, visual client and scripting runtime are subsequent milestones. See [architecture](docs/architecture.md), [roadmap](ROADMAP.md) and [security](SECURITY.md).
 
 ## Development
 

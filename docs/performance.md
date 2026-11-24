@@ -77,3 +77,19 @@ Compare `host_profile -- 120` (eager) with `host_profile -- 120 1024` (adaptive)
 | Clustered adaptive repeat | 19.242 | 24.448 | 79.531 | 96.925 | 1,020 | 12,837 |
 
 Dense P99 did not meet the 25 ms target in these runs, even eager on this shared environment. Keep the new scheduler opt-in until repeatable profiling and further optimization; do not treat earlier faster samples as an acceptance gate. The 1,024-byte budget is a regular frame cap, not a total per-second or network byte ceiling. A separate virtual impairment run (`impairment_profile -- 128 10000 120 1024`) converged 128/128 clients in both layouts, latest-view P99 133.334 ms, no overflow, and every delivered delta below its configured cap. That pattern measures snapshot freshness, not the age of the individual deferred entity updates; per-entity freshness under sustained congestion is pending.
+
+## 2026-11-24 UTC — local prediction/reconciliation and interpolation
+
+Run `cargo run --locked --release -p flare-sim --example prediction_profile -- 128 10000 1024`. The same original virtual link and 1,024-byte adaptive delta policy are used; each client predicts 120 movement inputs, then 60 neutral input ticks. The neutral heartbeat advances the server's sequence frontier even if the final motion input was lost. The test reconciles each applied authoritative snapshot and updates a bounded remote presentation scene. The measurement counts nonzero prediction corrections rounded to millimeters in the synthetic position model; it does not measure rendering performance or actual game motion.
+
+| Metric | Distributed | Clustered |
+|---|---:|---:|
+| Authoritative replica and prediction converged | 128/128 | 128/128 |
+| Nonzero corrections | 4,029 | 4,029 |
+| Maximum correction (synthetic units) | 1.400 | 1.400 |
+| Peak pending inputs per predictor | 11 | 11 |
+| Peak remote tracks per client | 9 | 511 |
+| Latest-view P99 age (virtual ms) | 133.334 | 133.334 |
+| Host/ingress backpressure and virtual queue overflow | 0 | 0 |
+
+Downstream offered/lost were 23,040/1,152; upstream offered/lost were 32,725/1,638, including neutral inputs and ACKs. This scenario verifies final convergence after settling, not smooth rendered motion during congestion. The largest observed correction remains a visual smoothing design input. Per-entity interpolation tests cover fractional sampling, stale samples, held endpoints, dimension changes and track removal. No new server timing acceptance or wire network throughput is claimed.
