@@ -1,0 +1,171 @@
+use flare_core::{AccountId, CharacterId, ConnectionId, Input, Vec3, WorldError};
+use flare_server::{
+    Command, Host, HostError, LocalClient, COMMANDS_PER_SESSION_TICK, INPUT_CAPACITY,
+    OUTPUT_CAPACITY,
+};
+use flare_sync::ClientView;
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::{TryRecvError, TrySendError};
+
+fn admit(host: &mut Host, id: u64) -> LocalClient {
+    host.admit_fixture(
+        AccountId(id),
+        ConnectionId(id),
+        CharacterId(id),
+        0,
+        Vec3::default(),
+    )
+    .unwrap()
+}
+
+fn input(sequence: u64) -> Command {
+    Command::Input(Input {
+        sequence,
+        x: 1.0,
+        y: 0.0,
+    })
+}
+
+#[test]
+fn independent_clients_receive_authoritative_snapshots() {
+    let mut host = Host::default();
+    let a = admit(&mut host, 1);
+    let b = admit(&mut host, 2);
+    let a_entity = host.world().session(a.session()).unwrap().entity;
+    let mut view_a = ClientView::default();
+    let mut view_b = ClientView::default();
+    for sequence in 1..=30 {
+        a.try_submit(input(sequence)).unwrap();
+        let report = host.tick_once().unwrap();
+        assert_eq!(report.sent, 2);
+        for (client, view) in [(&a, &mut view_a), (&b, &mut view_b)] {
+            let snapshot = client.try_receive().unwrap();
+            assert!(view.apply(&snapshot));
+            client
+                .try_submit(Command::Acknowledge(snapshot.tick))
+                .unwrap();
+        }
+    }
+    assert!((view_b.entities().unwrap()[&a_entity].position.x - 6.0).abs() < 0.0001);
+    assert_eq!(view_a.entities(), view_b.entities());
+}
+
+#[test]
+fn bounded_command_processing_is_fair_and_rejects_invalid_inputs() {
+    let mut host = Host::default();
+    let a = admit(&mut host, 1);
+    let b = admit(&mut host, 2);
+    for sequence in 1..=INPUT_CAPACITY as u64 {
+        a.try_submit(input(sequence)).unwrap();
+    }
+    assert!(matches!(
+        a.try_submit(input(INPUT_CAPACITY as u64 + 1)),
+        Err(TrySendError::Full(_))
+    ));
+    b.try_submit(Command::Input(Input {
+        sequence: 1,
+        x: f32::NAN,
+        y: 0.0,
+    }))
+    .unwrap();
+    b.try_submit(input(2)).unwrap();
+    let report = host.tick_once().unwrap();
+    assert_eq!(report.commands, COMMANDS_PER_SESSION_TICK + 2);
+    assert_eq!(report.rejected, 1);
+    assert_eq!(
+        host.world()
+            .session(a.session())
+            .unwrap()
+            .last_applied_input,
+        COMMANDS_PER_SESSION_TICK as u64
+    );
+    assert_eq!(
+        host.world()
+            .session(b.session())
+            .unwrap()
+            .last_applied_input,
+        2
+    );
+    for client in [&a, &b] {
+        let entity = host.world().session(client.session()).unwrap().entity;
+        assert!((host.world().entities()[&entity].position.x - 0.2).abs() < 0.0001);
+    }
+}
+
+#[test]
+fn slow_consumer_gets_full_snapshot_after_backpressure() {
+    let mut host = Host::default();
+    let client = admit(&mut host, 1);
+    host.tick_once().unwrap();
+    let initial = client.try_receive().unwrap();
+    client
+        .try_submit(Command::Acknowledge(initial.tick))
+        .unwrap();
+    for _ in 0..OUTPUT_CAPACITY {
+        assert_eq!(host.tick_once().unwrap().sent, 1);
+    }
+    assert_eq!(host.tick_once().unwrap().backpressure, 1);
+    for _ in 0..OUTPUT_CAPACITY {
+        assert_eq!(client.try_receive().unwrap().baseline, Some(initial.tick));
+    }
+    assert_eq!(client.try_receive(), Err(TryRecvError::Empty));
+    client.try_submit(Command::Acknowledge(4)).unwrap();
+    let report = host.tick_once().unwrap();
+    assert_eq!(report.rejected, 1);
+    let recovered = client.try_receive().unwrap();
+    assert_eq!(recovered.tick, 5);
+    assert_eq!(recovered.baseline, None);
+    assert!(ClientView::default().apply(&recovered));
+}
+
+#[test]
+fn duplicate_admission_disconnect_and_shutdown() {
+    let mut host = Host::default();
+    let a = admit(&mut host, 1);
+    assert!(matches!(
+        host.admit_fixture(
+            AccountId(1),
+            ConnectionId(2),
+            CharacterId(2),
+            0,
+            Vec3::default()
+        ),
+        Err(HostError::World(WorldError::DuplicateLogin))
+    ));
+    let session = a.session();
+    drop(a);
+    assert_eq!(host.tick_once().unwrap().disconnected, 1);
+    assert!(host.world().session(session).is_none());
+    let b = admit(&mut host, 2);
+    host.shutdown();
+    host.shutdown();
+    assert!(host.world().entities().is_empty());
+    assert_eq!(host.tick_once(), Err(HostError::Stopped));
+    assert!(matches!(
+        b.try_submit(input(1)),
+        Err(TrySendError::Disconnected(_))
+    ));
+    assert_eq!(b.try_receive(), Err(TryRecvError::Disconnected));
+    assert!(matches!(
+        host.admit_fixture(
+            AccountId(3),
+            ConnectionId(3),
+            CharacterId(3),
+            0,
+            Vec3::default()
+        ),
+        Err(HostError::Stopped)
+    ));
+}
+
+#[test]
+fn paced_run_respects_limit_and_preexisting_stop() {
+    let mut host = Host::default();
+    let report = host.run(&AtomicBool::new(false), 3).unwrap();
+    assert_eq!(report.ticks, 3);
+    assert_eq!(host.world().tick(), 3);
+    assert_eq!(host.tick_once(), Err(HostError::Stopped));
+    let mut stopped = Host::default();
+    assert_eq!(stopped.run(&AtomicBool::new(true), 3).unwrap().ticks, 0);
+    assert_eq!(stopped.tick_once(), Err(HostError::Stopped));
+}

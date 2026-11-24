@@ -1,0 +1,295 @@
+//! Single-writer runtime for original, in-process synthetic clients only.
+use flare_core::{
+    AccountId, CharacterId, ConnectionId, EntityId, Input, SessionId, Vec3, World, WorldError,
+    TICK_HZ,
+};
+use flare_sync::{ClientReplica, Snapshot, SpatialIndex};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
+use std::time::{Duration, Instant};
+
+pub const INPUT_CAPACITY: usize = 32;
+pub const OUTPUT_CAPACITY: usize = 2;
+pub const COMMANDS_PER_SESSION_TICK: usize = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Command {
+    Input(Input),
+    Acknowledge(u64),
+    Resync,
+}
+
+/// A local capability for exactly one synthetic session. Commands contain no session ID.
+pub struct LocalClient {
+    session: SessionId,
+    commands: SyncSender<Command>,
+    snapshots: Receiver<Snapshot>,
+}
+
+impl LocalClient {
+    pub fn session(&self) -> SessionId {
+        self.session
+    }
+
+    pub fn try_submit(&self, command: Command) -> Result<(), TrySendError<Command>> {
+        self.commands.try_send(command)
+    }
+
+    pub fn try_receive(&self) -> Result<Snapshot, TryRecvError> {
+        self.snapshots.try_recv()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostError {
+    Stopped,
+    World(WorldError),
+}
+
+impl From<WorldError> for HostError {
+    fn from(value: WorldError) -> Self {
+        Self::World(value)
+    }
+}
+
+struct Peer {
+    commands: Receiver<Command>,
+    snapshots: SyncSender<Snapshot>,
+    replica: ClientReplica,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TickReport {
+    pub tick: u64,
+    pub commands: usize,
+    pub rejected: usize,
+    pub sent: usize,
+    pub backpressure: usize,
+    pub disconnected: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RunReport {
+    pub ticks: u64,
+    pub overruns: u64,
+    pub max_tick_time: Duration,
+    pub backpressure: u64,
+}
+
+/// Monotonic relative deadlines with an integer remainder: 30 periods = 1 second.
+#[derive(Default)]
+struct TickSchedule {
+    deadline: Duration,
+    remainder: u32,
+}
+
+impl TickSchedule {
+    fn advance(&mut self) {
+        self.remainder += 1_000_000_000 % TICK_HZ;
+        let extra = self.remainder / TICK_HZ;
+        self.remainder %= TICK_HZ;
+        self.deadline += Duration::from_nanos(u64::from(1_000_000_000 / TICK_HZ + extra));
+    }
+
+    fn complete(&mut self, completed: Duration) -> bool {
+        self.advance();
+        if completed > self.deadline {
+            // Never run a burst of catch-up ticks after an overrun.
+            self.deadline = completed;
+            self.remainder = 0;
+            self.advance();
+            true
+        } else {
+            false
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Host {
+    world: World,
+    peers: BTreeMap<SessionId, Peer>,
+    stopped: bool,
+}
+
+impl Host {
+    pub fn world(&self) -> &World {
+        &self.world
+    }
+
+    /// Server-owned object creation for original local fixtures.
+    pub fn spawn_fixture_object(
+        &mut self,
+        dimension: u32,
+        position: Vec3,
+    ) -> Result<EntityId, HostError> {
+        if self.stopped {
+            return Err(HostError::Stopped);
+        }
+        Ok(self.world.spawn_object(dimension, position)?)
+    }
+
+    /// Trusted fixture admission; an external transport must authenticate and authorize first.
+    pub fn admit_fixture(
+        &mut self,
+        account: AccountId,
+        connection: ConnectionId,
+        character: CharacterId,
+        dimension: u32,
+        position: Vec3,
+    ) -> Result<LocalClient, HostError> {
+        if self.stopped {
+            return Err(HostError::Stopped);
+        }
+        let session = self
+            .world
+            .join(account, connection, character, dimension, position)?;
+        let (command_tx, command_rx) = mpsc::sync_channel(INPUT_CAPACITY);
+        let (snapshot_tx, snapshot_rx) = mpsc::sync_channel(OUTPUT_CAPACITY);
+        self.peers.insert(
+            session,
+            Peer {
+                commands: command_rx,
+                snapshots: snapshot_tx,
+                replica: ClientReplica::default(),
+            },
+        );
+        Ok(LocalClient {
+            session,
+            commands: command_tx,
+            snapshots: snapshot_rx,
+        })
+    }
+
+    fn remove(&mut self, session: SessionId) {
+        self.peers.remove(&session);
+        self.world
+            .leave(session)
+            .expect("host peer owns an active session");
+    }
+
+    /// Executes one unpaced, deterministic simulation step. No blocking I/O or waits.
+    pub fn tick_once(&mut self) -> Result<TickReport, HostError> {
+        if self.stopped {
+            return Err(HostError::Stopped);
+        }
+        let mut report = TickReport::default();
+        let mut disconnected = Vec::new();
+        for (&session, peer) in &mut self.peers {
+            for _ in 0..COMMANDS_PER_SESSION_TICK {
+                match peer.commands.try_recv() {
+                    Ok(command) => {
+                        report.commands += 1;
+                        let accepted = match command {
+                            Command::Input(input) => self.world.move_input(session, input).is_ok(),
+                            Command::Acknowledge(tick) => peer.replica.acknowledge(tick),
+                            Command::Resync => {
+                                peer.replica.request_resync();
+                                true
+                            }
+                        };
+                        if !accepted {
+                            report.rejected += 1;
+                        }
+                    }
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        disconnected.push(session);
+                        break;
+                    }
+                }
+            }
+        }
+        for session in disconnected.drain(..) {
+            self.remove(session);
+            report.disconnected += 1;
+        }
+        self.world.step();
+        report.tick = self.world.tick();
+        let index = SpatialIndex::build(&self.world);
+        for (&session, peer) in &mut self.peers {
+            let snapshot = peer
+                .replica
+                .snapshot(&index, session)
+                .expect("one replica per active peer per tick");
+            match peer.snapshots.try_send(snapshot) {
+                Ok(()) => report.sent += 1,
+                Err(TrySendError::Full(_)) => {
+                    report.backpressure += 1;
+                    // Do not retain a dropped snapshot as an acknowledgeable baseline.
+                    peer.replica.request_resync();
+                }
+                Err(TrySendError::Disconnected(_)) => disconnected.push(session),
+            }
+        }
+        for session in disconnected {
+            self.remove(session);
+            report.disconnected += 1;
+        }
+        Ok(report)
+    }
+
+    /// Fixed-rate local host loop. Stop flag/limit checked between ticks; no catch-up burst.
+    /// The caller owns the stop signal and can set it from a control thread.
+    pub fn run(&mut self, stop: &AtomicBool, tick_limit: u64) -> Result<RunReport, HostError> {
+        if self.stopped {
+            return Err(HostError::Stopped);
+        }
+        let origin = Instant::now();
+        let mut schedule = TickSchedule::default();
+        let mut report = RunReport::default();
+        while report.ticks < tick_limit && !stop.load(Ordering::Acquire) {
+            let wait = schedule.deadline.saturating_sub(origin.elapsed());
+            if !wait.is_zero() {
+                std::thread::sleep(wait);
+            }
+            if stop.load(Ordering::Acquire) {
+                break;
+            }
+            let start = Instant::now();
+            let tick = self.tick_once()?;
+            report.max_tick_time = report.max_tick_time.max(start.elapsed());
+            report.ticks += 1;
+            report.backpressure += tick.backpressure as u64;
+            if schedule.complete(origin.elapsed()) {
+                report.overruns += 1;
+            }
+        }
+        self.shutdown();
+        Ok(report)
+    }
+
+    /// Stop admission, release sessions and close the local command/snapshot channels.
+    /// World persistence is intentionally outside the runtime until M06.
+    pub fn shutdown(&mut self) {
+        self.stopped = true;
+        while let Some((session, _)) = self.peers.pop_first() {
+            self.world
+                .leave(session)
+                .expect("host peer owns an active session");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schedule_is_exact_at_thirty_hz() {
+        let mut schedule = TickSchedule::default();
+        for _ in 0..30 {
+            assert!(!schedule.complete(schedule.deadline));
+        }
+        assert_eq!(schedule.deadline, Duration::from_secs(1));
+    }
+
+    #[test]
+    fn overrun_reanchors_without_catch_up() {
+        let mut schedule = TickSchedule::default();
+        assert!(schedule.complete(Duration::from_millis(100)));
+        assert_eq!(schedule.deadline, Duration::from_nanos(133_333_333));
+        assert!(!schedule.complete(Duration::from_millis(140)));
+    }
+}

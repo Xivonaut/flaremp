@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/flare-core", "crates/flare-sync", "crates/flare-sim"]
+members = ["crates/flare-core", "crates/flare-sync", "crates/flare-sim", "crates/flare-server"]
 resolver = "2"
 
 [workspace.package]

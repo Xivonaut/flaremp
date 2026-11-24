@@ -20,3 +20,14 @@ Peak RSS in the repeat was 8,448 KiB for the single standalone profile process c
 The optimization stores borrowed entity references in the per-tick spatial index, eliminates repeated map lookups during candidate traversal, avoids visibility-set lookups inside the entry radius, and selects the same bounded set using deterministic distance and identity tie-breaking. The index borrows the world, preventing mutable world access while a replication index is live. No change was made to streaming radii or the visible-entity cap. Identical event counts provide an additional coarse comparison; the regression suite explicitly covers entry, retention and exit behavior.
 
 Both optimized runs met the synthetic P99 <25 ms target for this profile. Individual crowded ticks exceeded the 33.3 ms simulation budget, so pacing stability is not established. Do not extrapolate these results to actual networking, 1,000 concurrent clients, live game performance, or the 72-hour stability requirement. Pending evidence: actual encoded bandwidth, measured network latency, loss/jitter and reordering, prolonged memory monitoring, fixed-rate server scheduler and Windows CI.
+
+## 2026-11-24 UTC — bounded local host profile
+
+Run `cargo run --locked --release -p flare-server --example host_profile -- 120`. Same synthetic 128-player / 10,000-entity geometry and Rust/Linux environment as above. The new harness measures only the host's `tick_once()` including bounded command dequeue, authoritative simulation, interest queries, replication and snapshot enqueue; admission, consumer dequeue and client-side processing are outside the measured interval. Clients acknowledge each received snapshot before the next tick. No socket, pacing, encryption or game integration is involved.
+
+| Layout | P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) | Backpressure events |
+|---|---:|---:|---:|---:|---:|
+| Distributed | 1.010 | 1.225 | 1.293 | 1.311 | 0 |
+| Clustered | 14.726 | 17.706 | 21.440 | 27.799 | 0 |
+
+Logical snapshot event counts matched the prior profile (distributed: 16,608 upserts, 0 removes, 128 full snapshots; clustered: 796,098 upserts, 43,743 removes, 128 full snapshots). Both layouts met the P99 target in this single local run with all queues promptly drained. The separate slow-consumer test verifies bounded backpressure and full snapshot recovery. These are not wire measurements or a long-duration proof of 30 Hz pacing; the paced host smoke test and deterministic scheduler tests exercise clock and stop semantics separately.

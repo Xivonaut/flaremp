@@ -13,9 +13,11 @@ jobs:
           - os: ubuntu-latest
             artifact: linux-x86_64
             binary: target/release/flare-sim
+            server_binary: target/release/flare-server
           - os: windows-latest
             artifact: windows-x86_64
             binary: target/release/flare-sim.exe
+            server_binary: target/release/flare-server.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -27,14 +29,23 @@ jobs:
         run: cargo +stable test --workspace --locked
       - name: Simulator smoke test
         run: cargo +stable run --locked -p flare-sim
+      - name: Paced local host smoke test
+        run: cargo +stable run --locked -p flare-server -- --ticks 3
       - name: Lint
         run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
-      - name: Build native simulator
+      - name: Build native workspace
         run: cargo +stable build --locked --release --workspace
       - name: Synthetic load-profile smoke test
         run: cargo +stable run --locked --release -p flare-sim --example load_profile -- 5
+      - name: Synthetic bounded-host load-profile smoke test
+        run: cargo +stable run --locked --release -p flare-server --example host_profile -- 5
       - uses: actions/upload-artifact@v4
         with:
           name: flare-sim-${{ matrix.artifact }}
           path: ${{ matrix.binary }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flare-server-local-${{ matrix.artifact }}
+          path: ${{ matrix.server_binary }}
           if-no-files-found: error
