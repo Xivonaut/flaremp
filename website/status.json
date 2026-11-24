@@ -1,8 +1,8 @@
 {
-  "updated": "2026-11-24T08:30:43+01:00",
+  "updated": "2026-11-24T09:30:43+01:00",
   "source": "foundation/streaming-core · ROADMAP.md",
-  "localTests": 53,
-  "verification": "53 local Linux tests are reported for this core revision. The exact-commit Rust foundation workflow completed with failure; this does not verify Linux/Windows builds or artifacts. No production client or external network server exists.",
+  "localTests": 57,
+  "verification": "57 local Linux tests are reported for this core revision. The exact-commit Rust foundation workflow completed with failure; Linux/Windows CI and artifacts remain unverified. No production client or external network server exists.",
   "milestones": [
     {
       "id": "M01",
@@ -32,7 +32,7 @@
       "id": "M05",
       "title": "Streaming",
       "status": "code",
-      "detail": "Spatial interest, dimensions, adaptive cadence; throughput acceptance pending"
+      "detail": "Exact fine-grid interest pruning, dimensions and opt-in adaptive scheduling; local P99 target met in repeated synthetic runs, paced/soak and wire acceptance pending"
     },
     {
       "id": "M06",
@@ -91,16 +91,41 @@
     {
       "id": "M15",
       "title": "Web experience",
-      "status": "planned",
-      "detail": "Private website prototype exists; formal acceptance and public release pending"
+      "status": "code",
+      "detail": "Private separate website draft; verification, integration and final acceptance pending"
     }
   ],
-  "coreCommit": "87668e5038fa08607cc16d7bc4b9b8ee0be4b214",
-  "roadmapBlob": "e2f7fe2ce2155a799c23b74fd9587e0f22db1928",
+  "coreCommit": "9559e938655c58687436b9a205f3e2760fcf880a",
+  "roadmapBlob": "640c35c26819a5d6e17cb66150521470fb87040e",
   "coreCi": {
     "status": "completed",
     "conclusion": "failure",
-    "runId": "45345540803",
+    "runId": "45353366648",
     "workflow": "Rust foundation"
+  },
+  "localBenchmark": {
+    "sourceCommit": "9559e938655c58687436b9a205f3e2760fcf880a",
+    "sourceBlob": "df1539856592abf5320654956ff51b2129dcbd53",
+    "scope": "Original dense local synthetic fixture, unpaced Linux x86_64 on a shared virtual CPU; 600 ticks, 128 synthetic players, 10,000 total entities",
+    "ticks": 600,
+    "players": 128,
+    "entities": 10000,
+    "p99TargetMs": 25,
+    "tickBudgetMs": 33.3,
+    "modes": [
+      {
+        "name": "Eager",
+        "p99Ms": 12.689,
+        "maxMs": 59.606,
+        "encodedDownstreamBytes": 147496980
+      },
+      {
+        "name": "Adaptive (opt-in)",
+        "p99Ms": 19.688,
+        "maxMs": 47.101,
+        "encodedDownstreamBytes": 79180405
+      }
+    ],
+    "limitations": "Not gameplay, actual network throughput, or paced server acceptance. Both P99 samples met the local target, but maximum ticks exceeded the nominal 33.3 ms deadline. Dedicated hardware, sustained paced load, soak and CI remain open."
   }
 }
