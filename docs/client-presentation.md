@@ -56,4 +56,22 @@ cargo run --locked --release -p flare-sim --example entity_stream_profile -- 60 
 
 The separate original synthetic profile builds 128 observers with 10,000 entities, 60 moving and 100 settling ticks, replaces 32 objects at two movement ticks, and supplies prepared markers after a two-tick virtual worker delay. It measures each independent client's `sync`, completion and `frame` work, excludes simulation/replication/graphics/real loading, and verifies bounded jobs/actions and exact final membership convergence. The test suite separately exercises the real bounded worker. See [measured results](performance.md).
 
-An independent [local asset transfer/cache fixture](asset-streaming.md) now exercises bounded chunks and SHA-256-pinned disk content through the internal Node development tool. It is not yet attached to `EntityStream` or the native Rust client. Next: native resource association/cache using vetted dependencies, client diagnostics and eventual authorized engine bindings. No access to proprietary game assets or internals is required for these fixtures.
+An independent [local asset transfer/cache fixture](asset-streaming.md) now exercises bounded chunks and SHA-256-pinned disk content through the internal Node development tool. It is not yet attached to `EntityStream` or the native Rust client. Next: native resource association/cache using vetted dependencies, a diagnostic UI and eventual authorized engine bindings. No access to proprietary game assets or internals is required for these fixtures.
+
+## Client diagnostic data (local headless overlay precursor)
+
+`flare_client::diagnostics::Diagnostics` aggregates local observations without touching simulation, replication or presentation decisions. One instance per connection epoch; replace on reconnect. The caller records one outcome per received snapshot (`apply_status`), actual encoded application bytes or the explicitly labelled codec-size estimate, successful reconciliation outcomes, and completed presentation frames. Time is caller-provided monotonic `Duration` from the same local origin. Backward observations, repeated frame timestamps, non-increasing accepted ticks and nonfinite/negative correction values fail without changing measurements. Rejected snapshots count by reason but never reset the last accepted age. Counters saturate.
+
+| Field | Meaning |
+|---|---|
+| Frame interval | Time between successive recorded local frames; first frame has no interval |
+| Frame work | Caller-measured elapsed presentation work, distinct from interval |
+| P50/P95/P99/max | Nearest-rank percentiles over the latest 120 samples per metric; no samples means `None` |
+| Snapshot counters / bytes | Applied, stale, missing baseline, invalid; cumulative application bytes, not wire bandwidth |
+| Snapshot age | Local elapsed time since latest accepted snapshot, not RTT or server-to-client latency |
+| Corrections | Blended, snapped, unchanged counts and peak correction/visual jump |
+| Presentation gauges | Pending inputs, correction residual, remote tracks/target delay, stream desired/visible/pending/in-flight/ready/failed/slots and pressure frames |
+
+The two fixed-size rings allocate no heap; recording is constant work besides the existing fixed-cost predictor gauge. Reports sort copies of at most 120 values and should be refreshed at a lower rate than rendering. Reports are read-only and contain no individual entity identifiers, addresses or payloads. No new external interface, upload, logging, actual renderer/GPU measurements, process RSS, audio or authenticated network telemetry exists. The headless client fixture prints a report with simulated frame timestamps and measured local presentation elapsed work; no real FPS or transport latency is inferred. Graphical overlay and native resource-cache attribution remain planned.
+
+Run `cargo test --locked -p flare-client --test diagnostics` and `cargo run --locked -p flare-client --bin flare-client-fixture`.

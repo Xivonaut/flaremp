@@ -4,6 +4,8 @@ This is a source-only, typed TypeScript authoring helper for original synthetic 
 
 ## Example
 
+Creator-language direction (planned): TypeScript first for config-selected gamemodes and independent server/client plugins, JavaScript-compatible authoring through the same versioned API after runtime verification. Server plugins compose resources under explicit budgets and permissions; client plugins are presentation-only, with HTML/CSS/TypeScript UI. C# and Lua are optional later runtime candidates, not currently supported or committed release requirements. No native DLL plugin loading or unrestricted scripting in the simulation writer. See the first-class package acceptance gate in [ROADMAP.md](../ROADMAP.md).
+
 Node 24 can run erasable TypeScript syntax directly. From the repository root:
 
 ```sh

@@ -1,7 +1,14 @@
-use flare_client::{CorrectionMode, RemoteScene, SmoothedPredictor, SmoothingPolicy};
+use flare_client::diagnostics::Diagnostics;
+use flare_client::entity_stream::{
+    Completion, EntityStream, LoadResult, StreamAction, StreamPolicy,
+};
+use flare_client::{
+    AdaptiveRemoteScene, ClockPolicy, CorrectionMode, RemoteScene, SmoothedPredictor,
+    SmoothingPolicy,
+};
 use flare_core::{AccountId, CharacterId, ConnectionId, Input, Vec3, World};
-use flare_sync::{ClientReplica, ClientView, SpatialIndex};
-use std::time::Duration;
+use flare_sync::{ApplyStatus, ClientReplica, ClientView, SpatialIndex};
+use std::time::{Duration, Instant};
 
 fn main() {
     let mut world = World::default();
@@ -28,6 +35,9 @@ fn main() {
     let mut predictor =
         SmoothedPredictor::new(world.entities()[&own], 0, 0, SmoothingPolicy::default()).unwrap();
     let mut scene = RemoteScene::new(own);
+    let mut adaptive = AdaptiveRemoteScene::new(own, ClockPolicy::default());
+    let mut stream = EntityStream::new(own, 1, StreamPolicy::default()).unwrap();
+    let mut diagnostics = Diagnostics::default();
     let mut replica = ClientReplica::default();
     let mut view = ClientView::default();
     for sequence in 1..=3 {
@@ -43,15 +53,33 @@ fn main() {
         let snapshot = replica
             .snapshot(&SpatialIndex::build(&world), own_session)
             .unwrap();
-        assert!(view.apply(&snapshot));
-        predictor
+        let started = Instant::now();
+        let now = Duration::from_micros(sequence * 33_334);
+        let status = view.apply_status(&snapshot);
+        assert_eq!(status, ApplyStatus::Applied);
+        diagnostics
+            .snapshot(now, snapshot.tick, snapshot.encoded_bytes() as u64, status)
+            .unwrap();
+        let correction = predictor
             .reconcile(
                 view.entities().unwrap()[&own],
                 snapshot.tick,
                 snapshot.last_input,
             )
             .unwrap();
+        diagnostics.correction(correction).unwrap();
         scene.sync(&view).unwrap();
+        adaptive.sync(&view, now).unwrap();
+        stream.sync(&view).unwrap();
+        let frame = stream.frame();
+        diagnostics
+            .frame(now, started.elapsed(), &predictor, &adaptive, &frame)
+            .unwrap();
+        for action in frame.actions {
+            if let StreamAction::Load(job) = action {
+                stream.complete(Completion::new(job, LoadResult::Prepared));
+            }
+        }
         assert!(replica.acknowledge(snapshot.tick));
     }
     let interpolated = scene.track(remote).unwrap().sample_at(2, 0.5).unwrap();
@@ -70,7 +98,13 @@ fn main() {
     let snapshot = replica
         .snapshot(&SpatialIndex::build(&world), own_session)
         .unwrap();
-    assert!(view.apply(&snapshot));
+    let started = Instant::now();
+    let now = Duration::from_micros(4 * 33_334);
+    let status = view.apply_status(&snapshot);
+    assert_eq!(status, ApplyStatus::Applied);
+    diagnostics
+        .snapshot(now, snapshot.tick, snapshot.encoded_bytes() as u64, status)
+        .unwrap();
     let before = predictor.render_position();
     let correction = predictor
         .reconcile(
@@ -80,6 +114,18 @@ fn main() {
         )
         .unwrap();
     assert_eq!(correction.mode, CorrectionMode::Blended);
+    diagnostics.correction(correction).unwrap();
+    adaptive.sync(&view, now).unwrap();
+    stream.sync(&view).unwrap();
+    diagnostics
+        .frame(
+            now,
+            started.elapsed(),
+            &predictor,
+            &adaptive,
+            &stream.frame(),
+        )
+        .unwrap();
     assert_eq!(
         predictor.predicted_position(),
         world.entities()[&own].position
@@ -89,4 +135,9 @@ fn main() {
     predictor.advance_frame(Duration::from_millis(60));
     assert_eq!(predictor.render_position(), predictor.predicted_position());
     println!("FLAREMP local client fixture (no game or network): predicted_x={} display_before={} display_halfway={} display_settled={} remote_interpolated_x={}", predictor.predicted_position().x, before.x, midpoint.x, predictor.render_position().x, interpolated.x);
+    let report = diagnostics.report(now).unwrap();
+    assert_eq!(report.snapshots.applied, 4);
+    assert_eq!(report.corrections.blended, 1);
+    assert_eq!(report.presentation.unwrap().stream.visible, 1);
+    println!("local diagnostics (virtual frame interval, measured CPU-side elapsed work; not FPS or wire): {report:?}");
 }
