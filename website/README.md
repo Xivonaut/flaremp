@@ -90,3 +90,9 @@ Read `ROADMAP.md` at the exact head of the core draft PR, and query the workflow
 - Core revision `72eef1cff275f4f1f496327b67df3978d4e89923`, roadmap blob `c7f80057499cb1a389419dcabe5b00de641d7cc6`, exact-revision CI run `45477622191` failed. Roadmap reports 140 Rust and 12 Node local tests; no milestone promoted to verified.
 - Updated sync, client and SDK scope, including original data-only activation and local reviewed exact-byte staging. Retained earlier benchmark samples as historical. Added original animated concept of bounded client placeholder preparation/activation; no asset I/O, real renderer, FPS or game integration claimed.
 - `node --check site.js` and `node --test check.mjs` passed 24/24. New visual uses existing responsive layout and motion controls; browser visual review of this increment remains pending. No public deployment.
+
+## Review record, 2026-11-24 22:27 CET
+
+- Creator ecosystem presents the mandatory planned gamemode, server plugin and client plugin targets, primary TypeScript language and planned JavaScript compatibility, HTML/CSS for client UI, separate grants and the current internal data-only authoring foundation. Original CSS illustrations, responsive layout and reduced-motion support.
+- Core roadmap revision `d3502b7ea31013733168726517ce00b2b7ed0cfd`, blob `bfb59d0921f757f8e73b5dba005c81739f5130aa`, CI run `45491122755` failed. Roadmap reports 140 Rust and 23 Node tests; no production plugin runtime or milestone promoted to verified.
+- `node --check site.js` and `node --test check.mjs` passed 25/25; visual browser QA of this new section remains pending. No public deployment.

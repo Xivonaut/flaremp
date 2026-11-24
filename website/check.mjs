@@ -227,3 +227,13 @@ test('placeholder lifecycle distinguishes local preparation from production asse
   assert.match(html,/not asset downloading, engine integration or an FPS measurement/);
   assert.match(html,/Actual asset files and renderer are not involved/);
 });
+
+test('creator section distinguishes all three planned package targets from available fixtures',()=>{
+  assert.match(html,/id="creator-platform-title"/);
+  assert.match(html,/<h4>Gamemodes<\/h4>/);
+  assert.match(html,/<h4>Server plugins<\/h4>/);
+  assert.match(html,/<h4>Client plugins<\/h4>/);
+  assert.match(html,/TypeScript first/);
+  assert.match(html,/No public SDK or third-party runtime is available yet/);
+  assert.match(css,/creator-targets/);
+});
