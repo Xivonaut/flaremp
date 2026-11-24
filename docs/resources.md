@@ -1,6 +1,6 @@
 # Resource and gamemode preflight contract (fixture v1)
 
-This is the typed metadata and plan foundation for third-party resources and config-selectable gamemodes. It does not execute, install or activate a script, and does not start a game host.
+This is the typed metadata and plan foundation for third-party resources and config-selectable gamemodes, plus a separate fixed-operation synthetic lifecycle. It does not execute, install or activate arbitrary scripts, and does not start a game host.
 
 ## Example
 
@@ -42,6 +42,27 @@ CPU and memory declarations must be positive; event quota may be zero. The sum a
 
 ## Planning and security boundaries
 
-The loader reads only the exact configured set, not arbitrary files or a directory scan. Direct symlink files/root are rejected; the directory and its parent components must remain operator-controlled. Package signing and secure extraction are not implemented. The planner rejects unknown and duplicate manifests, mismatched IDs, missing dependencies, cyclic graphs and resources depending on the gamemode. Among ready regular resources choose stable lexicographic IDs, then the gamemode last. `Plan` exposes read-only validated metadata. The CLI exits nonzero on invalid input and cannot be combined with run/restore/checkpoint flags. It does not admit a session or change world state. No script execution, asset loading, network call, hot reload, real permissions enforcement, or budget measurement occurs in this milestone.
+The loader reads only the exact configured set, not arbitrary files or a directory scan. Direct symlink files/root are rejected; the directory and its parent components must remain operator-controlled. Package signing and secure extraction are not implemented. The planner rejects unknown and duplicate manifests, mismatched IDs, missing dependencies, cyclic graphs and resources depending on the gamemode. Among ready regular resources choose stable lexicographic IDs, then the gamemode last. `Plan` exposes read-only validated metadata. The CLI exits nonzero on invalid input and cannot be combined with run/restore/checkpoint flags. It does not admit a session or change world state.
 
-Next gates: package version/dependency pinning and signatures; vetted standard parser; isolated runtime with per-resource capability enforcement, message limits, measurable CPU/RAM/network budgets, lifecycle and audited hot reload; actual config-driven activation and typed public TypeScript SDK/examples. Reallife follows infrastructure acceptance. No real game adapter exists.
+## Fixed-operation fixture lifecycle (implemented)
+
+```sh
+cargo run --locked -p flare-resources --example lifecycle
+```
+
+The separate `fixture::Supervisor` consumes a validated plan and one typed `FixtureProgram` per selected resource. The example constructs original fixed programs in Rust and supplies an explicitly synthetic view of 100 entities. It does not load executable code from manifests.
+
+| Instruction | Capability | Effect |
+|---|---|---|
+| `Set`, `Add` | None | Private numeric register; addition is checked |
+| `ReadEntityCount` | `world.read` | Copy the bounded fixture count into a private register |
+| `EmitEvent` | `events.publish` | Stage an origin/generation-tagged numeric event |
+| `PublishUi` | `ui.publish` | Stage a local numeric UI output |
+
+No instructions exist for world writes, actual storage, files, networking, processes, branches, loops or callbacks. Each resource has 16 signed 64-bit registers. Each start/tick/stop sequence contains at most 64 instructions; explicit fuel is 1–64 completed operations per phase. Logical resident size is instruction-array payload plus the 128-byte register array, checked against the manifest memory declaration. This excludes allocator/metadata/transient overhead and is not process memory. The manifest event quota counts both output kinds; at most 64 outputs per resource phase, and at most 4,096 per report. No internal event backlog is retained. Declared CPU microseconds are still preflight data; fuel is not a wall-clock time measurement.
+
+Start follows dependency order; tick accepts only the next contiguous positive tick; stop runs reverse order and continues on a stop failure. The supervisor stages registers/output and commits only on success. Faulted resources stop executing and dependent resources block; independent ones continue. Reports expose state, origin, generation, completed work units and fault. This is a deterministic resource-local state boundary, not an OS sandbox.
+
+Trusted local replacement previews old stop and candidate start against copies, validates the existing manifest rights and logical memory ceiling, and commits fresh candidate state and the next generation only if both phases succeed. Preview outputs are discarded, never published to a live system. A rejected candidate leaves the old resource running unchanged. One candidate attempt per resource per tick; a bounded last-128-attempt audit records accepted/rejected candidates (not a durable administrative audit). Generation tags allow consumers to distinguish pre-reload outputs; no asynchronous consumer is implemented. There is no automatic retry or state migration.
+
+Next gates: package version/dependency pinning and signatures; vetted standard parser and isolated script engine; real per-resource CPU/RAM/network enforcement, live host capability bridge, durable audit, config-driven activation and typed public TypeScript SDK/examples. Reallife follows infrastructure acceptance. No real game adapter exists.

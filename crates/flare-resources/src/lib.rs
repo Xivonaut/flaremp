@@ -1,4 +1,5 @@
 //! Declarative local resource planning. No script execution, dynamic loading or networking.
+pub mod fixture;
 use flare_core::{MAX_PLAYERS, TICK_HZ};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -376,7 +377,7 @@ impl Plan {
 }
 
 /// Exact enabled set, explicit per-resource grants and deterministic dependency order.
-/// A successful plan does not authorize execution; the isolated runtime is future work.
+/// A successful plan does not authorize arbitrary script execution.
 pub fn plan(config: Config, manifests: impl IntoIterator<Item = Manifest>) -> Result<Plan, Error> {
     let selected = config.selected();
     let mut by_id = BTreeMap::new();
