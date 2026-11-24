@@ -28,21 +28,22 @@ test('navigation targets exist and motion fallback is present',()=>{
   assert.doesNotMatch(html,/<(?:script|img)[^>]+(?:src)="https?:\/\//i);
 });
 
-function simulate({failure=false,reduced=false}={}){
+function simulate({failure=false,reduced=false,data=snapshot}={}){
   class Element{
-    constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.attrs={};this.events={};}
+    constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.attrs={};this.events={};this.style={};}
     append(...children){this.children.push(...children)}
     replaceChildren(...children){this.children=children}
     setAttribute(k,v){this.attrs[k]=v}
     addEventListener(k,fn){this.events[k]=fn}
   }
-  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#status'].map(s=>[s,new Element('div')]));
+  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#status'].map(s=>[s,new Element('div')]));
   const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
+  const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
   const classes=new Set();
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
-  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:()=>buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>snapshot})});
-  return {ids,buttons,classes};
+  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
+  return {ids,buttons,interests,classes};
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -67,4 +68,29 @@ test('unavailable snapshot does not report fictional status; system motion prefe
   const {ids}=simulate({failure:true,reduced:true});await flush();
   assert.match(ids['#status'].children[0].textContent,/unavailable/);
   assert.equal(ids['#motion-toggle'].disabled,true);
+});
+
+test('interactive interest illustration and local-only performance panel',async()=>{
+  const {ids,interests}=simulate();await flush();
+  interests[1].events.click();
+  assert.equal(ids['#interest-demo'].dataset.range,'wide');
+  assert.equal(interests[0].attrs['aria-pressed'],'false');
+  assert.match(ids['#interest-caption'].textContent,/5 of 8 entities highlighted/);
+  interests[0].events.click();
+  assert.match(ids['#interest-caption'].textContent,/2 of 8 entities highlighted/);
+  if(snapshot.localBenchmark){const b=snapshot.localBenchmark;
+    assert.equal(b.sourceCommit,snapshot.coreCommit);
+    assert.match(b.sourceBlob,/^[a-f0-9]{40}$/);
+    const panel=ids['#status'].children.find(x=>x.className==='benchmark');
+    assert.ok(panel);
+    assert.ok(panel.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/performance.md')));
+    assert.ok(panel.children.some(x=>x.textContent===b.limitations));
+  }
+});
+
+test('benchmark from a different core revision is not presented',async()=>{
+  const data={...snapshot,localBenchmark:{...snapshot.localBenchmark,sourceCommit:'0'.repeat(40)}};
+  const {ids}=simulate({data});await flush();
+  assert.ok(!ids['#status'].children.some(x=>x.className==='benchmark'));
+  assert.equal(ids['#status'].children.at(-1).children.length,15);
 });
