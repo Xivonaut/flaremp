@@ -10,4 +10,6 @@ The original fixture codec accepts only complete, bounded v1 frames. Unknown ver
 
 Client prediction and interpolation are presentation-only. The shared pure movement helper does not confer authority. The client still submits validated sequenced axes, never authoritative entity positions. Prediction history and remote interpolation samples are bounded and discontinuities clear pending presentation state.
 
+Synthetic dynamic entities are initially server-owned. Only trusted single-writer host code may grant, renew, revoke or despawn them. A typed local movement command cannot set ownership or position; the bound session, current lease generation, strictly increasing input sequence, validity window, same dimension, proximity and finite axes must all satisfy server validation. Handover and revocation discard pending input; disconnect and expiry fail closed. This is not an external authorization interface, and the v1 fixture codec does not expose ownership commands.
+
 No Rockstar proprietary binaries, leaked assets, reverse-engineered private protocols, intrusion, or security bypass code is permitted in this repository. Use only original fixtures and authorized public interfaces. Report security issues privately to the repository owner; avoid committing secrets, tokens or player personal data.

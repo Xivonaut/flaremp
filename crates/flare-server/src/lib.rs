@@ -1,6 +1,7 @@
 //! Single-writer runtime for original, in-process synthetic clients only.
 use flare_core::{
-    AccountId, CharacterId, ConnectionId, EntityId, SessionId, Vec3, World, WorldError, TICK_HZ,
+    AccountId, CharacterId, ConnectionId, EntityId, EntityKind, OwnedInput, OwnershipGeneration,
+    OwnershipLease, SessionId, Vec3, World, WorldError, TICK_HZ,
 };
 pub use flare_protocol::ClientMessage as Command;
 use flare_protocol::{decode_client, encode_snapshot, CodecError};
@@ -22,10 +23,15 @@ pub enum FrameError {
     Closed,
 }
 
+enum LocalCommand {
+    Standard(Command),
+    Owned(OwnedInput),
+}
+
 /// A local capability for exactly one synthetic session. Commands contain no session ID.
 pub struct LocalClient {
     session: SessionId,
-    commands: SyncSender<Command>,
+    commands: SyncSender<LocalCommand>,
     snapshots: Receiver<Snapshot>,
 }
 
@@ -35,7 +41,22 @@ impl LocalClient {
     }
 
     pub fn try_submit(&self, command: Command) -> Result<(), TrySendError<Command>> {
-        self.commands.try_send(command)
+        self.commands
+            .try_send(LocalCommand::Standard(command))
+            .map_err(|err| match err {
+                TrySendError::Full(_) => TrySendError::Full(command),
+                TrySendError::Disconnected(_) => TrySendError::Disconnected(command),
+            })
+    }
+
+    /// Typed local fixture only; the version-one frame codec does not carry ownership.
+    pub fn try_submit_owned(&self, command: OwnedInput) -> Result<(), TrySendError<OwnedInput>> {
+        self.commands
+            .try_send(LocalCommand::Owned(command))
+            .map_err(|err| match err {
+                TrySendError::Full(_) => TrySendError::Full(command),
+                TrySendError::Disconnected(_) => TrySendError::Disconnected(command),
+            })
     }
 
     pub fn try_receive(&self) -> Result<Snapshot, TryRecvError> {
@@ -74,7 +95,7 @@ impl From<WorldError> for HostError {
 }
 
 struct Peer {
-    commands: Receiver<Command>,
+    commands: Receiver<LocalCommand>,
     snapshots: SyncSender<Snapshot>,
     replica: ClientReplica,
 }
@@ -146,6 +167,51 @@ impl Host {
         &self.world
     }
 
+    pub fn spawn_fixture_dynamic(
+        &mut self,
+        kind: EntityKind,
+        dimension: u32,
+        position: Vec3,
+    ) -> Result<EntityId, HostError> {
+        if self.stopped {
+            return Err(HostError::Stopped);
+        }
+        Ok(self.world.spawn_dynamic(kind, dimension, position)?)
+    }
+
+    pub fn assign_fixture_owner(
+        &mut self,
+        entity: EntityId,
+        expected: OwnershipGeneration,
+        owner: SessionId,
+        ttl_ticks: u64,
+    ) -> Result<OwnershipLease, HostError> {
+        if self.stopped {
+            return Err(HostError::Stopped);
+        }
+        Ok(self
+            .world
+            .assign_owner(entity, expected, owner, ttl_ticks)?)
+    }
+
+    pub fn revoke_fixture_owner(
+        &mut self,
+        entity: EntityId,
+        expected: OwnershipGeneration,
+    ) -> Result<OwnershipLease, HostError> {
+        if self.stopped {
+            return Err(HostError::Stopped);
+        }
+        Ok(self.world.revoke_owner(entity, expected)?)
+    }
+
+    pub fn despawn_fixture_non_player(&mut self, entity: EntityId) -> Result<(), HostError> {
+        if self.stopped {
+            return Err(HostError::Stopped);
+        }
+        Ok(self.world.despawn_non_player(entity)?)
+    }
+
     /// Server-owned object creation for original local fixtures.
     pub fn spawn_fixture_object(
         &mut self,
@@ -212,11 +278,18 @@ impl Host {
                     Ok(command) => {
                         report.commands += 1;
                         let accepted = match command {
-                            Command::Input(input) => self.world.move_input(session, input).is_ok(),
-                            Command::Acknowledge(tick) => peer.replica.acknowledge(tick),
-                            Command::Resync => {
+                            LocalCommand::Standard(Command::Input(input)) => {
+                                self.world.move_input(session, input).is_ok()
+                            }
+                            LocalCommand::Standard(Command::Acknowledge(tick)) => {
+                                peer.replica.acknowledge(tick)
+                            }
+                            LocalCommand::Standard(Command::Resync) => {
                                 peer.replica.request_resync();
                                 true
+                            }
+                            LocalCommand::Owned(input) => {
+                                self.world.move_owned_input(session, input).is_ok()
                             }
                         };
                         if !accepted {

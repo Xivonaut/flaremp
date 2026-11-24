@@ -5,6 +5,8 @@ pub const MAX_PLAYERS: usize = 128;
 pub const MAX_ENTITIES: usize = 10_000;
 pub const MAX_SPEED: f32 = 6.0;
 pub const WORLD_LIMIT: f32 = 20_000.0;
+pub const MAX_OWNERSHIP_TICKS: u64 = 300;
+pub const OWNERSHIP_RADIUS: f32 = 180.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Vec3 {
@@ -40,6 +42,7 @@ id!(ConnectionId);
 id!(SessionId);
 id!(CharacterId);
 id!(EntityId);
+id!(OwnershipGeneration);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum EntityKind {
@@ -79,6 +82,13 @@ pub enum WorldError {
     InvalidInput,
     StaleInput,
     IdExhausted,
+    UnknownEntity,
+    NotDelegatable,
+    StaleOwnership,
+    WrongOwner,
+    InvalidLease,
+    IneligibleOwner,
+    GenerationExhausted,
 }
 
 /// Pure movement step shared by the authoritative simulation and the original client fixture.
@@ -109,12 +119,57 @@ pub struct PlayerSession {
     pending: Option<Input>,
 }
 
+/// A server-issued local movement lease for a synthetic vehicle or NPC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnershipLease {
+    pub generation: OwnershipGeneration,
+    pub owner: Option<SessionId>,
+    pub expires_at_tick: Option<u64>,
+    pub last_applied_input: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OwnedInput {
+    pub entity: EntityId,
+    pub generation: OwnershipGeneration,
+    pub input: Input,
+}
+
+struct LeaseState {
+    lease: OwnershipLease,
+    pending: Option<Input>,
+}
+
+impl LeaseState {
+    fn server_owned() -> Self {
+        Self {
+            lease: OwnershipLease {
+                generation: OwnershipGeneration(1),
+                owner: None,
+                expires_at_tick: None,
+                last_applied_input: 0,
+            },
+            pending: None,
+        }
+    }
+
+    fn revoke(&mut self) {
+        // Exhausted generations are permanently server-owned; no new lease can be assigned.
+        self.lease.generation.0 = self.lease.generation.0.saturating_add(1);
+        self.lease.owner = None;
+        self.lease.expires_at_tick = None;
+        self.lease.last_applied_input = 0;
+        self.pending = None;
+    }
+}
+
 #[derive(Default)]
 pub struct World {
     tick: u64,
     next_id: u64,
     entities: BTreeMap<EntityId, Entity>,
     sessions: BTreeMap<SessionId, PlayerSession>,
+    leases: BTreeMap<EntityId, LeaseState>,
 }
 
 impl World {
@@ -198,6 +253,167 @@ impl World {
         self.spawn(EntityKind::Object, dimension, position)
     }
 
+    /// Trusted server-side creation, restricted to original dynamic fixture kinds.
+    pub fn spawn_dynamic(
+        &mut self,
+        kind: EntityKind,
+        dimension: u32,
+        position: Vec3,
+    ) -> Result<EntityId, WorldError> {
+        if !matches!(kind, EntityKind::Vehicle | EntityKind::Npc) {
+            return Err(WorldError::NotDelegatable);
+        }
+        let id = self.spawn(kind, dimension, position)?;
+        self.leases.insert(id, LeaseState::server_owned());
+        Ok(id)
+    }
+
+    pub fn ownership(&self, entity: EntityId) -> Option<OwnershipLease> {
+        self.leases.get(&entity).map(|state| state.lease)
+    }
+
+    fn eligible_owner(&self, entity: EntityId, session: SessionId) -> bool {
+        let Some(target) = self.entities.get(&entity) else {
+            return false;
+        };
+        let Some(player) = self
+            .sessions
+            .get(&session)
+            .and_then(|session| self.entities.get(&session.entity))
+        else {
+            return false;
+        };
+        target.dimension == player.dimension
+            && target.position.distance_squared(player.position)
+                <= OWNERSHIP_RADIUS * OWNERSHIP_RADIUS
+    }
+
+    /// Trusted single-writer handover. Expected generation acts as a compare-and-set fence.
+    /// Every assignment (including a same-owner renewal) establishes a new input sequence space.
+    pub fn assign_owner(
+        &mut self,
+        entity: EntityId,
+        expected: OwnershipGeneration,
+        owner: SessionId,
+        ttl_ticks: u64,
+    ) -> Result<OwnershipLease, WorldError> {
+        if !self.entities.contains_key(&entity) {
+            return Err(WorldError::UnknownEntity);
+        }
+        let current = self.ownership(entity).ok_or(WorldError::NotDelegatable)?;
+        if current.generation != expected {
+            return Err(WorldError::StaleOwnership);
+        }
+        if !(1..=MAX_OWNERSHIP_TICKS).contains(&ttl_ticks) {
+            return Err(WorldError::InvalidLease);
+        }
+        if !self.eligible_owner(entity, owner) {
+            return Err(WorldError::IneligibleOwner);
+        }
+        let generation = OwnershipGeneration(
+            expected
+                .0
+                .checked_add(1)
+                .ok_or(WorldError::GenerationExhausted)?,
+        );
+        let expires_at_tick = self
+            .tick
+            .checked_add(ttl_ticks)
+            .ok_or(WorldError::InvalidLease)?;
+        let state = self
+            .leases
+            .get_mut(&entity)
+            .expect("validated dynamic entity");
+        state.lease = OwnershipLease {
+            generation,
+            owner: Some(owner),
+            expires_at_tick: Some(expires_at_tick),
+            last_applied_input: 0,
+        };
+        state.pending = None;
+        Ok(state.lease)
+    }
+
+    pub fn revoke_owner(
+        &mut self,
+        entity: EntityId,
+        expected: OwnershipGeneration,
+    ) -> Result<OwnershipLease, WorldError> {
+        if !self.entities.contains_key(&entity) {
+            return Err(WorldError::UnknownEntity);
+        }
+        let state = self
+            .leases
+            .get_mut(&entity)
+            .ok_or(WorldError::NotDelegatable)?;
+        if state.lease.generation != expected {
+            return Err(WorldError::StaleOwnership);
+        }
+        if state.lease.owner.is_some() {
+            state.revoke();
+        }
+        Ok(state.lease)
+    }
+
+    /// Only a session-bound endpoint may nominate a movement input. No position is accepted.
+    pub fn move_owned_input(
+        &mut self,
+        session: SessionId,
+        command: OwnedInput,
+    ) -> Result<(), WorldError> {
+        if !self.sessions.contains_key(&session) {
+            return Err(WorldError::UnknownSession);
+        }
+        if !self.entities.contains_key(&command.entity) {
+            return Err(WorldError::UnknownEntity);
+        }
+        let current = self
+            .ownership(command.entity)
+            .ok_or(WorldError::NotDelegatable)?;
+        if current.generation != command.generation {
+            return Err(WorldError::StaleOwnership);
+        }
+        if current.owner != Some(session) {
+            return Err(WorldError::WrongOwner);
+        }
+        if current
+            .expires_at_tick
+            .is_none_or(|expiry| self.tick >= expiry)
+            || !self.eligible_owner(command.entity, session)
+        {
+            return Err(WorldError::IneligibleOwner);
+        }
+        if !command.input.valid_axes() {
+            return Err(WorldError::InvalidInput);
+        }
+        let state = self
+            .leases
+            .get_mut(&command.entity)
+            .expect("validated lease");
+        let latest = state
+            .pending
+            .map_or(state.lease.last_applied_input, |pending| pending.sequence);
+        if command.input.sequence <= latest {
+            return Err(WorldError::StaleInput);
+        }
+        state.pending = Some(command.input);
+        Ok(())
+    }
+
+    /// Trusted server-side despawn. Player entities remain session-owned.
+    pub fn despawn_non_player(&mut self, entity: EntityId) -> Result<(), WorldError> {
+        let target = self
+            .entities
+            .get(&entity)
+            .ok_or(WorldError::UnknownEntity)?;
+        if target.kind == EntityKind::Player {
+            return Err(WorldError::NotDelegatable);
+        }
+        self.leases.remove(&entity);
+        self.entities.remove(&entity);
+        Ok(())
+    }
+
     pub fn move_input(&mut self, session: SessionId, input: Input) -> Result<(), WorldError> {
         let player = self
             .sessions
@@ -229,6 +445,44 @@ impl World {
                 player.last_applied_input = input.sequence;
             }
         }
+        for (&id, state) in &mut self.leases {
+            let Some(owner) = state.lease.owner else {
+                continue;
+            };
+            let entity = self.entities.get(&id).expect("lease entity exists");
+            let eligible = self
+                .sessions
+                .get(&owner)
+                .and_then(|session| self.entities.get(&session.entity))
+                .is_some_and(|player| {
+                    player.dimension == entity.dimension
+                        && player.position.distance_squared(entity.position)
+                            <= OWNERSHIP_RADIUS * OWNERSHIP_RADIUS
+                });
+            if !eligible
+                || state
+                    .lease
+                    .expires_at_tick
+                    .is_none_or(|expiry| self.tick > expiry)
+            {
+                state.revoke();
+                continue;
+            }
+            if let Some(input) = state.pending.take() {
+                let entity = self.entities.get_mut(&id).expect("lease entity exists");
+                entity.position =
+                    advance_position(entity.position, input).expect("validated owned input");
+                state.lease.last_applied_input = input.sequence;
+            }
+            // A lease granted at t with TTL 1 permits exactly simulation step t+1.
+            if state
+                .lease
+                .expires_at_tick
+                .is_some_and(|expiry| self.tick >= expiry)
+            {
+                state.revoke();
+            }
+        }
     }
 
     pub fn leave(&mut self, session: SessionId) -> Result<(), WorldError> {
@@ -237,6 +491,11 @@ impl World {
             .remove(&session)
             .ok_or(WorldError::UnknownSession)?;
         self.entities.remove(&player.entity);
+        for state in self.leases.values_mut() {
+            if state.lease.owner == Some(session) {
+                state.revoke();
+            }
+        }
         Ok(())
     }
 }

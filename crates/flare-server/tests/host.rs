@@ -1,4 +1,6 @@
-use flare_core::{AccountId, CharacterId, ConnectionId, Input, Vec3, WorldError};
+use flare_core::{
+    AccountId, CharacterId, ConnectionId, EntityKind, Input, OwnedInput, Vec3, WorldError,
+};
 use flare_protocol::{decode_snapshot, encode_client, CodecError};
 use flare_server::FrameError;
 use flare_server::{
@@ -26,6 +28,58 @@ fn input(sequence: u64) -> Command {
         x: 1.0,
         y: 0.0,
     })
+}
+
+#[test]
+fn local_endpoint_handover_fences_queued_commands_and_replicates_authoritative_motion() {
+    let mut host = Host::default();
+    let a = admit(&mut host, 1);
+    let b = admit(&mut host, 2);
+    let entity = host
+        .spawn_fixture_dynamic(EntityKind::Vehicle, 0, Vec3::default())
+        .unwrap();
+    let initial = host.world().ownership(entity).unwrap();
+    let first = host
+        .assign_fixture_owner(entity, initial.generation, a.session(), 5)
+        .unwrap();
+    a.try_submit_owned(OwnedInput {
+        entity,
+        generation: first.generation,
+        input: Input {
+            sequence: 1,
+            x: -1.0,
+            y: 0.0,
+        },
+    })
+    .unwrap();
+    let second = host
+        .assign_fixture_owner(entity, first.generation, b.session(), 5)
+        .unwrap();
+    b.try_submit_owned(OwnedInput {
+        entity,
+        generation: second.generation,
+        input: Input {
+            sequence: 1,
+            x: 1.0,
+            y: 0.0,
+        },
+    })
+    .unwrap();
+    let report = host.tick_once().unwrap();
+    assert_eq!((report.commands, report.rejected, report.sent), (2, 1, 2));
+    for client in [&a, &b] {
+        let mut view = ClientView::default();
+        assert!(view.apply(&client.try_receive().unwrap()));
+        assert_eq!(view.entities().unwrap()[&entity].position.x, 0.2);
+    }
+    drop(b);
+    host.tick_once().unwrap();
+    assert_eq!(host.world().ownership(entity).unwrap().owner, None);
+    host.shutdown();
+    assert_eq!(
+        host.despawn_fixture_non_player(entity),
+        Err(HostError::Stopped)
+    );
 }
 
 #[test]
