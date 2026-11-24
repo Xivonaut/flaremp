@@ -1,8 +1,8 @@
 {
-  "updated": "2026-11-24T11:30:40+01:00",
+  "updated": "2026-11-24T12:30:40+01:00",
   "source": "foundation/streaming-core · ROADMAP.md",
-  "localTests": 66,
-  "verification": "66 local Linux tests are reported for this core revision. The exact-commit Rust foundation workflow completed with failure; Linux/Windows CI and artifacts remain unverified. No production client or external network server exists.",
+  "localTests": 75,
+  "verification": "75 local Linux tests are reported for this core revision. The exact-commit Rust foundation workflow completed with failure; Linux/Windows CI and artifacts remain unverified. No production client or external network server exists.",
   "milestones": [
     {
       "id": "M01",
@@ -20,7 +20,7 @@
       "id": "M03",
       "title": "Networking",
       "status": "code",
-      "detail": "Local codec and reconnect fixture; authorized transport pending"
+      "detail": "Local version/capability negotiation, bounded ordered records and framed endpoint adapter tested; vetted authenticated encrypted transport, independent network clients and reconnect pending"
     },
     {
       "id": "M04",
@@ -95,16 +95,16 @@
       "detail": "Private separate website draft; verification, integration and final acceptance pending"
     }
   ],
-  "coreCommit": "91326caac90ae3107ed725b38350e7ad76e75ea9",
-  "roadmapBlob": "980a99c2d8ed5a29a2b2965250c2c234bc56d75b",
+  "coreCommit": "157a061703f71663ece6e7a0b059cb5ffdd799e5",
+  "roadmapBlob": "ea1ee4faacc3013e79a5cc35cf1b4ebbd0bebfeb",
   "coreCi": {
     "status": "completed",
     "conclusion": "failure",
-    "runId": "45371551420",
+    "runId": "45381293662",
     "workflow": "Rust foundation"
   },
   "localBenchmark": {
-    "sourceCommit": "91326caac90ae3107ed725b38350e7ad76e75ea9",
+    "sourceCommit": "157a061703f71663ece6e7a0b059cb5ffdd799e5",
     "sourceBlob": "c52788f915b6e62cd7736d8c66e51145f8009b57",
     "scope": "Recorded earlier dense synthetic fixture (fine-grid revision 9559e93), unpaced Linux x86_64 on a shared virtual CPU; 600 ticks, 128 synthetic players, 10,000 total entities. Retained in the current performance report, not rerun for this revision.",
     "ticks": 600,
@@ -130,7 +130,7 @@
     "measuredCommit": "9559e938655c58687436b9a205f3e2760fcf880a"
   },
   "localCheckpoint": {
-    "sourceCommit": "91326caac90ae3107ed725b38350e7ad76e75ea9",
+    "sourceCommit": "157a061703f71663ece6e7a0b059cb5ffdd799e5",
     "sourceBlob": "c52788f915b6e62cd7736d8c66e51145f8009b57",
     "docsBlob": "c786de3e22f4e3779394354a4859e42097538543",
     "scope": "Earlier local Linux x86_64 profile (bb28508), 100 samples, 10,000 synthetic entities; separate in-memory copy and encoding phases; retained in the current report.",
@@ -142,10 +142,10 @@
     "measuredCommit": "bb28508a31113a3e551586480ee0e03b502c549e"
   },
   "pacedBenchmark": {
-    "sourceCommit": "91326caac90ae3107ed725b38350e7ad76e75ea9",
+    "sourceCommit": "157a061703f71663ece6e7a0b059cb5ffdd799e5",
     "sourceBlob": "c52788f915b6e62cd7736d8c66e51145f8009b57",
     "measuredCommit": "91326caac90ae3107ed725b38350e7ad76e75ea9",
-    "scope": "Local synthetic wall-clock-paced profile, 300 ticks per layout (~10 seconds), 128 synthetic clients and 10,000 entities; shared Linux x86_64 virtual CPU, separate consumer. No sockets or game engine.",
+    "scope": "Earlier local synthetic wall-clock-paced profile (91326ca), 300 ticks per layout (~10 seconds), 128 synthetic clients and 10,000 entities; shared Linux x86_64 virtual CPU, separate consumer. Retained in this report, not a new measurement. No sockets or game engine.",
     "ticks": 300,
     "players": 128,
     "entities": 10000,
@@ -214,5 +214,13 @@
     ],
     "checkpointOutcome": "With periodic checkpoints: each layout wrote 10/10 due revisions; all 128 synthetic clients observed tick 300. Zero host/ingress backpressure and missing snapshots were reported across six scenarios.",
     "limitations": "Local tick-to-view lag includes simulation and consumer scheduling; it is not network RTT. All six work P99 values were below 25 ms, but occasional deadline overruns occurred. Encoded received bytes are not wire throughput; final observation counts differ. No production network, 72-hour soak, dedicated hardware or engine acceptance."
+  },
+  "transportEvidence": {
+    "sourceCommit": "157a061703f71663ece6e7a0b059cb5ffdd799e5",
+    "docsBlob": "cf656f84158c6ef8d59546feea18780ff62e7c01",
+    "title": "From local frames to a vetted transport",
+    "local": "Compatibility negotiation and bounded ordered framing are present in original local fixtures. A framed full-capacity fixture is reported tested.",
+    "pending": "Authenticated encrypted transport, independent network clients, rate limits and network reconnect remain pending.",
+    "blocker": "Candidate transport dependencies were unavailable in the local offline registry; no library version, TLS implementation, external socket or production transport is verified."
   }
 }
