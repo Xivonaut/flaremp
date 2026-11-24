@@ -53,6 +53,14 @@ node --test sdk/fixture/index.test.ts
 cargo run --locked -p flare-server -- --fixture-config examples/sdk-fixture/server.flare --resource-dir examples/sdk-fixture/resources --program-dir examples/sdk-fixture/programs --ticks 3
 ```
 
+Verify the reviewed local example's exact SHA-256 content lock before preparing a new local stage:
+
+```sh
+node sdk/fixture/bundle-cli.ts verify examples/sdk-fixture examples/sdk-fixture/fixture.fll
+```
+
+See [the SDK integrity flow](docs/sdk.md) for staging and its trust limitations. No package signing or production enforcement is claimed.
+
 The local host can persist and explicitly restore immutable world checkpoint revisions after shutdown. Use unique filenames in a trusted local directory on a hard-link-capable filesystem:
 
 ```sh

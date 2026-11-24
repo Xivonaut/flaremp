@@ -18,7 +18,7 @@ export interface FixtureProgram {
     readonly stop: readonly Operation[];
 }
 
-function validateId(id: string): void {
+export function validateResourceId(id: string): void {
     if (typeof id !== "string" || !/^[a-z][a-z0-9-]{0,47}$/u.test(id) || /[^a-z0-9-]/u.test(id)
         || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/u.test(id)) {
         throw new RangeError("invalid portable resource id");
@@ -64,7 +64,7 @@ function encodePhase(phase: readonly Operation[]): string {
 
 /** Produces only ASCII data, never JavaScript, bytecode or an executable path. */
 export function encodeFixtureProgram(program: FixtureProgram): string {
-    validateId(program.id);
+    validateResourceId(program.id);
     validateVersion(program.version);
     if (!Number.isInteger(program.fuel) || program.fuel < 1 || program.fuel > MAX_OPERATIONS) {
         throw new RangeError("invalid phase fuel");
