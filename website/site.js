@@ -38,6 +38,13 @@ conceptToggle('[data-sdk]','sdk','#sdk-demo','#sdk-caption',{
   lifecycle:'Local fixed-operation fixture: start, tick and stop stages use bounded logical work and staged state. This is not a general script engine or host activation.',
   runtime:'Planned: general-purpose isolated execution, third-party activation, public SDK and enforceable runtime permissions are not available.'
 });
+const versionScene=document.querySelector('#version-demo'),versionButtons=[...document.querySelectorAll('[data-version]')];
+const versionChoices={
+  match:{main:'1.0.0',dependency:'1.0.0',result:'MATCH · METADATA PLAN',gate:'Built-in fixture catalogue: version 1.0.0 only',caption:'Matching metadata: all three version declarations agree at 1.0.0. The built-in catalogue supports that version; this illustration executes nothing.'},
+  conflict:{main:'1.0.0',dependency:'2.0.0',result:'CONFLICT · PLAN REJECTED',gate:'No automatic upgrade or downgrade',caption:'The illustrative dependency requires 2.0.0 but the selected pin is 1.0.0. The documented planner rejects the mismatch before activation.'},
+  future:{main:'2.0.0',dependency:'2.0.0',result:'MATCH · METADATA ONLY',gate:'Activation not supported by built-in catalogue',caption:'A coherent future 2.0.0 metadata plan could pass preflight if other checks pass. The built-in catalogue supports only 1.0.0, so activation is not available.'}
+};
+for(const b of versionButtons)b.addEventListener('click',()=>{const key=b.dataset.version;if(!Object.prototype.hasOwnProperty.call(versionChoices,key))return;const v=versionChoices[key];versionScene.dataset.choice=key;for(const candidate of versionButtons)candidate.setAttribute('aria-pressed',String(candidate===b));for(const node of document.querySelectorAll('.version-main'))node.textContent=v.main;document.querySelector('.version-dependency').textContent=v.dependency;document.querySelector('#version-result').textContent=v.result;document.querySelector('#version-gate-detail').textContent=v.gate;document.querySelector('#version-caption').textContent=v.caption});
 const status=document.querySelector('#status');function el(tag,txt,cls){const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n}
 function benchmarkPanel(data){
   const b=data.localBenchmark;
@@ -95,6 +102,12 @@ function lifecyclePanel(data){
       host.append(el('p',b.scope,'bench-note'));const g=el('div',undefined,'host-profile-grid');
       for(const [label,values] of [['Clustered P99 (run 1 / 2)',b.p99Dense],['Distributed P99 (run 1 / 2)',b.p99Distributed]]){const m=el('div',undefined,'metric');m.append(el('strong',values.map(v=>v.toFixed(3)).join(' / ')+' ms'),el('span',label));g.append(m)}
       host.append(g,el('p',b.operations.toLocaleString('en-US')+' completed fixed operations and '+b.outputs.toLocaleString('en-US')+' inert outputs per layout.','bench-note'),el('p',b.limitations,'notice'));const report=el('a','Read the exact-revision resource host profile');report.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/performance.md';host.append(report);
+      const repeat=b.regression;if(repeat&&/^[a-f0-9]{40}$/.test(repeat.measuredCommit||'')&&[repeat.p99Dense,repeat.p99Distributed].every(v=>Number.isFinite(v)&&v>=0)&&[repeat.scope,repeat.limitations].every(v=>typeof v==='string')){
+        const section=el('div',undefined,'host-regression');section.append(el('h4','Metadata format 2 regression'),el('p',repeat.scope,'bench-note'));
+        const link=el('a',repeat.measuredCommit===data.coreCommit?'Current documented local sample':'Historical repeat · not rerun on current revision');link.href='https://github.com/Xivonaut/flaremp/commit/'+repeat.measuredCommit;section.append(link);
+        const metrics=el('div',undefined,'host-profile-grid');for(const [label,value] of [['Clustered tick P99',repeat.p99Dense],['Distributed tick P99',repeat.p99Distributed]]){const metric=el('div',undefined,'metric');metric.append(el('strong',value.toFixed(3)+' ms'),el('span',label));metrics.append(metric)}
+        section.append(metrics,el('p',repeat.limitations,'notice'));host.append(section);
+      }
     }panel.append(host)
   }
   panel.append(el('p',l.limits,'notice'));const link=el('a','Read exact-revision fixture lifecycle contract');link.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/resources.md';panel.append(link);return panel;

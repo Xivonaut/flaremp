@@ -51,18 +51,20 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
     setAttribute(k,v){this.attrs[k]=v}
     addEventListener(k,fn){this.events[k]=fn}
   }
-  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#status'].map(s=>[s,new Element('div')]));
+  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
   const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
   const positions=['downtown','west'].map(d=>Object.assign(new Element('button'),{dataset:{position:d}}));
   const syncs=['predict','reconcile','interpolate'].map(d=>Object.assign(new Element('button'),{dataset:{sync:d}}));
   const meshes=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{mesh:d}}));
   const sdks=['preflight','lifecycle','runtime'].map(d=>Object.assign(new Element('button'),{dataset:{sdk:d}}));
+  const versions=['match','conflict','future'].map(d=>Object.assign(new Element('button'),{dataset:{version:d}}));
+  const versionValues=[new Element('span'),new Element('span')];
   const classes=new Set();
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
-  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
-  return {ids,buttons,interests,positions,syncs,meshes,sdks,classes};
+  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
+  return {ids,buttons,interests,positions,syncs,meshes,sdks,versions,versionValues,classes};
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -196,4 +198,25 @@ test('configured host evidence shows documented local runs, never arbitrary mod 
   const {ids:bad}=simulate({data});await flush();const badHost=bad['#status'].children.find(x=>x.className==='benchmark lifecycle-panel').children.find(x=>x.className==='host-evidence');
   assert.ok(!badHost.children.some(x=>x.className==='host-profile-grid'));
   const historical={...snapshot,lifecycleEvidence:{...snapshot.lifecycleEvidence,hostProfile:{...snapshot.lifecycleEvidence.hostProfile,measuredCommit:'1'.repeat(40)}}};const {ids:old}=simulate({data:historical});await flush();const oldHost=old['#status'].children.find(x=>x.className==='benchmark lifecycle-panel').children.find(x=>x.className==='host-evidence');assert.ok(oldHost.children.some(x=>x.textContent?.includes('Historical local measurement')));
+});
+
+test('version concept separates exact matching, mismatch and unsupported future activation',async()=>{
+  const {ids,versions,versionValues}=simulate();await flush();
+  versions[1].events.click();assert.equal(ids['#version-demo'].dataset.choice,'conflict');
+  assert.equal(ids['#version-result'].textContent,'CONFLICT · PLAN REJECTED');
+  assert.equal(ids['.version-dependency'].textContent,'2.0.0');assert.ok(versionValues.every(x=>x.textContent==='1.0.0'));
+  assert.equal(versions[1].attrs['aria-pressed'],'true');assert.equal(versions[0].attrs['aria-pressed'],'false');
+  versions[2].events.click();assert.equal(ids['#version-result'].textContent,'MATCH · METADATA ONLY');assert.ok(versionValues.every(x=>x.textContent==='2.0.0'));assert.match(ids['#version-caption'].textContent,/activation is not available/);
+  versions[0].events.click();assert.equal(ids['#version-demo'].dataset.choice,'match');assert.match(ids['#version-caption'].textContent,/executes nothing/);
+});
+
+test('metadata format 2 regression is separately dated and rejects invalid samples',async()=>{
+  const b=snapshot.lifecycleEvidence?.hostProfile;if(!b?.regression)return;
+  const {ids}=simulate();await flush();
+  const host=ids['#status'].children.find(x=>x.className==='benchmark lifecycle-panel').children.find(x=>x.className==='host-evidence');
+  const reg=host.children.find(x=>x.className==='host-regression');assert.ok(reg);
+  assert.ok(reg.children.some(x=>x.href?.endsWith(b.regression.measuredCommit)));
+  assert.equal(reg.children.find(x=>x.className==='host-profile-grid').children[0].children[0].textContent,b.regression.p99Dense.toFixed(3)+' ms');
+  const data={...snapshot,lifecycleEvidence:{...snapshot.lifecycleEvidence,hostProfile:{...b,regression:{...b.regression,p99Dense:-1}}}};
+  const {ids:bad}=simulate({data});await flush();assert.ok(!bad['#status'].children.find(x=>x.className==='benchmark lifecycle-panel').children.find(x=>x.className==='host-evidence').children.some(x=>x.className==='host-regression'));
 });

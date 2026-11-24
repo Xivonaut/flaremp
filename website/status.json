@@ -1,8 +1,8 @@
 {
-  "updated": "2026-11-24T15:30:46+01:00",
+  "updated": "2026-11-24T16:30:46+01:00",
   "source": "foundation/streaming-core · ROADMAP.md",
-  "localTests": 102,
-  "verification": "102 local Linux tests (92 integration, 10 unit) are reported for this core revision. The exact-commit Rust foundation workflow completed with failure; Linux/Windows CI and artifacts remain unverified. No production client or external network server exists.",
+  "localTests": 107,
+  "verification": "107 local Linux tests (97 integration, 10 unit) are reported for this core revision. The exact-commit Rust foundation workflow completed with failure; Linux/Windows CI and artifacts remain unverified. No production client or external network server exists.",
   "milestones": [
     {
       "id": "M01",
@@ -56,7 +56,7 @@
       "id": "M09",
       "title": "SDK",
       "status": "code",
-      "detail": "Local metadata plan, bounded fixture lifecycle, transactional replacement and config-selected built-in host tested; public SDK, arbitrary script engine, package version/signature metadata and third-party activation pending"
+      "detail": "Local metadata format 2 exact package/dependency pins, bounded fixture lifecycle, generation replacement and config-selected built-in host tested; content identity/signatures, package upgrade/rollback, public SDK, isolated script engine and third-party activation pending"
     },
     {
       "id": "M10",
@@ -95,17 +95,17 @@
       "detail": "Private separate website draft; verification, integration and final acceptance pending"
     }
   ],
-  "coreCommit": "e03fb5ec34e71cfeff3c96c5e562d6497460c23c",
-  "roadmapBlob": "51f8261c69bbfcd82226031cc29161d38d14e1d2",
+  "coreCommit": "9dd34f90264ecd21baa7bf5e768a91391fe9de48",
+  "roadmapBlob": "bfe555af48efc6a0174044d12442a4270230bce6",
   "coreCi": {
     "status": "completed",
     "conclusion": "failure",
-    "runId": "45410616937",
+    "runId": "45421769760",
     "workflow": "Rust foundation"
   },
   "localBenchmark": {
-    "sourceCommit": "e03fb5ec34e71cfeff3c96c5e562d6497460c23c",
-    "sourceBlob": "b53226cae9d45ac065119f6a5465dd8fbde940b9",
+    "sourceCommit": "9dd34f90264ecd21baa7bf5e768a91391fe9de48",
+    "sourceBlob": "26c512a0f1c79bf974400d656c766bb3cadf85d7",
     "scope": "Recorded earlier dense synthetic fixture (fine-grid revision 9559e93), unpaced Linux x86_64 on a shared virtual CPU; 600 ticks, 128 synthetic players, 10,000 total entities. Retained in the current performance report, not rerun for this revision.",
     "ticks": 600,
     "players": 128,
@@ -130,8 +130,8 @@
     "measuredCommit": "9559e938655c58687436b9a205f3e2760fcf880a"
   },
   "localCheckpoint": {
-    "sourceCommit": "e03fb5ec34e71cfeff3c96c5e562d6497460c23c",
-    "sourceBlob": "b53226cae9d45ac065119f6a5465dd8fbde940b9",
+    "sourceCommit": "9dd34f90264ecd21baa7bf5e768a91391fe9de48",
+    "sourceBlob": "26c512a0f1c79bf974400d656c766bb3cadf85d7",
     "docsBlob": "c786de3e22f4e3779394354a4859e42097538543",
     "scope": "Earlier local Linux x86_64 profile (bb28508), 100 samples, 10,000 synthetic entities; separate in-memory copy and encoding phases; retained in the current report.",
     "copyP99Ms": 0.574,
@@ -142,8 +142,8 @@
     "measuredCommit": "bb28508a31113a3e551586480ee0e03b502c549e"
   },
   "pacedBenchmark": {
-    "sourceCommit": "e03fb5ec34e71cfeff3c96c5e562d6497460c23c",
-    "sourceBlob": "b53226cae9d45ac065119f6a5465dd8fbde940b9",
+    "sourceCommit": "9dd34f90264ecd21baa7bf5e768a91391fe9de48",
+    "sourceBlob": "26c512a0f1c79bf974400d656c766bb3cadf85d7",
     "measuredCommit": "91326caac90ae3107ed725b38350e7ad76e75ea9",
     "scope": "Earlier local synthetic wall-clock-paced profile (91326ca), 300 ticks per layout (~10 seconds), 128 synthetic clients and 10,000 entities; shared Linux x86_64 virtual CPU, separate consumer. Retained in this report, not a new measurement. No sockets or game engine.",
     "ticks": 300,
@@ -216,7 +216,7 @@
     "limitations": "Local tick-to-view lag includes simulation and consumer scheduling; it is not network RTT. All six work P99 values were below 25 ms, but occasional deadline overruns occurred. Encoded received bytes are not wire throughput; final observation counts differ. No production network, 72-hour soak, dedicated hardware or engine acceptance."
   },
   "transportEvidence": {
-    "sourceCommit": "e03fb5ec34e71cfeff3c96c5e562d6497460c23c",
+    "sourceCommit": "9dd34f90264ecd21baa7bf5e768a91391fe9de48",
     "docsBlob": "cf656f84158c6ef8d59546feea18780ff62e7c01",
     "title": "From local frames to a vetted transport",
     "local": "Compatibility negotiation and bounded ordered framing are present in original local fixtures. A framed full-capacity fixture is reported tested.",
@@ -224,9 +224,9 @@
     "blocker": "Candidate transport dependencies were unavailable in the local offline registry; no library version, TLS implementation, external socket or production transport is verified."
   },
   "resourceEvidence": {
-    "sourceCommit": "e03fb5ec34e71cfeff3c96c5e562d6497460c23c",
-    "docsBlob": "21d2ca1ea7ba9250b003b086c0bd5b90b460e98a",
-    "scope": "Original local data-only example, planner metadata format v1; example order is documented, not a runtime load or actual execution.",
+    "sourceCommit": "9dd34f90264ecd21baa7bf5e768a91391fe9de48",
+    "docsBlob": "8f930b07f7d29e3d8e02fd2ac60619771d741885",
+    "scope": "Original local data-only example, metadata format 2 and SDK compatibility 1; every selected package is pinned to 1.0.0. Example order is documented, not a runtime load or actual execution.",
     "order": [
       "fixture-world",
       "fixture-ui",
@@ -237,19 +237,19 @@
       "memoryKiB": 16384,
       "eventsPerTick": 192
     },
-    "local": "One explicit gamemode, versioned metadata, deterministic dependency ordering, declarative per-resource grants and aggregate budget validation are implemented locally.",
-    "pending": "Public TypeScript SDK, third-party config activation, vetted isolated script engine, package version/signature metadata, actual CPU/RSS/network enforcement and durable audit remain planned.",
-    "limits": "Declared budgets are configuration policy values, not measured consumption or actual CPU/RSS quotas. Preflight alone executes no script, starts no host and activates no resource. The separate opt-in local fixture host accepts only compiled-in original programs."
+    "local": "One explicit gamemode, exact package and dependency version pins, deterministic dependency ordering, per-resource grants and aggregate budget validation are implemented locally. Legacy unpinned metadata format 1 is rejected.",
+    "pending": "Content identity and signatures, package upgrade/rollback, public TypeScript SDK, third-party activation, vetted isolated script engine, actual CPU/RSS/network enforcement and durable audit remain planned.",
+    "limits": "Declared budgets are configuration policy values, not measured consumption or actual CPU/RSS quotas. Preflight alone executes nothing. A numeric version is not proof of artifact identity or signature. Only compiled-in original version 1.0.0 can activate in the separate local fixture host."
   },
   "lifecycleEvidence": {
-    "sourceCommit": "e03fb5ec34e71cfeff3c96c5e562d6497460c23c",
-    "docsBlob": "21d2ca1ea7ba9250b003b086c0bd5b90b460e98a",
+    "sourceCommit": "9dd34f90264ecd21baa7bf5e768a91391fe9de48",
+    "docsBlob": "8f930b07f7d29e3d8e02fd2ac60619771d741885",
     "local": "Local typed fixed-operation fixture supervisor with start/tick/stop phases, private registers and read-only synthetic views. Capability checks and bounded logical work, memory and events are tested; failed phases discard staged state/output.",
-    "replacement": "Trusted local replacement previews candidate state, keeps the previous resource when rejected, and commits a new generation only on success. Dependency failures block dependent resources; independent ones continue.",
+    "replacement": "Trusted local replacement previews candidate state, keeps the previous resource when rejected, and commits a new generation only on success. Dependency failures block dependent resources; independent ones continue. Replacement is within one manifest and declared version, not a package upgrade or byte identity proof.",
     "limits": "No arbitrary third-party script execution, package installation, live-world commands, measured CPU/RSS quotas, OS sandbox, durable administrative audit or persistent resource state. Config-selected built-in fixture activation is local only.",
-    "host": "The local config-selected host starts the three compiled-in original programs before admission, applies the configured player ceiling, and passes a copied authoritative entity count after each tick. Outputs are inert local records; no client messages or world commands. Gamemode/dependency failure closes endpoints.",
+    "host": "The local config-selected host starts only the three compiled-in original programs at 1.0.0 before admission, applies the configured player ceiling, and passes a copied authoritative entity count after each tick. Outputs are inert local records, not client messages or world commands. Gamemode/dependency failure closes endpoints.",
     "hostProfile": {
-      "sourceBlob": "b53226cae9d45ac065119f6a5465dd8fbde940b9",
+      "sourceBlob": "26c512a0f1c79bf974400d656c766bb3cadf85d7",
       "measuredCommit": "e03fb5ec34e71cfeff3c96c5e562d6497460c23c",
       "scope": "Two documented unpaced eager local runs, 300 ticks per layout, 128 synthetic clients and 10,000 original entities on a shared Linux x86_64 virtual CPU. Includes the tick and three tiny built-in programs; no socket, concurrent presentation consumer or real mod workload.",
       "p99Dense": [
@@ -262,7 +262,14 @@
       ],
       "operations": 1500,
       "outputs": 600,
-      "limitations": "Each layout reported zero resource faults and host backpressure. No CPU/RSS quota, performance improvement, real network throughput or paced/soak acceptance is claimed."
+      "limitations": "Each layout reported zero resource faults and host backpressure. No CPU/RSS quota, performance improvement, real network throughput or paced/soak acceptance is claimed.",
+      "regression": {
+        "measuredCommit": "9dd34f90264ecd21baa7bf5e768a91391fe9de48",
+        "p99Dense": 12.105,
+        "p99Distributed": 3.073,
+        "scope": "One repeat after metadata format 2, same 300-tick local unpaced eager workload per layout. Original encoded counts, 1,500 work units, 600 outputs and zero backpressure/faults preserved.",
+        "limitations": "Regression sample only; no additional RSS or wire latency measurement and no controlled speedup claim."
+      }
     }
   }
 }

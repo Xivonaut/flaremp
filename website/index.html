@@ -322,6 +322,20 @@
 <p id="sdk-caption" aria-live="polite">Local fixture: metadata is checked and a plan returned; nothing is executed or activated.</p>
 </article>
 </div>
+<article class="version-story" id="version-demo" data-choice="match">
+<div class="version-copy"><span class="badge">Local metadata format 2 · concept</span><h3>Every resource.<br><em>Exactly the right version.</em></h3><p>FLAREMP's local planner now checks that selected package versions and dependency requirements match the operator's exact pins. See what happens when they agree, conflict, or describe a future release.</p><div class="switcher" role="group" aria-label="Illustrative package version scenario"><button type="button" class="control" data-version="match" aria-pressed="true">Matching pins</button><button type="button" class="control" data-version="conflict" aria-pressed="false">Version conflict</button><button type="button" class="control" data-version="future" aria-pressed="false">Future release</button></div><p id="version-caption" class="demo-caption" aria-live="polite">Matching metadata: all three version declarations agree at 1.0.0. The built-in catalogue supports that version; this illustration executes nothing.</p></div>
+<div class="version-visual" aria-label="Original illustrative version selection graph">
+<div class="version-label">RESOURCE PREFLIGHT <span>ILLUSTRATIVE</span></div>
+<div class="version-nodes">
+<div class="version-node"><small>OPERATOR PIN</small><strong>fixture-world</strong><span class="version-value version-main">1.0.0</span></div>
+<div class="version-node"><small>RESOURCE MANIFEST</small><strong>fixture-world</strong><span class="version-value version-main">1.0.0</span></div>
+<div class="version-node dependency-node"><small>DEPENDENCY</small><strong>fixture-ui requires</strong><span class="version-value version-dependency">1.0.0</span></div>
+</div>
+<div class="version-cables" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="version-gate"><span class="version-result" id="version-result">MATCH · METADATA PLAN</span><small id="version-gate-detail">Built-in fixture catalogue: version 1.0.0 only</small></div>
+<div class="version-foot">Exact version selection ≠ signed artifact or verified content.</div>
+</div>
+</article>
 <article class="persistence-story">
 <div class="persistence-copy">
 <span class="badge">Local fixture · file recovery</span>
