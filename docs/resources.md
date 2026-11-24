@@ -1,6 +1,6 @@
 # Resource and gamemode preflight contract (fixture v1)
 
-This is the typed metadata and plan foundation for third-party resources and config-selectable gamemodes, plus a separate fixed-operation synthetic lifecycle. It does not execute, install or activate arbitrary scripts, and does not start a game host.
+This is the typed metadata and plan foundation for third-party resources and config-selectable gamemodes, plus a fixed-operation synthetic lifecycle and explicitly opted-in local fixture host. It never executes, installs or activates arbitrary scripts or connects to a game.
 
 ## Example
 
@@ -20,7 +20,7 @@ Server configuration:
 |---|---|
 | `format` | 1 |
 | `name` | Nonempty display name, max 80 UTF-8 bytes |
-| `max_players` | 1–128; validated planning value, not applied to a running host yet |
+| `max_players` | 1–128; applied to admission by the configured fixture host; preflight mode admits nobody |
 | `tick_hz` | Exactly 30 |
 | `gamemode` | Exactly one ID |
 | `resources` | Explicit enabled resource IDs, excluding gamemode; max 63 |
@@ -65,4 +65,17 @@ Start follows dependency order; tick accepts only the next contiguous positive t
 
 Trusted local replacement previews old stop and candidate start against copies, validates the existing manifest rights and logical memory ceiling, and commits fresh candidate state and the next generation only if both phases succeed. Preview outputs are discarded, never published to a live system. A rejected candidate leaves the old resource running unchanged. One candidate attempt per resource per tick; a bounded last-128-attempt audit records accepted/rejected candidates (not a durable administrative audit). Generation tags allow consumers to distinguish pre-reload outputs; no asynchronous consumer is implemented. There is no automatic retry or state migration.
 
-Next gates: package version/dependency pinning and signatures; vetted standard parser and isolated script engine; real per-resource CPU/RAM/network enforcement, live host capability bridge, durable audit, config-driven activation and typed public TypeScript SDK/examples. Reallife follows infrastructure acceptance. No real game adapter exists.
+## Config-selected local fixture host (implemented)
+
+```sh
+cargo run --locked -p flare-server -- --fixture-config examples/synthetic-gamemode/server.flare --resource-dir examples/synthetic-gamemode/resources --ticks 3
+cargo run --locked --release -p flare-server --example resource_profile -- 300
+```
+
+Unlike `--check-config`, `--fixture-config` starts a fresh in-process world and the exact plan-selected compiled-in original programs. Only `fixture-world`, `fixture-ui` and `synthetic-demo` in their respective kinds are in the built-in catalogue. Unknown IDs and startup failure reject activation before any endpoint exists. The flags are exclusive of restore/checkpoint and preflight modes; tick count is bounded to 1–108,000. No arbitrary code loader, resource directory scan or network listener is added.
+
+The typed Rust `flare_server::resources::FixtureHost` owns the plain host and supervisor, not exposing either as a mutable reference. Trusted local test code may supply an exact set of fixed `FixtureProgram`s, admit synthetic clients up to the configured maximum, seed original test objects, inspect immutable state or replace a program within its existing grant at a tick boundary. Client commands are unchanged and have no resource-management capability. Each resource phase receives a copy of the authoritative entity count after simulation and replication; outputs are tagged inert numeric records, never delivered to clients or applied as commands. There is no live storage, world write, UI bridge or external callback. Manual `tick_once` returns one bounded report; paced `run` uses the ordinary 30 Hz host scheduler, includes resource work in the tick deadline and retains only aggregate operation/output/fault counts. Independent optional-resource faults do not halt the running gamemode; if the gamemode or one of its dependencies becomes unavailable, admission and all endpoints close and the remaining resources shut down. Stop follows session cleanup and reverse dependency order, once, including controlled drop. Stop failures are reported; the CLI fails on observed resource faults. Resources are not persisted or recovered in this mode.
+
+The integrated release harness uses 128 local clients and 10,000 entities in both layouts, checks authoritative count and tick equality, decoded snapshots, per-tick operation/output totals and no backpressure. See [performance](performance.md). This tests three tiny programs, not mod workloads or CPU/RSS isolation.
+
+Next gates: package version/dependency pinning and signatures; vetted standard parser and isolated script engine; real per-resource CPU/RAM/network enforcement, broader typed host capability bridge and durable audit; public TypeScript SDK/examples and third-party config activation. Reallife follows infrastructure acceptance. No real game adapter exists.

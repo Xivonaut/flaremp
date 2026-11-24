@@ -38,7 +38,13 @@ The [resource planner contract](docs/resources.md) validates one gamemode, exact
 cargo run --locked -p flare-resources --example lifecycle
 ```
 
-Neither command executes arbitrary scripts or starts a game host. The actual isolated script runtime and public SDK are subsequent milestones.
+Activate the configured original compiled-in example in a fresh local 30 Hz host (no sockets or third-party scripts):
+
+```sh
+cargo run --locked -p flare-server -- --fixture-config examples/synthetic-gamemode/server.flare --resource-dir examples/synthetic-gamemode/resources --ticks 3
+```
+
+These commands execute no arbitrary scripts and connect to no game. The actual isolated script runtime and public SDK are subsequent milestones.
 
 The local host can persist and explicitly restore immutable world checkpoint revisions after shutdown. Use unique filenames in a trusted local directory on a hard-link-capable filesystem:
 

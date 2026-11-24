@@ -55,3 +55,30 @@ fn check_config_cannot_be_combined_with_host_run_and_bad_manifest_rejects() {
         .unwrap()
         .contains("shutdown=complete"));
 }
+
+#[test]
+fn fixture_config_runs_compiled_in_gamemode_and_rejects_persistence_mix() {
+    let root = example();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_flare-server"));
+    command
+        .arg("--fixture-config")
+        .arg(root.join("server.flare"))
+        .arg("--resource-dir")
+        .arg(root.join("resources"))
+        .args(["--ticks", "3"]);
+    let output = command.output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("gamemode=synthetic-demo max_players=128 started=3"));
+    assert!(stdout.contains("work_units=15 resource_outputs=6 resource_faults=0 stop_faults=0"));
+    assert!(stdout.contains("shutdown=complete"));
+    let rejected = command
+        .arg("--restore")
+        .arg(root.join("unused"))
+        .output()
+        .unwrap();
+    assert!(!rejected.status.success());
+    assert!(!String::from_utf8(rejected.stdout)
+        .unwrap()
+        .contains("started="));
+}

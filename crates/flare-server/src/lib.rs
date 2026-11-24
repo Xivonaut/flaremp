@@ -1,6 +1,7 @@
 //! Single-writer runtime for original, in-process synthetic clients only.
 pub mod checkpoint;
 pub mod framed;
+pub mod resources;
 use flare_core::{
     AccountId, CharacterId, ConnectionId, EntityId, EntityKind, OwnedInput, OwnershipGeneration,
     OwnershipLease, SessionId, Vec3, World, WorldError, TICK_HZ,

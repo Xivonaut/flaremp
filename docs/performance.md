@@ -212,3 +212,16 @@ The observation lag pairs the monotonic tick start with the consumer's completed
 | Clustered adaptive + checkpoints | 1,539,072 | 40,252,819 |
 
 Dense adaptive received volume is approximately 25.8% lower in these 300-tick runs; final observation counts differ, so it is not a byte-for-byte fixed-input comparison. Peak process RSS for both sequential layouts (Linux `getrusage(RUSAGE_CHILDREN)` of the direct executable) was 174,308 KiB eager, 178,712 KiB adaptive, 180,068 KiB adaptive + checkpoints. This includes the consumer's 128 reconstructed view histories, host, worker, and measurement samples. It is not server-only memory or a leak test. All six work P99s were below 25 ms; the occasional deadline miss means stable pacing is not yet guaranteed. No performance threshold is imposed on shared CI smoke runners. No actual transport, engine integration, 72-hour soak or dedicated-machine evidence is claimed.
+
+## 2026-11-24 UTC — config-selected resource host
+
+Run `cargo run --locked --release -p flare-server --example resource_profile -- 300`. Two local Linux x86_64 runs on a shared AMD EPYC 9V74 virtual CPU, each with 128 players, 10,000 entities and 300 eager unpaced ticks per layout. Timing includes the full host tick plus the three configured fixed-operation resources. Client frame encoding/decoding and acknowledgements are outside each measured tick; no concurrent presentation consumer, sockets, encryption or frame transit. Count assertion checks the authoritative view of all 10,000 entities on every tick; every client receives and decodes a frame with the correct tick.
+
+| Run/layout | P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) |
+|---|---:|---:|---:|---:|
+| 1 distributed | 1.339 | 1.582 | 1.645 | 1.649 |
+| 1 clustered | 5.702 | 6.405 | 10.974 | 17.214 |
+| 2 distributed | 1.421 | 1.867 | 3.088 | 3.605 |
+| 2 clustered | 6.157 | 8.803 | 12.189 | 14.731 |
+
+Both runs generated 1,536,000 upstream encoded bytes per layout; downstream bytes were 2,418,275 distributed and 54,347,719 clustered. Each layout completed 1,500 resource operations and emitted 600 inert resource outputs, with zero resource faults and zero host backpressure. Repeat peak process RSS was 9,988 KiB across both sequential layouts, measured with Linux `getrusage(RUSAGE_CHILDREN)` of the direct executable (no reconstructed client view histories). Neither the encoded bytes nor the report outputs are real network traffic. The tiny built-in programs are not representative of arbitrary mod workloads; no CPU/RSS quota or performance improvement relative to a separate run is claimed. P99 is below 25 ms for these samples only. The existing paced, virtual loss/jitter and long-soak acceptance gates remain distinct.

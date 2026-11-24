@@ -39,6 +39,8 @@ jobs:
         run: cargo +stable run --locked -p flare-server -- --check-config examples/synthetic-gamemode/server.flare --resource-dir examples/synthetic-gamemode/resources
       - name: Bounded resource lifecycle smoke test
         run: cargo +stable run --locked -p flare-resources --example lifecycle
+      - name: Config-selected local fixture host smoke test
+        run: cargo +stable run --locked -p flare-server -- --fixture-config examples/synthetic-gamemode/server.flare --resource-dir examples/synthetic-gamemode/resources --ticks 3
       - name: Lint
         run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
       - name: Build native workspace
@@ -47,6 +49,8 @@ jobs:
         run: cargo +stable run --locked --release -p flare-sim --example load_profile -- 5
       - name: Synthetic bounded-host load-profile smoke test
         run: cargo +stable run --locked --release -p flare-server --example host_profile -- 5
+      - name: Config-selected resource host load-profile smoke test
+        run: cargo +stable run --locked --release -p flare-server --example resource_profile -- 5
       - name: Adaptive budget smoke test
         run: cargo +stable run --locked --release -p flare-server --example host_profile -- 5 1024
       - name: Paced synthetic host profile

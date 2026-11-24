@@ -1,4 +1,5 @@
 //! Declarative local resource planning. No script execution, dynamic loading or networking.
+pub mod builtin;
 pub mod fixture;
 use flare_core::{MAX_PLAYERS, TICK_HZ};
 use std::collections::{BTreeMap, BTreeSet};
