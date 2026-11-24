@@ -195,7 +195,7 @@
 </svg>
 </div>
 <h3>Intelligent sync</h3>
-<p>See how a client can estimate movement, reconcile with server truth and interpolate remote snapshots. The goal: responsive presentation without giving the client authority. No game rendering or network smoothing is claimed.</p>
+<p>See how a client can estimate movement, reconcile with server truth and interpolate remote snapshots. Local display-only correction smoothing and adaptive playback are now tested; actual game rendering and network acceptance remain pending.</p>
 <div class="switcher" role="group" aria-label="Synchronization concept stage">
 <button type="button" class="control" data-sync="predict" aria-pressed="true">Predict</button>
 <button type="button" class="control" data-sync="reconcile" aria-pressed="false">Reconcile</button>
@@ -261,7 +261,7 @@
 <article class="studio">
 <span class="badge">Local preflight &amp; fixture lifecycle</span>
 <h3>Build the game mode you imagine.</h3>
-<p>The local planner validates manifests. A separate fixed-operation fixture models resource phases and transactional replacement; an opt-in local host starts only compiled-in original programs. A public SDK, third-party activation and general-purpose script engine remain planned.</p>
+<p>The local planner validates manifests. The local host starts compiled-in original programs by default; an opt-in internal authoring tool also generates bounded data-only fixtures. A public runtime SDK, third-party activation and general-purpose script engine remain planned.</p>
 <div class="viz sdk-demo" id="sdk-demo" data-phase="preflight">
 <svg viewBox="0 0 440 220" role="img" aria-label="The local resource planner, bounded fixed-operation lifecycle and future unimplemented script runtime are separate concept stages.">
 <g class="sdk-preflight">
@@ -335,6 +335,10 @@
 <div class="version-gate"><span class="version-result" id="version-result">MATCH · METADATA PLAN</span><small id="version-gate-detail">Built-in fixture catalogue: version 1.0.0 only</small></div>
 <div class="version-foot">Exact version selection ≠ signed artifact or verified content.</div>
 </div>
+</article>
+<article class="version-story" aria-label="Local client placeholder lifecycle">
+<div class="version-copy"><span class="badge">Local synthetic fixture</span><h3>Only the world<br><em>you need.</em></h3><p>The asynchronous client placeholder scheduler separates desired visibility from preparation and activation. Outdated work is discarded before it becomes visible.</p><p class="bench-note">This is an original local presentation fixture, not asset downloading, engine integration or an FPS measurement.</p></div>
+<div class="version-visual"><div class="version-label">CLIENT PLACEHOLDER LIFECYCLE <span>CONCEPT</span></div><div class="version-nodes"><div class="version-node"><small>DESIRED</small><strong>Relevant entity</strong><span class="version-value">Queued</span></div><div class="version-node"><small>PREPARE</small><strong>Local worker</strong><span class="version-value">Bounded</span></div><div class="version-node"><small>ACTIVATE</small><strong>Current view</strong><span class="version-value">Visible</span></div></div><div class="version-cables" aria-hidden="true"><i></i><i></i><i></i></div><div class="version-gate"><span class="version-result">ONLY CURRENT WORK ACTIVATES</span><small>Stale completions are discarded</small></div><p class="version-foot">Actual asset files and renderer are not involved.</p></div>
 </article>
 <article class="persistence-story">
 <div class="persistence-copy">

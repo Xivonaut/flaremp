@@ -96,7 +96,7 @@ function lifecyclePanel(data){
   const panel=el('article',undefined,'benchmark lifecycle-panel');panel.append(el('span','Current local fixed-operation fixture','badge'),el('h3','Controlled resource lifecycle.'),el('p','A separate synthetic supervisor executes typed operations over private state. No third-party code is loaded.','intro'));
   const points=el('div',undefined,'lifecycle-points');for(const [title,description] of [['Bounded lifecycle',l.local],['Transactional replacement',l.replacement]]){const card=el('article');card.append(el('h4',title),el('p',description));points.append(card)}panel.append(points);
   if(typeof l.host==='string'&&l.host.length>0){
-    const host=el('div',undefined,'host-evidence');host.append(el('span','Code present · built-in fixtures only','badge'),el('h4','Config-selected local host'),el('p',l.host));
+    const host=el('div',undefined,'host-evidence');host.append(el('span','Code present · original local fixtures only','badge'),el('h4','Config-selected local host'),el('p',l.host));
     const b=l.hostProfile;if(b&&/^[a-f0-9]{40}$/.test(b.sourceBlob||'')&&/^[a-f0-9]{40}$/.test(b.measuredCommit||'')&&[b.p99Dense,b.p99Distributed].every(a=>Array.isArray(a)&&a.length===2&&a.every(v=>Number.isFinite(v)&&v>=0))&&[b.operations,b.outputs].every(v=>Number.isInteger(v)&&v>=0)&&[b.scope,b.limitations].every(v=>typeof v==='string')){
       const measured=el('a',b.measuredCommit===data.coreCommit?'Documented local measurement revision '+b.measuredCommit.slice(0,7):'Historical local measurement · not rerun on current revision');measured.href='https://github.com/Xivonaut/flaremp/commit/'+b.measuredCommit;host.append(measured);
       host.append(el('p',b.scope,'bench-note'));const g=el('div',undefined,'host-profile-grid');

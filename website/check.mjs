@@ -220,3 +220,10 @@ test('metadata format 2 regression is separately dated and rejects invalid sampl
   const data={...snapshot,lifecycleEvidence:{...snapshot.lifecycleEvidence,hostProfile:{...b,regression:{...b.regression,p99Dense:-1}}}};
   const {ids:bad}=simulate({data});await flush();assert.ok(!bad['#status'].children.find(x=>x.className==='benchmark lifecycle-panel').children.find(x=>x.className==='host-evidence').children.some(x=>x.className==='host-regression'));
 });
+
+test('placeholder lifecycle distinguishes local preparation from production asset streaming',()=>{
+  assert.match(html,/CLIENT PLACEHOLDER LIFECYCLE/);
+  assert.match(html,/ONLY CURRENT WORK ACTIVATES/);
+  assert.match(html,/not asset downloading, engine integration or an FPS measurement/);
+  assert.match(html,/Actual asset files and renderer are not involved/);
+});
