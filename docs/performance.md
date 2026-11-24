@@ -93,3 +93,25 @@ Run `cargo run --locked --release -p flare-sim --example prediction_profile -- 1
 | Host/ingress backpressure and virtual queue overflow | 0 | 0 |
 
 Downstream offered/lost were 23,040/1,152; upstream offered/lost were 32,725/1,638, including neutral inputs and ACKs. This scenario verifies final convergence after settling, not smooth rendered motion during congestion. The largest observed correction remains a visual smoothing design input. Per-entity interpolation tests cover fractional sampling, stale samples, held endpoints, dimension changes and track removal. No new server timing acceptance or wire network throughput is claimed.
+
+## 2026-11-24 UTC — offline checkpoint profile
+
+Run `cargo run --locked --release -p flare-core --example checkpoint_profile`. A single local Linux x86_64 release run on a shared AMD EPYC 9V74 virtual CPU captured and restored 10,000 original entities (2,500 vehicles, 2,500 NPCs and 5,000 objects, four dimensions) 100 times. Each encoded checkpoint was 330,032 bytes; every restored entity map matched its source.
+
+| Operation | P50 (ms) | P95 (ms) | P99 (ms) |
+|---|---:|---:|---:|
+| Capture + CRC | 2.039 | 2.312 | 2.642 |
+| Validate + restore | 2.619 | 2.939 | 4.641 |
+
+These are in-memory codec/restore timings, not disk latency or tick-loop performance; disk persistence is outside the running host. The local disk/CLI tests separately validate restart, corrupted revision rejection, no-replacement publication and prior-revision recovery. No asynchronous checkpoint or power-loss latency target is verified.
+
+The repeat during full local CI-command verification measured capture P99 2.476 ms and restore P99 2.895 ms. The standard 120-tick host regression profile on the same build (no checkpoint work during ticks) gave:
+
+| Layout/mode | P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) | Downstream bytes |
+|---|---:|---:|---:|---:|---:|
+| Distributed eager | 1.086 | 1.399 | 2.706 | 3.339 | 983,520 |
+| Distributed adaptive | 1.112 | 1.349 | 2.149 | 2.217 | 983,520 |
+| Clustered eager | 13.561 | 16.533 | 19.785 | 97.477 | 20,820,714 |
+| Clustered adaptive | 17.987 | 24.621 | 58.357 | 61.824 | 16,927,439 |
+
+All four cases had zero local backpressure. Adaptive downstream savings remain 18.7% in the clustered layout, but P99 remains above target; eager maximum also exceeded the 30 Hz tick deadline. No change to the acceptance status or default policy.

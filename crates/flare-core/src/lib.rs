@@ -1,5 +1,8 @@
 use std::collections::BTreeMap;
 
+mod checkpoint;
+pub use checkpoint::{CheckpointError, MAX_CHECKPOINT_BYTES};
+
 pub const TICK_HZ: u32 = 30;
 pub const MAX_PLAYERS: usize = 128;
 pub const MAX_ENTITIES: usize = 10_000;

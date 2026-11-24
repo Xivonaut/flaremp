@@ -22,6 +22,15 @@ The host has independent in-process synthetic client channels, per-session work 
 
 Original dynamic vehicle/NPC fixtures support server-issued, generation-fenced movement leases with controlled handover, expiry, disconnect recovery and validated local inputs. This is a typed in-process capability only; the v1 wire format is unchanged and no real game physics or external ownership transport is present.
 
+The local host can persist and explicitly restore immutable world checkpoint revisions after shutdown. Use unique filenames in a trusted local directory on a hard-link-capable filesystem:
+
+```sh
+cargo run --locked -p flare-server -- --ticks 3 --checkpoint world-001.flw
+cargo run --locked -p flare-server -- --ticks 3 --restore world-001.flw --checkpoint world-002.flw
+```
+
+See [checkpoint operations](docs/checkpoints.md); this is offline world recovery, not a production database, live migration or player persistence.
+
 Run the original synthetic load profile on the target machine:
 
 ```sh

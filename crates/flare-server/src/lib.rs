@@ -1,4 +1,5 @@
 //! Single-writer runtime for original, in-process synthetic clients only.
+pub mod checkpoint;
 use flare_core::{
     AccountId, CharacterId, ConnectionId, EntityId, EntityKind, OwnedInput, OwnershipGeneration,
     OwnershipLease, SessionId, Vec3, World, WorldError, TICK_HZ,
@@ -156,6 +157,14 @@ pub struct Host {
 }
 
 impl Host {
+    /// Restore before admission. All original local endpoint and replica state starts fresh.
+    pub fn from_checkpoint(bytes: &[u8]) -> Result<Self, flare_core::CheckpointError> {
+        Ok(Self {
+            world: World::restore_checkpoint(bytes)?,
+            ..Self::default()
+        })
+    }
+
     /// Explicitly opt into adaptive replication for this local fixture host.
     pub fn with_replication_policy(policy: ReplicationPolicy) -> Self {
         Self {
@@ -364,7 +373,7 @@ impl Host {
     }
 
     /// Stop admission, release sessions and close the local command/snapshot channels.
-    /// World persistence is intentionally outside the runtime until M06.
+    /// The caller may persist a checkpoint after this returns; no disk I/O here.
     pub fn shutdown(&mut self) {
         self.stopped = true;
         while let Some((session, _)) = self.peers.pop_first() {
