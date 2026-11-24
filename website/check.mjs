@@ -105,3 +105,18 @@ test('mismatched checkpoint revision is not rendered',async()=>{
   const data={...snapshot,localCheckpoint:{...snapshot.localCheckpoint,sourceCommit:'0'.repeat(40)}};
   const {ids}=simulate({data});await flush();assert.ok(!ids['#status'].children.some(x=>x.className==='benchmark checkpoint'));
 });
+
+test('current paced measurements can switch layouts and remain explicit about deadline misses',async()=>{
+  const {ids}=simulate();await flush();const children=ids['#status'].children;
+  if(snapshot.pacedBenchmark){const panel=children.find(x=>x.className==='benchmark paced-panel');assert.ok(panel);const group=panel.children.find(x=>x.className==='switcher'),output=panel.children.find(x=>x.className==='paced-modes');const p99=layout=>snapshot.pacedBenchmark.modes.find(m=>m.layout===layout&&m.name==='Eager').p99Ms.toFixed(3)+' ms';assert.equal(output.children.length,3);assert.equal(group.children[0].attrs['aria-pressed'],'true');assert.equal(output.children[0].children[1].textContent,p99('Clustered'));group.children[1].events.click();assert.equal(group.children[1].attrs['aria-pressed'],'true');assert.equal(output.children[0].children[1].textContent,p99('Distributed'));assert.ok(panel.children.some(x=>x.textContent===snapshot.pacedBenchmark.limitations));}
+});
+test('mismatched paced data is hidden and roadmap filters are reversible',async()=>{
+  const data={...snapshot,pacedBenchmark:{...snapshot.pacedBenchmark,sourceCommit:'0'.repeat(40)}};const {ids}=simulate({data});await flush();const children=ids['#status'].children;assert.ok(!children.some(x=>x.className==='benchmark paced-panel'));const filters=children.find(x=>x.className==='road-filter'),rows=children.at(-1);assert.equal(rows.children.length,15);filters.children[1].events.click();const code=snapshot.milestones.filter(x=>x.status==='code').length;if(code)assert.equal(rows.children.length,code);else assert.match(rows.children[0].textContent,/No milestones/);filters.children[2].events.click();const verified=snapshot.milestones.filter(x=>x.status==='verified').length;if(verified)assert.equal(rows.children.length,verified);else assert.match(rows.children[0].textContent,/No milestones/);filters.children[0].events.click();assert.equal(rows.children.length,15);assert.equal(filters.children[0].attrs['aria-pressed'],'true');
+});
+test('developer reading room uses only exact-revision repository sources',async()=>{
+  const {ids}=simulate();await flush();const panel=ids['#status'].children.find(x=>x.className==='docs-panel');assert.ok(panel);const links=panel.children.find(x=>x.className==='docs-grid').children;assert.equal(links.length,5);for(const a of links)assert.ok(a.href.startsWith('https://github.com/Xivonaut/flaremp/blob/'+snapshot.coreCommit+'/'));
+});
+test('retained paced evidence is visibly historical rather than a new measurement',async()=>{
+  if(!snapshot.pacedBenchmark)return;
+  const earlier='1'.repeat(40),data={...snapshot,pacedBenchmark:{...snapshot.pacedBenchmark,measuredCommit:earlier}};const {ids}=simulate({data});await flush();const p=ids['#status'].children.find(x=>x.className==='benchmark paced-panel');assert.ok(p);assert.match(p.children[0].textContent,/Historical/);assert.ok(p.children.some(x=>x.href?.endsWith(earlier)));
+});
