@@ -1,0 +1,234 @@
+/** Internal local synthetic asset transfer/cache fixture. No network, archive or engine loader. */
+import { createHash } from "node:crypto";
+import { lstat, open, link, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { validateResourceId } from "./index.ts";
+
+export const CHUNK_BYTES = 16 * 1024;
+export const MAX_ASSET_BYTES = 2 * 1024 * 1024;
+export const MAX_CATALOG_BYTES = 16 * 1024 * 1024;
+export const MAX_ASSETS = 64;
+export const MAX_TRANSFERS = 4;
+export const MAX_TRANSFER_BYTES = 8 * 1024 * 1024;
+
+export interface AssetSpec { readonly id: string; readonly length: number; readonly sha256: string }
+export interface TransferTicket { readonly id: string; readonly generation: number }
+function sha256(bytes: Uint8Array): string { return createHash("sha256").update(bytes).digest("hex"); }
+function verifyBytes(spec: AssetSpec, bytes: Uint8Array): void {
+    if (bytes.byteLength !== spec.length || sha256(bytes) !== spec.sha256) throw new Error("asset integrity mismatch");
+}
+
+/** Trust anchor: caller supplies separately reviewed exact byte lengths and SHA-256 pins. */
+export class AssetCatalog {
+    #specs = new Map<string, AssetSpec>();
+    readonly declaredBytes: number;
+    constructor(specs: readonly AssetSpec[]) {
+        if (!Array.isArray(specs) || specs.length === 0 || specs.length > MAX_ASSETS) throw new Error("asset catalog count rejected");
+        let bytes = 0;
+        const digests = new Map<string, number>();
+        for (const item of specs) {
+            validateResourceId(item.id);
+            if (!Number.isSafeInteger(item.length) || item.length < 1 || item.length > MAX_ASSET_BYTES
+                || typeof item.sha256 !== "string" || item.sha256.length !== 64 || /[^0-9a-f]/u.test(item.sha256)) throw new Error("asset descriptor rejected");
+            if (this.#specs.has(item.id)) throw new Error("duplicate asset id");
+            if (digests.has(item.sha256) && digests.get(item.sha256) !== item.length) throw new Error("conflicting digest length");
+            digests.set(item.sha256, item.length);
+            bytes += item.length;
+            if (bytes > MAX_CATALOG_BYTES) throw new Error("asset catalog byte limit");
+            this.#specs.set(item.id, Object.freeze({ id: item.id, length: item.length, sha256: item.sha256 }));
+        }
+        this.declaredBytes = bytes;
+    }
+    spec(id: string): AssetSpec {
+        const spec = this.#specs.get(id);
+        if (!spec) throw new Error("asset not in trusted catalog");
+        return spec;
+    }
+}
+
+export class VerifiedAsset {
+    readonly spec: AssetSpec;
+    #bytes: Buffer;
+    constructor(spec: AssetSpec, bytes: Uint8Array) {
+        // Copy before validating; do not expose the verified backing buffer.
+        if (bytes.byteLength > MAX_ASSET_BYTES) throw new Error("asset byte limit");
+        this.spec = Object.freeze({ ...spec });
+        this.#bytes = Buffer.from(bytes);
+        verifyBytes(this.spec, this.#bytes);
+    }
+    bytes(): Buffer { return Buffer.from(this.#bytes); }
+}
+
+interface Transfer {
+    readonly ticket: TransferTicket;
+    readonly spec: AssetSpec;
+    readonly buffer: Buffer;
+    readonly received: Uint8Array;
+    receivedCount: number;
+}
+export class AssetReceiver {
+    #catalog: AssetCatalog;
+    #active = new Map<string, Transfer>();
+    #generation = 0;
+    #reserved = 0;
+    #maxTransfers: number;
+    #maxBytes: number;
+    constructor(catalog: AssetCatalog, maxTransfers = MAX_TRANSFERS, maxBytes = MAX_TRANSFER_BYTES) {
+        if (!Number.isSafeInteger(maxTransfers) || maxTransfers < 1 || maxTransfers > MAX_TRANSFERS || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_TRANSFER_BYTES) throw new Error("transfer policy rejected");
+        this.#catalog = catalog;
+        this.#maxTransfers = maxTransfers;
+        this.#maxBytes = maxBytes;
+    }
+    stats(): { active: number; reservedBytes: number } { return { active: this.#active.size, reservedBytes: this.#reserved }; }
+    begin(id: string): TransferTicket {
+        const spec = this.#catalog.spec(id);
+        if (this.#active.has(id)) throw new Error("asset transfer already active");
+        if (this.#active.size >= this.#maxTransfers || this.#reserved + spec.length > this.#maxBytes) throw new Error("asset transfer backpressure");
+        if (this.#generation === Number.MAX_SAFE_INTEGER) throw new Error("transfer generation exhausted");
+        const ticket = Object.freeze({ id, generation: ++this.#generation });
+        this.#active.set(id, { ticket, spec, buffer: Buffer.alloc(spec.length), received: new Uint8Array(Math.ceil(spec.length / CHUNK_BYTES)), receivedCount: 0 });
+        this.#reserved += spec.length;
+        return ticket;
+    }
+    #lookup(ticket: TransferTicket): Transfer {
+        const active = this.#active.get(ticket.id);
+        if (!active || active.ticket !== ticket) throw new Error("unknown or stale asset transfer");
+        return active;
+    }
+    #release(active: Transfer): void {
+        this.#active.delete(active.ticket.id);
+        this.#reserved -= active.spec.length;
+    }
+    receive(ticket: TransferTicket, offset: number, chunk: Uint8Array): "accepted" | "duplicate" {
+        const active = this.#lookup(ticket);
+        if (!Number.isSafeInteger(offset) || offset < 0 || offset >= active.spec.length || offset % CHUNK_BYTES !== 0
+            || !(chunk instanceof Uint8Array) || chunk.byteLength !== Math.min(CHUNK_BYTES, active.spec.length - offset)) throw new Error("asset chunk bounds rejected");
+        const index = offset / CHUNK_BYTES;
+        const bytes = Buffer.from(chunk);
+        if (active.received[index]) {
+            if (!active.buffer.subarray(offset, offset + bytes.length).equals(bytes)) {
+                this.#release(active);
+                throw new Error("conflicting asset chunk; transfer discarded");
+            }
+            return "duplicate";
+        }
+        bytes.copy(active.buffer, offset);
+        active.received[index] = 1;
+        active.receivedCount++;
+        return "accepted";
+    }
+    finish(ticket: TransferTicket): VerifiedAsset {
+        const active = this.#lookup(ticket);
+        if (active.receivedCount !== active.received.length) throw new Error("asset transfer incomplete");
+        this.#release(active);
+        return new VerifiedAsset(active.spec, active.buffer); // SHA mismatch leaves no active transfer
+    }
+    cancel(ticket: TransferTicket): boolean {
+        const active = this.#active.get(ticket.id);
+        if (!active || active.ticket !== ticket) return false;
+        this.#release(active);
+        return true;
+    }
+}
+
+function isMissing(error: unknown): boolean { return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT"; }
+function isExists(error: unknown): boolean { return typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST"; }
+async function regular(path: string, length: number): Promise<void> {
+    const info = await lstat(path);
+    if (!info.isFile() || info.size !== length) throw new Error("asset file type or length rejected");
+}
+
+/** Dedicated operator-controlled directory for ONE reviewed catalog. No scan or overwrite. */
+export class LocalAssetCache {
+    #root: string;
+    #catalog: AssetCatalog;
+    #busy = false;
+    constructor(root: string, catalog: AssetCatalog) { this.#root = root; this.#catalog = catalog; }
+    async #exclusive<T>(operation: () => Promise<T>): Promise<T> {
+        if (this.#busy) throw new Error("asset cache busy");
+        this.#busy = true;
+        try {
+            if (!(await lstat(this.#root)).isDirectory()) throw new Error("expected trusted nonsymlink cache directory");
+            return await operation();
+        } finally { this.#busy = false; }
+    }
+    #path(spec: AssetSpec): string { return join(this.#root, `sha256-${spec.sha256}.bin`); }
+    async #read(spec: AssetSpec): Promise<Buffer | undefined> {
+        const path = this.#path(spec);
+        try { await regular(path, spec.length); }
+        catch (error) { if (isMissing(error)) return undefined; throw error; }
+        const handle = await open(path, "r");
+        try {
+            const stat = await handle.stat();
+            if (!stat.isFile() || stat.size !== spec.length) throw new Error("asset file type or length rejected");
+            const bytes = Buffer.alloc(spec.length + 1);
+            let used = 0;
+            while (used < bytes.length) {
+                const { bytesRead } = await handle.read(bytes, used, bytes.length - used, used);
+                if (bytesRead === 0) break;
+                used += bytesRead;
+            }
+            const content = bytes.subarray(0, used);
+            verifyBytes(spec, content);
+            return Buffer.from(content);
+        } finally { await handle.close(); }
+    }
+    async read(id: string): Promise<Buffer | undefined> {
+        const spec = this.#catalog.spec(id);
+        return this.#exclusive(() => this.#read(spec));
+    }
+    /** Exclusive atomic publication via hard link; a corrupt existing entry is never overwritten. */
+    async put(id: string, asset: VerifiedAsset): Promise<"stored" | "hit"> {
+        const spec = this.#catalog.spec(id);
+        return this.#exclusive(async () => {
+            if (asset.spec.id !== id || asset.spec.sha256 !== spec.sha256 || asset.spec.length !== spec.length) throw new Error("asset catalog mismatch");
+            const bytes = asset.bytes();
+            verifyBytes(spec, bytes);
+            if (await this.#read(spec)) return "hit";
+            const stage = await mkdtemp(join(this.#root, "flare-asset-stage-"));
+            try {
+                const staged = join(stage, "content");
+                await writeFile(staged, bytes, { flag: "wx", mode: 0o600 });
+                try { await link(staged, this.#path(spec)); }
+                catch (error) {
+                    if (!isExists(error)) throw error;
+                    if (!(await this.#read(spec))) throw new Error("cache entry disappeared");
+                    return "hit";
+                }
+                return "stored";
+            } finally { await rm(stage, { recursive: true, force: true }); }
+        });
+    }
+}
+
+/** Sequential asynchronous source reads use the same bounded receiver, no executable paths from data. */
+export async function loadLocalAsset(catalog: AssetCatalog, cache: LocalAssetCache, receiver: AssetReceiver, id: string, trustedSourcePath: string): Promise<{ source: "cache" | "local"; bytes: Buffer }> {
+    const spec = catalog.spec(id);
+    const cached = await cache.read(id);
+    if (cached) { verifyBytes(spec, cached); return { source: "cache", bytes: cached }; }
+    await regular(trustedSourcePath, spec.length);
+    const ticket = receiver.begin(id);
+    try {
+        const handle = await open(trustedSourcePath, "r");
+        try {
+            const info = await handle.stat();
+            if (!info.isFile() || info.size !== spec.length) throw new Error("asset source type or length rejected");
+            for (let offset = 0; offset < spec.length; offset += CHUNK_BYTES) {
+                const chunk = Buffer.alloc(Math.min(CHUNK_BYTES, spec.length - offset));
+                let used = 0;
+                while (used < chunk.length) {
+                    const { bytesRead } = await handle.read(chunk, used, chunk.length - used, offset + used);
+                    if (bytesRead === 0) throw new Error("asset source interrupted");
+                    used += bytesRead;
+                }
+                receiver.receive(ticket, offset, chunk);
+            }
+            if ((await handle.stat()).size !== spec.length) throw new Error("asset source length changed");
+        } finally { await handle.close(); }
+        const verified = receiver.finish(ticket);
+        const bytes = verified.bytes();
+        verifyBytes(spec, bytes);
+        await cache.put(id, verified);
+        return { source: "local", bytes };
+    } catch (error) { receiver.cancel(ticket); throw error; }
+}

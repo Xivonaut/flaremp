@@ -56,6 +56,10 @@ jobs:
         env:
           FLARE_SERVER_FIXTURE_BIN: ${{ matrix.server_binary }}
         run: node --test sdk/fixture/bundle.test.ts
+      - name: Bounded local asset transfer and verified cache
+        run: node --test sdk/fixture/assets.test.ts
+      - name: Original asset cache profile smoke test
+        run: node examples/asset-fixture/profile.ts
       - name: Synthetic load-profile smoke test
         run: cargo +stable run --locked --release -p flare-sim --example load_profile -- 5
       - name: Synthetic bounded-host load-profile smoke test

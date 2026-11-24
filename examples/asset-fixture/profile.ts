@@ -1,0 +1,52 @@
+/** Reproducible original local binary fixture, no copyrighted assets or network. */
+import { createHash } from "node:crypto";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import assert from "node:assert/strict";
+import { AssetCatalog, AssetReceiver, LocalAssetCache, loadLocalAsset, CHUNK_BYTES, type AssetSpec } from "../../sdk/fixture/assets.ts";
+
+const root = await mkdtemp(join(tmpdir(),"flare-asset-profile-"));
+const assetCount = 8;
+const length = 512 * 1024;
+const warmRepeats = 3;
+function percentile(samples: number[], value: number): string {
+    const sorted = [...samples].sort((a,b)=>a-b);
+    return sorted[Math.ceil(sorted.length*value/100)-1].toFixed(3);
+}
+try {
+    const source = join(root,"source");
+    const cacheRoot = join(root,"cache");
+    await mkdir(source); await mkdir(cacheRoot);
+    const specs: AssetSpec[] = [];
+    for(let a=0;a<assetCount;a++) {
+        const id = `synthetic-${a}`;
+        const bytes = Buffer.alloc(length);
+        for(let i=0;i<length;i++) bytes[i] = (i*31+(i>>>8)+a)&255;
+        specs.push({id,length,sha256:createHash("sha256").update(bytes).digest("hex")});
+        await writeFile(join(source,`${id}.bin`),bytes,{flag:"wx"});
+    }
+    const catalog = new AssetCatalog(specs);
+    const receiver = new AssetReceiver(catalog);
+    const cache = new LocalAssetCache(cacheRoot,catalog);
+    const cold: number[] = [], warm: number[] = [];
+    for(const spec of specs) {
+        const start = performance.now();
+        const result = await loadLocalAsset(catalog,cache,receiver,spec.id,join(source,`${spec.id}.bin`));
+        cold.push(performance.now()-start);
+        assert.equal(result.source,"local");
+        assert.equal(result.bytes.length,length);
+    }
+    const reopened = new LocalAssetCache(cacheRoot,catalog);
+    for(let repeat=0;repeat<warmRepeats;repeat++) for(const spec of specs) {
+        const start = performance.now();
+        const result = await loadLocalAsset(catalog,reopened,receiver,spec.id,join(root,"nonexistent-source.bin"));
+        warm.push(performance.now()-start);
+        assert.equal(result.source,"cache");
+        assert.equal(result.bytes.length,length);
+    }
+    assert.deepEqual(receiver.stats(),{active:0,reservedBytes:0});
+    console.log(`original local asset fixture assets=${assetCount} bytes=${catalog.declaredBytes} chunk_bytes=${CHUNK_BYTES} cold_chunks=${assetCount*length/CHUNK_BYTES}`);
+    for(const [mode,samples] of [["cold",cold],["warm",warm]] as const) console.log(`${mode} samples=${samples.length} p50_ms=${percentile(samples,50)} p95_ms=${percentile(samples,95)} p99_ms=${percentile(samples,99)} total_ms=${samples.reduce((a,b)=>a+b,0).toFixed(3)}`);
+    console.log(`cache_hits=${warm.length}/${warm.length} skips_source=true; local filesystem/verification only; no network or engine`);
+} finally { await rm(root,{recursive:true,force:true}); }

@@ -67,6 +67,13 @@ node sdk/fixture/bundle-cli.ts verify examples/sdk-fixture examples/sdk-fixture/
 
 See [the SDK integrity flow](docs/sdk.md) for staging and its trust limitations. No package signing or production enforcement is claimed.
 
+The internal [local asset transfer/cache fixture](docs/asset-streaming.md) tests bounded 16 KiB chunks and SHA-256-pinned disk reads using original synthetic bytes:
+
+```sh
+node --test sdk/fixture/assets.test.ts
+node examples/asset-fixture/profile.ts
+```
+
 The local host can persist and explicitly restore immutable world checkpoint revisions after shutdown. Use unique filenames in a trusted local directory on a hard-link-capable filesystem:
 
 ```sh

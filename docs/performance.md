@@ -288,3 +288,18 @@ Run `cargo run --locked --release -p flare-sim --example entity_stream_profile -
 Backpressure here is intentional local deferral of pending presentation requests due to occupied slots, not network backpressure. Bounds were enforced at every poll. All clients converged after the settle period. The separate unit/integration tests exercise a real pure bounded worker thread and cancellation/epoch fences. No asset download, real renderer, GPU/CPU quota, memory usage, wire-latency or production FPS acceptance is inferred. See [client presentation](client-presentation.md).
 
 Unchanged server resource profile (`resource_profile -- 300`): distributed P50/P95/P99/max 1.305/1.650/2.070/3.864 ms; clustered 5.908/7.387/8.325/13.403 ms, identical encoded/resource counts and zero server backpressure/faults. The local client scheduler is not in the server tick; no server speedup or production acceptance is inferred.
+
+### 2026-11-24 — Local modular asset cache fixture (Linux)
+
+`node examples/asset-fixture/profile.ts`: eight original synthetic 512 KiB files (4 MiB total), 256 cold chunks of 16 KiB, three warm passes with absent sources. Local asynchronous filesystem I/O and SHA-256 verification only. All 24/24 warm reads hit and verified the cache.
+
+| Profile | Samples | P50 (ms) | P95 (ms) | P99 (ms) | Total (ms) |
+|---|---:|---:|---:|---:|---:|
+| Cold initial | 8 | 8.630 | 16.783 | 16.783 | 77.692 |
+| Warm initial | 24 | 3.195 | 4.306 | 5.489 | 68.488 |
+| Cold repeat | 8 | 12.944 | 14.759 | 14.759 | 81.424 |
+| Warm repeat | 24 | 2.986 | 4.136 | 5.505 | 65.777 |
+
+Small sample sizes, local storage and OS page caching; not a disk throughput, production latency, renderer or networking benchmark. Eleven new Node tests cover integrity, bounded reservations, duplicates, cancellations, catalog mismatch, malformed data, warm reads, and concurrent exclusive publication. Native client integration is still pending.
+
+Unchanged unpaced `resource_profile -- 300` repeat (128/10,000): distributed P50/P95/P99/max 1.286/1.442/1.552/1.641 ms; clustered 5.499/5.862/6.153/7.280 ms; 600 resource outputs and 1,500 work units per layout, zero backpressure. Encoded downstream 2,418,275 / 54,347,719 bytes respectively (not wire traffic). No acceptance inference for real transport, dedicated hardware, or soak stability.
