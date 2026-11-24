@@ -1,8 +1,8 @@
 {
-  "updated": "2026-11-24",
+  "updated": "2026-11-24T08:30:43+01:00",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 53,
-  "verification": "53 local Linux tests reported by the core roadmap; exact-commit Linux/Windows CI remains unverified. No production client or external server exists.",
+  "verification": "53 local Linux tests are reported for this core revision. The exact-commit Rust foundation workflow completed with failure; this does not verify Linux/Windows builds or artifacts. No production client or external network server exists.",
   "milestones": [
     {
       "id": "M01",
@@ -92,7 +92,15 @@
       "id": "M15",
       "title": "Web experience",
       "status": "planned",
-      "detail": "Website prototype under development; no public release"
+      "detail": "Private website prototype exists; formal acceptance and public release pending"
     }
-  ]
+  ],
+  "coreCommit": "87668e5038fa08607cc16d7bc4b9b8ee0be4b214",
+  "roadmapBlob": "e2f7fe2ce2155a799c23b74fd9587e0f22db1928",
+  "coreCi": {
+    "status": "completed",
+    "conclusion": "failure",
+    "runId": "45345540803",
+    "workflow": "Rust foundation"
+  }
 }
