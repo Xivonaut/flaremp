@@ -1,0 +1,98 @@
+{
+  "updated": "2026-11-24",
+  "source": "foundation/streaming-core · ROADMAP.md",
+  "localTests": 53,
+  "verification": "53 local Linux tests reported by the core roadmap; exact-commit Linux/Windows CI remains unverified. No production client or external server exists.",
+  "milestones": [
+    {
+      "id": "M01",
+      "title": "Foundation",
+      "status": "code",
+      "detail": "Monorepo, ADRs and native simulator artifact configuration"
+    },
+    {
+      "id": "M02",
+      "title": "Simulation core",
+      "status": "code",
+      "detail": "Single-authority local world; fixed 30 Hz target"
+    },
+    {
+      "id": "M03",
+      "title": "Networking",
+      "status": "code",
+      "detail": "Local codec and reconnect fixture; authorized transport pending"
+    },
+    {
+      "id": "M04",
+      "title": "Synchronization",
+      "status": "code",
+      "detail": "Local prediction, reconciliation, interpolation and delta baselines"
+    },
+    {
+      "id": "M05",
+      "title": "Streaming",
+      "status": "code",
+      "detail": "Spatial interest, dimensions, adaptive cadence; throughput acceptance pending"
+    },
+    {
+      "id": "M06",
+      "title": "World",
+      "status": "code",
+      "detail": "Original entities and offline checkpoint recovery; persistence pending"
+    },
+    {
+      "id": "M07",
+      "title": "Client",
+      "status": "code",
+      "detail": "Headless local fixture; production launcher pending"
+    },
+    {
+      "id": "M08",
+      "title": "Guard",
+      "status": "code",
+      "detail": "Local validation and fenced ownership; production authentication pending"
+    },
+    {
+      "id": "M09",
+      "title": "SDK",
+      "status": "planned",
+      "detail": "Typed resources, manifests and configurable gamemodes"
+    },
+    {
+      "id": "M10",
+      "title": "Studio",
+      "status": "planned",
+      "detail": "World editor and developer diagnostics"
+    },
+    {
+      "id": "M11",
+      "title": "Platform",
+      "status": "planned",
+      "detail": "Registry, marketplace and server browser"
+    },
+    {
+      "id": "M12",
+      "title": "Mesh",
+      "status": "planned",
+      "detail": "Sharding and authoritative handover"
+    },
+    {
+      "id": "M13",
+      "title": "Reallife",
+      "status": "planned",
+      "detail": "Modular persistent life simulation"
+    },
+    {
+      "id": "M14",
+      "title": "Game integration",
+      "status": "conditional",
+      "detail": "Requires supported authorized interface"
+    },
+    {
+      "id": "M15",
+      "title": "Web experience",
+      "status": "planned",
+      "detail": "Website prototype under development; no public release"
+    }
+  ]
+}
