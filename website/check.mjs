@@ -259,3 +259,18 @@ test('cinematic chapter transitions progressively enhance native scroll and hono
   assert.match(css,/\.card:focus-within.*animation:none/);
   assert.match(css,/@media\(prefers-reduced-motion:no-preference\)/);
 });
+
+test('signal journey has three original concept scenes, a native timeline, and static fallbacks',()=>{
+  for(const s of ['signal-player','signal-stream','signal-world'])assert.match(html,new RegExp('signal-slide '+s));
+  assert.match(html,/Original concept · not gameplay/);assert.match(html,/no network measurement/);assert.match(html,/Not a live mesh or production service/);
+  assert.match(css,/\.signal-screen\{display:grid;gap:12px\}/);assert.match(css,/\.js:not\(\.pause-motion\) \.signal-stage\{position:relative;min-height:245vh/);
+  assert.match(css,/animation-range:contain 0% contain 100%/);assert.match(css,/@keyframes signal-camera/);
+  assert.match(css,/prefers-reduced-motion:no-preference\) and \(min-height:640px\)/);
+  assert.match(css,/clip-path:circle\(0% at 72% 51%\)/);assert.match(html,/href="#signal-details"/);assert.match(html,/id="signal-details" tabindex="-1"/);
+});
+
+test('hero hologram retains original artwork, concept labelling and camera motion fallback',()=>{
+  assert.match(html,/class="hero-hologram" aria-hidden="true"/);assert.match(html,/class="hero-holo-art"/);assert.match(html,/Illustrative architecture/);
+  assert.match(css,/hero-holo-flow\{.*animation:holo-flow/);assert.match(css,/\.pause-motion \.hero-hologram/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.hero-hologram/);
+  assert.match(css,/max-width:850px\)\{\.hero\{padding-bottom:70px/);
+});
