@@ -4,7 +4,7 @@ use flare_core::{
 };
 use flare_protocol::{decode_snapshot, encode_client, MAX_FRAME_BYTES};
 use flare_server::{Command, FrameError, Host, LocalClient};
-use flare_sync::{ApplyStatus, ClientReplica, ClientView, SpatialIndex};
+use flare_sync::{ApplyStatus, ClientReplica, ClientView, ReplicationPolicy, SpatialIndex};
 use std::collections::BTreeMap;
 
 const MAX_PENDING: usize = 64;
@@ -110,6 +110,7 @@ pub struct Scenario {
     pub movement_ticks: u64,
     pub settle_ticks: u64,
     pub clustered: bool,
+    pub policy: Option<ReplicationPolicy>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -153,7 +154,9 @@ pub fn run(scenario: Scenario) -> ImpairmentReport {
     assert!((1..=MAX_PLAYERS).contains(&scenario.players));
     assert!((scenario.players..=MAX_ENTITIES).contains(&scenario.entities));
     assert!(scenario.movement_ticks <= 3_600 && (60..=600).contains(&scenario.settle_ticks));
-    let mut host = Host::default();
+    let mut host = scenario
+        .policy
+        .map_or_else(Host::default, Host::with_replication_policy);
     let mut peers = Vec::with_capacity(scenario.players);
     for i in 0..scenario.players {
         let id = i as u64 + 1;
@@ -219,6 +222,13 @@ pub fn run(scenario: Scenario) -> ImpairmentReport {
                 .offer(now, peer.endpoint.try_receive_frame().unwrap());
             for frame in peer.down.take_due(now) {
                 let snapshot = decode_snapshot(&frame).unwrap();
+                if let Some(policy) = scenario.policy {
+                    if snapshot.baseline.is_some() {
+                        assert!(frame.len() <= policy.delta_bytes());
+                    } else {
+                        assert!(frame.len() <= flare_sync::MAX_FULL_FRAME_BYTES);
+                    }
+                }
                 match peer.view.apply_status(&snapshot) {
                     ApplyStatus::Applied => {
                         report.applied += 1;

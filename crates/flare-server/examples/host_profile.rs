@@ -2,6 +2,7 @@
 use flare_core::{AccountId, CharacterId, ConnectionId, Input, Vec3, MAX_ENTITIES, MAX_PLAYERS};
 use flare_protocol::{decode_snapshot, encode_client};
 use flare_server::{Command, Host};
+use flare_sync::{ReplicationPolicy, MAX_FULL_FRAME_BYTES};
 use std::time::Instant;
 
 fn percentile(sorted: &[u128], percent: usize) -> u128 {
@@ -17,8 +18,8 @@ fn position(index: usize, clustered: bool) -> Vec3 {
     )
 }
 
-fn profile(clustered: bool, ticks: usize) {
-    let mut host = Host::default();
+fn profile(clustered: bool, ticks: usize, policy: Option<ReplicationPolicy>) {
+    let mut host = policy.map_or_else(Host::default, Host::with_replication_policy);
     let mut clients = Vec::with_capacity(MAX_PLAYERS);
     for i in 0..MAX_PLAYERS {
         let id = i as u64 + 1;
@@ -49,6 +50,8 @@ fn profile(clustered: bool, ticks: usize) {
     let mut backpressure = 0usize;
     let mut upstream = vec![0usize; clients.len()];
     let mut downstream = vec![0usize; clients.len()];
+    let mut max_delta = 0usize;
+    let mut max_full = 0usize;
     for tick in 1..=ticks {
         for (i, client) in clients.iter().enumerate() {
             let bytes = encode_client(Command::Input(Input {
@@ -70,10 +73,18 @@ fn profile(clustered: bool, ticks: usize) {
             let bytes = client.try_receive_frame().unwrap();
             downstream[i] += bytes.len();
             let snapshot = decode_snapshot(&bytes).unwrap();
+            assert_eq!(snapshot.encoded_bytes(), bytes.len());
             upserts += snapshot.upserts.len();
             removals += snapshot.removes.len();
             if snapshot.baseline.is_none() {
                 full_snapshots += 1;
+                max_full = max_full.max(bytes.len());
+                assert!(bytes.len() <= MAX_FULL_FRAME_BYTES);
+            } else {
+                max_delta = max_delta.max(bytes.len());
+                if let Some(policy) = policy {
+                    assert!(bytes.len() <= policy.delta_bytes());
+                }
             }
             let ack = encode_client(Command::Acknowledge(snapshot.tick)).unwrap();
             upstream[i] += ack.len();
@@ -85,6 +96,7 @@ fn profile(clustered: bool, ticks: usize) {
     let upstream_total: usize = upstream.iter().sum();
     let downstream_total: usize = downstream.iter().sum();
     println!("encoded_frame_bytes upstream_total={} downstream_total={} upstream_per_client_min={} upstream_per_client_max={} downstream_per_client_min={} downstream_per_client_max={}", upstream_total, downstream_total, upstream.iter().min().unwrap(), upstream.iter().max().unwrap(), downstream.iter().min().unwrap(), downstream.iter().max().unwrap());
+    println!("frame_limits max_delta={max_delta} max_full={max_full}");
     host.shutdown();
 }
 
@@ -94,9 +106,18 @@ fn main() {
         .map(|v| v.parse::<usize>().expect("tick count must be an integer"))
         .unwrap_or(120);
     assert!((1..=3600).contains(&ticks), "tick count must be 1..=3600");
+    let policy = std::env::args().nth(2).map(|v| {
+        ReplicationPolicy::new(v.parse().expect("budget bytes integer"))
+            .expect("supported delta budget")
+    });
+    assert!(std::env::args().nth(3).is_none());
     println!(
         "in-process host tick profile; frame encode/decode and consumer work outside tick measurement; encoded bytes exclude any transport; no wire or pacing"
     );
-    profile(false, ticks);
-    profile(true, ticks);
+    println!(
+        "delta_budget={:?}",
+        policy.map(ReplicationPolicy::delta_bytes)
+    );
+    profile(false, ticks, policy);
+    profile(true, ticks, policy);
 }

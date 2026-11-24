@@ -1,4 +1,5 @@
 use flare_sim::impairment::{run, Scenario};
+use flare_sync::ReplicationPolicy;
 
 #[test]
 fn deterministic_virtual_loss_jitter_and_duplicates_converge() {
@@ -8,6 +9,7 @@ fn deterministic_virtual_loss_jitter_and_duplicates_converge() {
         movement_ticks: 180,
         settle_ticks: 60,
         clustered: true,
+        policy: None,
     };
     let first = run(scenario);
     assert_eq!(first, run(scenario));
@@ -23,4 +25,24 @@ fn deterministic_virtual_loss_jitter_and_duplicates_converge() {
     assert_eq!(first.upstream.overflow + first.downstream.overflow, 0);
     assert_eq!(first.host_backpressure + first.ingress_backpressure, 0);
     assert!(first.upstream.peak_pending <= 64 && first.downstream.peak_pending <= 64);
+}
+
+#[test]
+fn budgeted_replication_converges_under_virtual_loss() {
+    let report = run(Scenario {
+        players: 8,
+        entities: 100,
+        movement_ticks: 120,
+        settle_ticks: 60,
+        clustered: true,
+        policy: Some(ReplicationPolicy::new(128).unwrap()),
+    });
+    assert_eq!(report.converged_clients, 8);
+    assert_eq!(
+        report.upstream.overflow
+            + report.downstream.overflow
+            + report.host_backpressure
+            + report.ingress_backpressure,
+        0
+    );
 }

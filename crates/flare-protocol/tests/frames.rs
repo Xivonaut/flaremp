@@ -70,6 +70,7 @@ fn maximum_full_delta_frame_is_bounded() {
     };
     let bytes = encode_snapshot(&snapshot).unwrap();
     assert_eq!(bytes.len(), MAX_FRAME_BYTES);
+    assert_eq!(bytes.len(), snapshot.encoded_bytes());
     assert_eq!(decode_snapshot(&bytes), Ok(snapshot));
 }
 

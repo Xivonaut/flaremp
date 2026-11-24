@@ -62,3 +62,18 @@ Run `cargo run --locked --release -p flare-sim --example impairment_profile -- 1
 | Converged clients after settle | 128 / 128 | 128 / 128 |
 
 Both layouts had 11,033 rejected stale/duplicate commands, zero missing-baseline observations and zero resync requests in this specific pattern. Other regression tests exercise explicit resync and baseline expiration. Convergence means each client has its own entity, all current entry-radius relevant entities selected by the same visibility cap, and all retained entities equal to the authoritative settled world; hysteresis may retain additional valid entities. The test repeats the small scenario and compares identical reports. A finite horizon can retain not-yet-due frames, so delivered count need not equal offered minus loss plus duplicates. The scheduled delay ceiling is 250 ms; tick-boundary delivery rounding can add up to one tick. Production transport, continuous pacing under load, burst loss, reconnect and long soak remain unverified.
+
+## 2026-11-24 UTC — opt-in adaptive delta budget
+
+Compare `host_profile -- 120` (eager) with `host_profile -- 120 1024` (adaptive) on the same local Linux release build, 128 players and 10,000 entities. Each regular delta has at most 1,024 encoded bytes; complete initial/recovery keyframes have a separate 12,837-byte cap. Frame lengths are checked against actual encoded bytes. Immediate consumers acknowledge every frame. The 120-tick dense profile emitted 20,820,714 downstream bytes eager versus 16,927,439 adaptive (18.7% lower); all 128 initial keyframes counted, no extra keyframes or queue overflow. Upstream bytes are unchanged (614,400). The distributed layout is unchanged (983,520 downstream bytes), because its visible change set already fits the budget.
+
+| Layout/mode | P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) | Max delta bytes | Max full bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| Distributed eager | 0.994 | 1.079 | 1.263 | 1.474 | 87 | 287 |
+| Distributed adaptive run 1 | 1.118 | 1.352 | 1.595 | 2.990 | 87 | 287 |
+| Distributed adaptive repeat | 1.056 | 1.246 | 1.599 | 2.324 | 87 | 287 |
+| Clustered eager | 13.691 | 16.819 | 39.683 | 69.254 | 1,851 | 12,837 |
+| Clustered adaptive run 1 | 16.230 | 17.759 | 34.663 | 45.456 | 1,020 | 12,837 |
+| Clustered adaptive repeat | 19.242 | 24.448 | 79.531 | 96.925 | 1,020 | 12,837 |
+
+Dense P99 did not meet the 25 ms target in these runs, even eager on this shared environment. Keep the new scheduler opt-in until repeatable profiling and further optimization; do not treat earlier faster samples as an acceptance gate. The 1,024-byte budget is a regular frame cap, not a total per-second or network byte ceiling. A separate virtual impairment run (`impairment_profile -- 128 10000 120 1024`) converged 128/128 clients in both layouts, latest-view P99 133.334 ms, no overflow, and every delivered delta below its configured cap. That pattern measures snapshot freshness, not the age of the individual deferred entity updates; per-entity freshness under sustained congestion is pending.

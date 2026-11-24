@@ -4,7 +4,7 @@ use flare_core::{
 };
 pub use flare_protocol::ClientMessage as Command;
 use flare_protocol::{decode_client, encode_snapshot, CodecError};
-use flare_sync::{ClientReplica, Snapshot, SpatialIndex};
+use flare_sync::{ClientReplica, ReplicationPolicy, Snapshot, SpatialIndex};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
@@ -131,9 +131,17 @@ pub struct Host {
     world: World,
     peers: BTreeMap<SessionId, Peer>,
     stopped: bool,
+    policy: Option<ReplicationPolicy>,
 }
 
 impl Host {
+    /// Explicitly opt into adaptive replication for this local fixture host.
+    pub fn with_replication_policy(policy: ReplicationPolicy) -> Self {
+        Self {
+            policy: Some(policy),
+            ..Self::default()
+        }
+    }
     pub fn world(&self) -> &World {
         &self.world
     }
@@ -172,7 +180,9 @@ impl Host {
             Peer {
                 commands: command_rx,
                 snapshots: snapshot_tx,
-                replica: ClientReplica::default(),
+                replica: self
+                    .policy
+                    .map_or_else(ClientReplica::default, ClientReplica::with_policy),
             },
         );
         Ok(LocalClient {

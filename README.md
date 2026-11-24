@@ -27,6 +27,15 @@ cargo run --locked --release -p flare-server --example host_profile -- 120
 cargo run --locked --release -p flare-sim --example impairment_profile -- 128 10000 120
 ```
 
+Compare the opt-in adaptive policy with eager replication by passing a steady-state delta-frame byte budget (full recovery keyframes have a separate bounded cap):
+
+```sh
+cargo run --locked --release -p flare-server --example host_profile -- 120 1024
+cargo run --locked --release -p flare-sim --example impairment_profile -- 128 10000 120 1024
+```
+
+Adaptive replication preserves confirmed and already advertised state, prioritizes the controlling entity, checks mandatory removals first, and schedules eligible changes by age and distance. The local host remains eager by default until the adaptive mode consistently meets the tick-budget target. See [performance evidence](docs/performance.md).
+
 The profiles run 128 synthetic players and 10,000 total entities in distributed and clustered layouts. They report simulation/replication tick percentiles, actual encoded frame bytes and virtual-time replication age with deterministic 5% frame loss, jitter up to 250 ms, duplicates and reordering. See [local benchmark results](docs/performance.md) for measured results and limitations. Actual wire bandwidth and network latency remain unmeasured. Linux and Windows CI target the same Rust workspace; artifacts are configured for the headless simulator and local host, not a production client or server.
 
 `flare-core` owns world state and simulation; `flare-sync` owns interest and replication; `flare-protocol` owns the original [versioned fixture frame schema](docs/protocol.md); `flare-server` owns local host scheduling and bounded channels; `flare-sim` is the standalone verification harness. The production network transport, authentication, visual client and scripting runtime are subsequent milestones. See [architecture](docs/architecture.md), [roadmap](ROADMAP.md) and [security](SECURITY.md).

@@ -1,17 +1,20 @@
 //! Original bounded fixture frames. No transport, credentials or game integration.
 use flare_core::{Entity, EntityId, EntityKind, Input, Vec3, WORLD_LIMIT};
-use flare_sync::{Snapshot, MAX_VISIBLE};
+use flare_sync::{
+    Snapshot, MAX_DELTA_FRAME_BYTES, MAX_VISIBLE, REMOVE_BYTES, SNAPSHOT_FRAME_OVERHEAD,
+    UPSERT_BYTES,
+};
 
 pub const VERSION: u16 = 1;
 const MAGIC: [u8; 4] = *b"FLMP";
 const HEADER: usize = 8;
-const SNAPSHOT_PREFIX: usize = 29;
-const ENTITY_BYTES: usize = 25;
+const SNAPSHOT_PREFIX: usize = SNAPSHOT_FRAME_OVERHEAD - HEADER;
+const ENTITY_BYTES: usize = UPSERT_BYTES;
 const INPUT: u8 = 1;
 const ACK: u8 = 2;
 const RESYNC: u8 = 3;
 const SNAPSHOT: u8 = 4;
-pub const MAX_FRAME_BYTES: usize = HEADER + SNAPSHOT_PREFIX + MAX_VISIBLE * (ENTITY_BYTES + 8);
+pub const MAX_FRAME_BYTES: usize = MAX_DELTA_FRAME_BYTES;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ClientMessage {
@@ -202,7 +205,9 @@ pub fn encode_snapshot(snapshot: &Snapshot) -> Result<Vec<u8>, CodecError> {
     validate_snapshot(snapshot)?;
     let mut bytes = header(
         SNAPSHOT,
-        SNAPSHOT_PREFIX + snapshot.upserts.len() * ENTITY_BYTES + snapshot.removes.len() * 8,
+        SNAPSHOT_PREFIX
+            + snapshot.upserts.len() * ENTITY_BYTES
+            + snapshot.removes.len() * REMOVE_BYTES,
     );
     bytes.extend(snapshot.tick.to_le_bytes());
     bytes.push(u8::from(snapshot.baseline.is_some()));
@@ -243,7 +248,7 @@ pub fn decode_snapshot(bytes: &[u8]) -> Result<Snapshot, CodecError> {
     if upsert_count > MAX_VISIBLE || remove_count > MAX_VISIBLE {
         return Err(CodecError::Count);
     }
-    if reader.0.len() != upsert_count * ENTITY_BYTES + remove_count * 8 {
+    if reader.0.len() != upsert_count * ENTITY_BYTES + remove_count * REMOVE_BYTES {
         return Err(CodecError::Length);
     }
     let mut upserts = Vec::with_capacity(upsert_count);
