@@ -1,8 +1,8 @@
 {
-  "updated": "2026-11-24T10:30:40+01:00",
+  "updated": "2026-11-24T11:30:40+01:00",
   "source": "foundation/streaming-core · ROADMAP.md",
-  "localTests": 64,
-  "verification": "64 local Linux tests are reported for this core revision. The exact-commit Rust foundation workflow completed with failure; Linux/Windows CI and artifacts remain unverified. No production client or external network server exists.",
+  "localTests": 66,
+  "verification": "66 local Linux tests are reported for this core revision. The exact-commit Rust foundation workflow completed with failure; Linux/Windows CI and artifacts remain unverified. No production client or external network server exists.",
   "milestones": [
     {
       "id": "M01",
@@ -32,13 +32,13 @@
       "id": "M05",
       "title": "Streaming",
       "status": "code",
-      "detail": "Exact fine-grid interest pruning, dimensions and opt-in adaptive scheduling; local P99 target met in repeated synthetic runs, paced/soak and wire acceptance pending"
+      "detail": "Exact fine-grid interest, dimensions and opt-in adaptive scheduling; 300-tick local wall-clock profiles meet P99 <25 ms, but deadline stability, 72-hour soak and wire acceptance remain pending"
     },
     {
       "id": "M06",
       "title": "World",
       "status": "code",
-      "detail": "Local entities, offline recovery and opt-in asynchronous periodic file checkpoints tested; transactional production database and instance lifecycle pending"
+      "detail": "Local entities, offline recovery and optional periodic file checkpoints; short paced fixture wrote all due revisions; database and instance lifecycle pending"
     },
     {
       "id": "M07",
@@ -95,17 +95,17 @@
       "detail": "Private separate website draft; verification, integration and final acceptance pending"
     }
   ],
-  "coreCommit": "bb28508a31113a3e551586480ee0e03b502c549e",
-  "roadmapBlob": "33cfec78655fc774b9605bd9ebf32aee1ca3bc76",
+  "coreCommit": "91326caac90ae3107ed725b38350e7ad76e75ea9",
+  "roadmapBlob": "980a99c2d8ed5a29a2b2965250c2c234bc56d75b",
   "coreCi": {
     "status": "completed",
     "conclusion": "failure",
-    "runId": "45362098127",
+    "runId": "45371551420",
     "workflow": "Rust foundation"
   },
   "localBenchmark": {
-    "sourceCommit": "bb28508a31113a3e551586480ee0e03b502c549e",
-    "sourceBlob": "5cfa86425d528b0b370eeb1fd5f484406ee7de1c",
+    "sourceCommit": "91326caac90ae3107ed725b38350e7ad76e75ea9",
+    "sourceBlob": "c52788f915b6e62cd7736d8c66e51145f8009b57",
     "scope": "Recorded earlier dense synthetic fixture (fine-grid revision 9559e93), unpaced Linux x86_64 on a shared virtual CPU; 600 ticks, 128 synthetic players, 10,000 total entities. Retained in the current performance report, not rerun for this revision.",
     "ticks": 600,
     "players": 128,
@@ -130,14 +130,89 @@
     "measuredCommit": "9559e938655c58687436b9a205f3e2760fcf880a"
   },
   "localCheckpoint": {
-    "sourceCommit": "bb28508a31113a3e551586480ee0e03b502c549e",
-    "sourceBlob": "5cfa86425d528b0b370eeb1fd5f484406ee7de1c",
+    "sourceCommit": "91326caac90ae3107ed725b38350e7ad76e75ea9",
+    "sourceBlob": "c52788f915b6e62cd7736d8c66e51145f8009b57",
     "docsBlob": "c786de3e22f4e3779394354a4859e42097538543",
-    "scope": "Local Linux x86_64, 100 samples, 10,000 synthetic entities; separate in-memory copy and encoding phases",
+    "scope": "Earlier local Linux x86_64 profile (bb28508), 100 samples, 10,000 synthetic entities; separate in-memory copy and encoding phases; retained in the current report.",
     "copyP99Ms": 0.574,
     "encodeP99Ms": 1.938,
     "restoreP99Ms": 4.44,
     "encodedBytes": 330032,
-    "limitations": "These profile timings exclude disk latency and concurrent replication. A complete local file revision was restored in the controlled shutdown test; database transactions, retention, full-load paced persistence and power-loss guarantees remain unverified."
+    "limitations": "These historical profile timings exclude disk latency and concurrent replication. A later short paced local test wrote all due checkpoints; database transactions, retention, long-duration paced persistence and power-loss guarantees remain unverified.",
+    "measuredCommit": "bb28508a31113a3e551586480ee0e03b502c549e"
+  },
+  "pacedBenchmark": {
+    "sourceCommit": "91326caac90ae3107ed725b38350e7ad76e75ea9",
+    "sourceBlob": "c52788f915b6e62cd7736d8c66e51145f8009b57",
+    "measuredCommit": "91326caac90ae3107ed725b38350e7ad76e75ea9",
+    "scope": "Local synthetic wall-clock-paced profile, 300 ticks per layout (~10 seconds), 128 synthetic clients and 10,000 entities; shared Linux x86_64 virtual CPU, separate consumer. No sockets or game engine.",
+    "ticks": 300,
+    "players": 128,
+    "entities": 10000,
+    "targetP99Ms": 25,
+    "modes": [
+      {
+        "layout": "Distributed",
+        "name": "Eager",
+        "p99Ms": 13.885,
+        "maxMs": 28.647,
+        "viewP99Ms": 17.326,
+        "overruns": 0,
+        "meanHz": 30,
+        "bytes": 2413873
+      },
+      {
+        "layout": "Clustered",
+        "name": "Eager",
+        "p99Ms": 16.347,
+        "maxMs": 19.775,
+        "viewP99Ms": 20.426,
+        "overruns": 0,
+        "meanHz": 30,
+        "bytes": 54257162
+      },
+      {
+        "layout": "Distributed",
+        "name": "Adaptive",
+        "p99Ms": 19.354,
+        "maxMs": 36.429,
+        "viewP99Ms": 21.029,
+        "overruns": 1,
+        "meanHz": 29.89,
+        "bytes": 2415857
+      },
+      {
+        "layout": "Clustered",
+        "name": "Adaptive",
+        "p99Ms": 20.549,
+        "maxMs": 35.17,
+        "viewP99Ms": 21.21,
+        "overruns": 1,
+        "meanHz": 29.894,
+        "bytes": 40252819
+      },
+      {
+        "layout": "Distributed",
+        "name": "Adaptive + checkpoints",
+        "p99Ms": 20.501,
+        "maxMs": 56.044,
+        "viewP99Ms": 21.214,
+        "overruns": 2,
+        "meanHz": 29.719,
+        "bytes": 2418275
+      },
+      {
+        "layout": "Clustered",
+        "name": "Adaptive + checkpoints",
+        "p99Ms": 19.093,
+        "maxMs": 20.568,
+        "viewP99Ms": 20.042,
+        "overruns": 0,
+        "meanHz": 30,
+        "bytes": 40252819
+      }
+    ],
+    "checkpointOutcome": "With periodic checkpoints: each layout wrote 10/10 due revisions; all 128 synthetic clients observed tick 300. Zero host/ingress backpressure and missing snapshots were reported across six scenarios.",
+    "limitations": "Local tick-to-view lag includes simulation and consumer scheduling; it is not network RTT. All six work P99 values were below 25 ms, but occasional deadline overruns occurred. Encoded received bytes are not wire throughput; final observation counts differ. No production network, 72-hour soak, dedicated hardware or engine acceptance."
   }
 }
