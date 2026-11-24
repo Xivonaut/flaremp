@@ -1,6 +1,6 @@
 # FLAREMP Web Experience (private prototype)
 
-Static HTML, CSS and JavaScript; no dependencies or game content. The two world-layer buttons are a browser-local illustrative demo, not a game or server connection. The SDK and mesh illustrations are explicitly planned, not available APIs. Downloads and registry are deliberately not active.
+Static HTML, CSS and JavaScript; no dependencies or game content. The world-layer and interest-radius buttons are browser-local illustrative demos, not a game or server connection. The SDK and mesh illustrations are explicitly planned, not available APIs. Downloads and registry are deliberately not active.
 
 ## Local review
 
@@ -15,10 +15,17 @@ Open `http://127.0.0.1:8080/` locally. The snapshot requires HTTP; no deployment
 
 ## Refreshing status
 
-Read `ROADMAP.md` at the exact head of the core draft PR, and query the workflow runs for the same head. Update `status.json` with a timestamp, exact commit, roadmap blob, current CI conclusion (or no run), source and milestone details. `code` means implementation present, not production ready; `verified` requires the roadmap acceptance gate and recorded exact-commit evidence. Never infer a successful workflow from an empty status list, nor advertise a download absent a verified release. The UI links to the core revision and workflow for authorized repository readers.
+Read `ROADMAP.md` at the exact head of the core draft PR, and query the workflow runs for the same head. Update `status.json` with a timestamp, exact commit, roadmap blob, current CI conclusion (or no run), source and milestone details. `code` means implementation present, not production ready; `verified` requires the roadmap acceptance gate and recorded exact-commit evidence. Never infer a successful workflow from an empty status list, nor advertise a download absent a verified release. The UI links to the core revision and workflow for authorized repository readers. Optional `localBenchmark` data must be sourced from the same core commit and exact `docs/performance.md` blob; remove it if not confirmed. Encoded volume is not wire throughput, and synthetic P99 is not paced server acceptance.
 
 ## Review record, 2026-11-24
 
 - Core revision `87668e5038fa08607cc16d7bc4b9b8ee0be4b214`; roadmap blob `e2f7fe2ce2155a799c23b74fd9587e0f22db1928`.
 - Exact-revision workflow `45345540803`: completed, failure. 53 Linux tests reported by the core roadmap; no production client or external server.
 - Website validation with Node v24.22.3: `node --test check.mjs` passed 4/4 tests (schema, navigation targets, status/evidence render, dimension and motion controls, missing-snapshot fallback). Synthetic DOM only; real-browser rendering and mobile visuals remain unverified.
+
+## Review record, 2026-11-24 09:30 CET
+
+- Core revision `9559e938655c58687436b9a205f3e2760fcf880a`; roadmap blob `640c35c26819a5d6e17cb66150521470fb87040e`; performance report blob `df1539856592abf5320654956ff51b2129dcbd53`.
+- Exact-revision workflow `45353366648`: completed, failure. 57 Linux tests reported by the core roadmap. M15 has code in separate draft; no milestone is formally verified.
+- Local benchmark panel describes only the documented 600-tick dense synthetic run, including worst-tick limits; concept radius buttons are independent of the actual core or benchmark.
+- Website validation: `node --test check.mjs` passed 6/6 tests covering schema, navigation, status and evidence, motion, both concept interactions, failure fallback and rejection of a benchmark attached to a different core revision. Visual browser QA remains pending.
