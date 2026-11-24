@@ -42,3 +42,23 @@ The `host_profile -- 120` harness now exercises the original v1 codec in both di
 | Clustered | 14.268 | 15.520 | 16.163 | 36.226 | 614,400 | 20,820,714 |
 
 Each client submitted 4,800 encoded upstream bytes over the run (inputs and ACKs). Downstream per-client range was 7,440–7,690 bytes distributed and 121,464–217,700 bytes clustered. At a hypothetical 30 ticks/s these counts correspond to mean application-frame rates of roughly 9.6 kbit/s upstream, 15.4 kbit/s distributed downstream and 325.3 kbit/s clustered downstream. These are derived rates, not measured wire throughput. Backpressure count was zero in both layouts; promptly drained synthetic consumers are not a packet-loss test. Clustered maximum exceeded the nominal 33.3 ms deadline; P99 did not. Encoded budgets, adaptation, packet loss and network latency remain pending.
+
+## 2026-11-24 UTC — deterministic virtual impairment and state age
+
+Run `cargo run --locked --release -p flare-sim --example impairment_profile -- 128 10000 120`. Both original synthetic layouts use 128 independent local clients and 10,000 entities, 120 virtual movement ticks followed by 60 settle ticks. Every twentieth offered original frame per direction is lost (phases vary by client), selected frames are duplicated, and scheduled delay varies deterministically from 0 to 250,000 µs; delivery is polled at the 30 Hz tick boundary. The actual observed age of an applied snapshot uses its source tick, so delayed stale frames do not count as applied latency. Latest-view age is sampled for every client/tick that has a view, including ticks with no new applied snapshot. No-view samples are counted separately. This is not a measurement of wall-clock network RTT, random Internet loss or transport throughput.
+
+| Metric | Distributed | Clustered |
+|---|---:|---:|
+| Downstream offered / lost original frames | 23,040 / 1,152 | 23,040 / 1,152 |
+| Upstream offered / lost original frames | 25,045 / 1,254 | 25,045 / 1,254 |
+| Downstream duplicated frames | 597 | 597 |
+| Applied / stale snapshots | 9,685 / 12,299 | 9,685 / 12,299 |
+| Applied age P50 / P95 / P99 (ms) | 0 / 66.667 / 133.333 | 0 / 66.667 / 133.333 |
+| Latest-view age P50 / P95 / P99 (ms) | 33.334 / 100.000 / 133.334 | 33.334 / 100.000 / 133.334 |
+| Latest-view max age (ms) | 166.667 | 166.667 |
+| No-view samples at startup | 24 | 24 |
+| Peak upstream / downstream pending frames per link | 9 / 6 | 9 / 6 |
+| Queue overflow / host or ingress backpressure | 0 / 0 | 0 / 0 |
+| Converged clients after settle | 128 / 128 | 128 / 128 |
+
+Both layouts had 11,033 rejected stale/duplicate commands, zero missing-baseline observations and zero resync requests in this specific pattern. Other regression tests exercise explicit resync and baseline expiration. Convergence means each client has its own entity, all current entry-radius relevant entities selected by the same visibility cap, and all retained entities equal to the authoritative settled world; hysteresis may retain additional valid entities. The test repeats the small scenario and compares identical reports. A finite horizon can retain not-yet-due frames, so delivered count need not equal offered minus loss plus duplicates. The scheduled delay ceiling is 250 ms; tick-boundary delivery rounding can add up to one tick. Production transport, continuous pacing under load, burst loss, reconnect and long soak remain unverified.

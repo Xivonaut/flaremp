@@ -7,3 +7,5 @@ publish.workspace = true
 [dependencies]
 flare-core = { path = "../flare-core" }
 flare-sync = { path = "../flare-sync" }
+flare-protocol = { path = "../flare-protocol" }
+flare-server = { path = "../flare-server" }

@@ -39,6 +39,8 @@ jobs:
         run: cargo +stable run --locked --release -p flare-sim --example load_profile -- 5
       - name: Synthetic bounded-host load-profile smoke test
         run: cargo +stable run --locked --release -p flare-server --example host_profile -- 5
+      - name: Virtual impairment smoke test
+        run: cargo +stable run --locked --release -p flare-sim --example impairment_profile -- 2 100 60
       - uses: actions/upload-artifact@v4
         with:
           name: flare-sim-${{ matrix.artifact }}

@@ -1,0 +1,290 @@
+//! Virtual-time frame delivery: no sockets, external addresses, or wall-clock waits.
+use flare_core::{
+    AccountId, CharacterId, ConnectionId, Input, Vec3, MAX_ENTITIES, MAX_PLAYERS, TICK_HZ,
+};
+use flare_protocol::{decode_snapshot, encode_client, MAX_FRAME_BYTES};
+use flare_server::{Command, FrameError, Host, LocalClient};
+use flare_sync::{ApplyStatus, ClientReplica, ClientView, SpatialIndex};
+use std::collections::BTreeMap;
+
+const MAX_PENDING: usize = 64;
+const MAX_DELAY_US: u64 = 250_000;
+const DELAYS_US: [u64; 7] = [MAX_DELAY_US, 0, 125_000, 50_000, 200_000, 100_000, 0];
+
+fn time_us(tick: u64) -> u64 {
+    tick * 1_000_000 / u64::from(TICK_HZ)
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LinkStats {
+    pub offered: u64,
+    pub lost: u64,
+    pub duplicated: u64,
+    pub delivered: u64,
+    pub overflow: u64,
+    pub peak_pending: usize,
+}
+
+impl LinkStats {
+    fn merge(&mut self, other: Self) {
+        self.offered += other.offered;
+        self.lost += other.lost;
+        self.duplicated += other.duplicated;
+        self.delivered += other.delivered;
+        self.overflow += other.overflow;
+        self.peak_pending = self.peak_pending.max(other.peak_pending);
+    }
+}
+
+struct Link {
+    phase: u64,
+    ordinal: u64,
+    pending: BTreeMap<(u64, u64), Vec<u8>>,
+    stats: LinkStats,
+}
+
+impl Link {
+    fn new(phase: u64) -> Self {
+        Self {
+            phase,
+            ordinal: 0,
+            pending: BTreeMap::new(),
+            stats: LinkStats::default(),
+        }
+    }
+
+    fn schedule(&mut self, due: u64, bytes: Vec<u8>) {
+        if self.pending.len() >= MAX_PENDING {
+            self.stats.overflow += 1;
+            return;
+        }
+        self.ordinal += 1;
+        self.pending.insert((due, self.ordinal), bytes);
+        self.stats.peak_pending = self.stats.peak_pending.max(self.pending.len());
+    }
+
+    fn offer(&mut self, now: u64, bytes: Vec<u8>) {
+        assert!(bytes.len() <= MAX_FRAME_BYTES);
+        self.stats.offered += 1;
+        let n = self.stats.offered + self.phase;
+        if n.is_multiple_of(20) {
+            self.stats.lost += 1;
+            return;
+        }
+        let delay = DELAYS_US[n as usize % DELAYS_US.len()];
+        if n.is_multiple_of(37) {
+            self.stats.duplicated += 1;
+            self.schedule(now + (delay + 1_000).min(MAX_DELAY_US), bytes.clone());
+        }
+        self.schedule(now + delay, bytes);
+    }
+
+    fn take_due(&mut self, now: u64) -> Vec<Vec<u8>> {
+        let mut due = Vec::new();
+        while self
+            .pending
+            .first_key_value()
+            .is_some_and(|((when, _), _)| *when <= now)
+        {
+            let (_, bytes) = self.pending.pop_first().expect("nonempty due queue");
+            self.stats.delivered += 1;
+            due.push(bytes);
+        }
+        due
+    }
+}
+
+struct Peer {
+    endpoint: LocalClient,
+    up: Link,
+    down: Link,
+    view: ClientView,
+    last_resync: Option<u64>,
+    latest_tick: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scenario {
+    pub players: usize,
+    pub entities: usize,
+    pub movement_ticks: u64,
+    pub settle_ticks: u64,
+    pub clustered: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ImpairmentReport {
+    pub upstream: LinkStats,
+    pub downstream: LinkStats,
+    pub applied: u64,
+    pub stale: u64,
+    pub missing_baseline: u64,
+    pub resync_requests: u64,
+    pub rejected_commands: u64,
+    pub host_backpressure: u64,
+    pub ingress_backpressure: u64,
+    pub latency_p50_us: u64,
+    pub latency_p95_us: u64,
+    pub latency_p99_us: u64,
+    pub latency_max_us: u64,
+    pub freshness_p50_us: u64,
+    pub freshness_p95_us: u64,
+    pub freshness_p99_us: u64,
+    pub freshness_max_us: u64,
+    pub no_view_samples: u64,
+    pub converged_clients: usize,
+}
+
+fn position(i: usize, clustered: bool) -> Vec3 {
+    let spacing = if clustered { 1.0 } else { 100.0 };
+    Vec3::new((i % 100) as f32 * spacing, (i / 100) as f32 * spacing, 0.0)
+}
+
+fn percentile(sorted: &[u64], p: usize) -> u64 {
+    if sorted.is_empty() {
+        0
+    } else {
+        sorted[(sorted.len() * p).div_ceil(100) - 1]
+    }
+}
+
+/// Runs a finite, deterministic original local scenario. A single virtual tick is the delivery polling boundary.
+pub fn run(scenario: Scenario) -> ImpairmentReport {
+    assert!((1..=MAX_PLAYERS).contains(&scenario.players));
+    assert!((scenario.players..=MAX_ENTITIES).contains(&scenario.entities));
+    assert!(scenario.movement_ticks <= 3_600 && (60..=600).contains(&scenario.settle_ticks));
+    let mut host = Host::default();
+    let mut peers = Vec::with_capacity(scenario.players);
+    for i in 0..scenario.players {
+        let id = i as u64 + 1;
+        let at = if scenario.clustered {
+            i
+        } else {
+            i * scenario.entities / scenario.players
+        };
+        let endpoint = host
+            .admit_fixture(
+                AccountId(id),
+                ConnectionId(id),
+                CharacterId(id),
+                0,
+                position(at, scenario.clustered),
+            )
+            .unwrap();
+        peers.push(Peer {
+            endpoint,
+            up: Link::new(id * 3),
+            down: Link::new(id * 7),
+            view: ClientView::default(),
+            last_resync: None,
+            latest_tick: None,
+        });
+    }
+    for i in scenario.players..scenario.entities {
+        host.spawn_fixture_object(0, position(i, scenario.clustered))
+            .unwrap();
+    }
+    let mut report = ImpairmentReport::default();
+    let mut latency = Vec::new();
+    let mut freshness = Vec::new();
+    let end_tick = scenario.movement_ticks + scenario.settle_ticks;
+    for tick in 1..=end_tick {
+        let now = time_us(tick);
+        for peer in &mut peers {
+            if tick <= scenario.movement_ticks {
+                peer.up.offer(
+                    now,
+                    encode_client(Command::Input(Input {
+                        sequence: tick,
+                        x: 1.0,
+                        y: 0.0,
+                    }))
+                    .unwrap(),
+                );
+            }
+            for frame in peer.up.take_due(now) {
+                match peer.endpoint.try_submit_frame(&frame) {
+                    Ok(()) => {}
+                    Err(FrameError::Backpressure) => report.ingress_backpressure += 1,
+                    Err(error) => panic!("fixture has invalid endpoint: {error:?}"),
+                }
+            }
+        }
+        let tick_report = host.tick_once().unwrap();
+        report.rejected_commands += tick_report.rejected as u64;
+        report.host_backpressure += tick_report.backpressure as u64;
+        assert_eq!(tick_report.sent, peers.len());
+        for peer in &mut peers {
+            peer.down
+                .offer(now, peer.endpoint.try_receive_frame().unwrap());
+            for frame in peer.down.take_due(now) {
+                let snapshot = decode_snapshot(&frame).unwrap();
+                match peer.view.apply_status(&snapshot) {
+                    ApplyStatus::Applied => {
+                        report.applied += 1;
+                        latency.push(now - time_us(snapshot.tick));
+                        peer.latest_tick = Some(snapshot.tick);
+                        peer.up.offer(
+                            now,
+                            encode_client(Command::Acknowledge(snapshot.tick)).unwrap(),
+                        );
+                    }
+                    ApplyStatus::Stale => report.stale += 1,
+                    ApplyStatus::MissingBaseline => {
+                        report.missing_baseline += 1;
+                        if peer.last_resync.is_none_or(|last| tick - last >= 8) {
+                            report.resync_requests += 1;
+                            peer.last_resync = Some(tick);
+                            peer.up.offer(now, encode_client(Command::Resync).unwrap());
+                        }
+                    }
+                    ApplyStatus::InvalidSnapshot => panic!("invalid fixture snapshot"),
+                }
+            }
+            if let Some(latest) = peer.latest_tick {
+                freshness.push(now - time_us(latest));
+            } else {
+                report.no_view_samples += 1;
+            }
+        }
+    }
+    let index = SpatialIndex::build(host.world());
+    for peer in &peers {
+        report.upstream.merge(peer.up.stats);
+        report.downstream.merge(peer.down.stats);
+        let own = host
+            .world()
+            .session(peer.endpoint.session())
+            .unwrap()
+            .entity;
+        let expected = ClientReplica::default()
+            .snapshot(&index, peer.endpoint.session())
+            .unwrap();
+        // A settled view must include all currently relevant entry-radius entities;
+        // previously visible entities may legitimately persist in the hysteresis band.
+        if peer.view.entities().is_some_and(|state| {
+            state.contains_key(&own)
+                && expected
+                    .upserts
+                    .iter()
+                    .all(|entity| state.get(&entity.id) == Some(entity))
+                && state
+                    .iter()
+                    .all(|(id, entity)| host.world().entities().get(id) == Some(entity))
+        }) {
+            report.converged_clients += 1;
+        }
+    }
+    latency.sort_unstable();
+    report.latency_p50_us = percentile(&latency, 50);
+    report.latency_p95_us = percentile(&latency, 95);
+    report.latency_p99_us = percentile(&latency, 99);
+    report.latency_max_us = latency.last().copied().unwrap_or(0);
+    freshness.sort_unstable();
+    report.freshness_p50_us = percentile(&freshness, 50);
+    report.freshness_p95_us = percentile(&freshness, 95);
+    report.freshness_p99_us = percentile(&freshness, 99);
+    report.freshness_max_us = freshness.last().copied().unwrap_or(0);
+    host.shutdown();
+    report
+}

@@ -28,6 +28,8 @@ name = "flare-sim"
 version = "0.1.0"
 dependencies = [
  "flare-core",
+ "flare-protocol",
+ "flare-server",
  "flare-sync",
 ]
 
