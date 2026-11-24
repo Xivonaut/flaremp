@@ -1,7 +1,73 @@
-use flare_client::{PredictionError, ResumeError, ResumedPresentation};
+use flare_client::{
+    CorrectionMode, PredictionError, ResumeError, ResumedPresentation, SmoothedPresentation,
+    SmoothingPolicy,
+};
 use flare_core::*;
 use flare_server::{Command, Host};
 use flare_sync::ReplicationPolicy;
+
+#[test]
+fn reconnect_discards_active_render_offset_from_the_previous_endpoint() {
+    let mut host = Host::default().with_reconnect_grace(30).unwrap();
+    let client = host
+        .admit_fixture(
+            AccountId(1),
+            ConnectionId(1),
+            CharacterId(1),
+            0,
+            Vec3::default(),
+        )
+        .unwrap();
+    let session = client.session();
+    let own = host.world().session(session).unwrap().entity;
+    host.tick_once().unwrap();
+    let first = client.try_receive().unwrap();
+    let mut old =
+        SmoothedPresentation::from_full_snapshot(own, &first, SmoothingPolicy::default()).unwrap();
+    for sequence in 1..=2 {
+        let input = Input {
+            sequence,
+            x: 1.0,
+            y: 0.0,
+        };
+        old.predictor.predict(input).unwrap();
+        client.try_submit(Command::Input(input)).unwrap();
+    }
+    client.try_submit(Command::Acknowledge(first.tick)).unwrap();
+    host.tick_once().unwrap();
+    let delta = client.try_receive().unwrap();
+    assert!(old.view.apply(&delta));
+    let result = old
+        .predictor
+        .reconcile(
+            old.view.entities().unwrap()[&own],
+            delta.tick,
+            delta.last_input,
+        )
+        .unwrap();
+    assert_eq!(result.mode, CorrectionMode::Blended);
+    assert!(old.predictor.residual_distance() > 0.0);
+    drop(client);
+    host.tick_once().unwrap();
+    let resumed = host
+        .resume_fixture(session, AccountId(1), CharacterId(1), ConnectionId(2))
+        .unwrap();
+    host.tick_once().unwrap();
+    let full = resumed.try_receive().unwrap();
+    let fresh =
+        SmoothedPresentation::from_full_snapshot(own, &full, SmoothingPolicy::default()).unwrap();
+    assert_eq!(
+        fresh.predictor.predicted_position(),
+        host.world().entities()[&own].position
+    );
+    assert_eq!(
+        fresh.predictor.render_position(),
+        fresh.predictor.predicted_position()
+    );
+    assert_eq!(fresh.predictor.residual_distance(), 0.0);
+    assert_eq!(fresh.predictor.acknowledged_sequence(), 2);
+    assert_eq!(fresh.predictor.pending_count(), 0);
+}
 
 #[test]
 fn reconnect_rebuilds_presentation_from_full_authoritative_snapshot() {

@@ -1,5 +1,5 @@
 //! Virtual-time frame delivery: no sockets, external addresses, or wall-clock waits.
-use flare_client::{Predictor, RemoteScene};
+use flare_client::{CorrectionMode, RemoteScene, SmoothedPredictor, SmoothingPolicy};
 use flare_core::{
     AccountId, CharacterId, ConnectionId, EntityId, Input, Vec3, MAX_ENTITIES, MAX_PLAYERS, TICK_HZ,
 };
@@ -7,6 +7,7 @@ use flare_protocol::{decode_snapshot, encode_client, MAX_FRAME_BYTES};
 use flare_server::{Command, FrameError, Host, LocalClient};
 use flare_sync::{ApplyStatus, ClientReplica, ClientView, ReplicationPolicy, SpatialIndex};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 const MAX_PENDING: usize = 64;
 const MAX_DELAY_US: u64 = 250_000;
@@ -103,7 +104,7 @@ struct Peer {
     last_resync: Option<u64>,
     latest_tick: Option<u64>,
     own: EntityId,
-    prediction: Option<Predictor>,
+    prediction: Option<SmoothedPredictor>,
     remote_scene: Option<RemoteScene>,
 }
 
@@ -141,6 +142,11 @@ pub struct ImpairmentReport {
     pub predicted_converged_clients: usize,
     pub prediction_corrections: u64,
     pub max_correction_mm: u64,
+    pub blended_corrections: u64,
+    pub snapped_corrections: u64,
+    pub max_visual_jump_mm: u64,
+    pub peak_render_residual_mm: u64,
+    pub displayed_converged_clients: usize,
     pub peak_pending_inputs: usize,
     pub peak_remote_tracks: usize,
 }
@@ -195,7 +201,15 @@ fn run_inner(scenario: Scenario, predict: bool) -> ImpairmentReport {
             .unwrap();
         let own = host.world().session(endpoint.session()).unwrap().entity;
         let prediction = if predict {
-            Some(Predictor::new(host.world().entities()[&own], 0, 0).unwrap())
+            Some(
+                SmoothedPredictor::new(
+                    host.world().entities()[&own],
+                    0,
+                    0,
+                    SmoothingPolicy::default(),
+                )
+                .unwrap(),
+            )
         } else {
             None
         };
@@ -222,6 +236,9 @@ fn run_inner(scenario: Scenario, predict: bool) -> ImpairmentReport {
     for tick in 1..=end_tick {
         let now = time_us(tick);
         for peer in &mut peers {
+            if let Some(predictor) = &mut peer.prediction {
+                predictor.advance_frame(Duration::from_micros(now - time_us(tick - 1)));
+            }
             if tick <= scenario.movement_ticks || predict {
                 let input = Input {
                     sequence: tick,
@@ -274,11 +291,22 @@ fn run_inner(scenario: Scenario, predict: bool) -> ImpairmentReport {
                             let correction = predictor
                                 .reconcile(own, snapshot.tick, snapshot.last_input)
                                 .unwrap();
-                            let mm = (correction.distance * 1_000.0).round() as u64;
+                            let mm = (correction.prediction.distance * 1_000.0).round() as u64;
                             if mm > 0 {
                                 report.prediction_corrections += 1;
                             }
                             report.max_correction_mm = report.max_correction_mm.max(mm);
+                            match correction.mode {
+                                CorrectionMode::Unchanged => {}
+                                CorrectionMode::Blended => report.blended_corrections += 1,
+                                _ => report.snapped_corrections += 1,
+                            }
+                            report.max_visual_jump_mm = report
+                                .max_visual_jump_mm
+                                .max((correction.visual_jump * 1_000.0).round() as u64);
+                            report.peak_render_residual_mm = report
+                                .peak_render_residual_mm
+                                .max((predictor.residual_distance() * 1_000.0).round() as u64);
                         }
                         if let Some(scene) = &mut peer.remote_scene {
                             scene.sync(&peer.view).unwrap();
@@ -315,8 +343,11 @@ fn run_inner(scenario: Scenario, predict: bool) -> ImpairmentReport {
         report.downstream.merge(peer.down.stats);
         let own = peer.own;
         if let Some(predictor) = &peer.prediction {
-            if predictor.position() == host.world().entities()[&own].position {
+            if predictor.predicted_position() == host.world().entities()[&own].position {
                 report.predicted_converged_clients += 1;
+            }
+            if predictor.render_position() == host.world().entities()[&own].position {
+                report.displayed_converged_clients += 1;
             }
         }
         let expected = ClientReplica::default()

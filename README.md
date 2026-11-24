@@ -18,7 +18,7 @@ cargo run --locked -p flare-server -- --ticks 30
 cargo run --locked -p flare-client --bin flare-client-fixture
 ```
 
-The host has independent in-process synthetic client channels, per-session work budgets and snapshot backpressure, a 30 Hz monotonic clock, and a controlled stop API. It does not open network sockets or accept game clients. The local client fixture demonstrates client prediction, authoritative reconciliation and remote interpolation without a real game or external network. Linux is the primary server target; Windows is the primary future client target and is included in the portable fixture CI matrix.
+The host has independent in-process synthetic client channels, per-session work budgets and snapshot backpressure, a 30 Hz monotonic clock, and a controlled stop API. It does not open network sockets or accept game clients. The [local client fixture](docs/client-presentation.md) demonstrates prediction, authoritative reconciliation, bounded display-only correction smoothing and remote interpolation without a real game or external network. Linux is the primary server target; Windows is the primary future client target and is included in the portable fixture CI matrix.
 
 Original dynamic vehicle/NPC fixtures support server-issued, generation-fenced movement leases with controlled handover, expiry, disconnect recovery and validated local inputs. This is a typed in-process capability only; the v1 wire format is unchanged and no real game physics or external ownership transport is present.
 

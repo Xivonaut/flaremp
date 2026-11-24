@@ -60,9 +60,12 @@ fn presentation_prediction_reconciles_after_lost_and_coalesced_inputs() {
     let report = run_prediction(scenario);
     assert_eq!(report, run_prediction(scenario));
     assert_eq!(report.predicted_converged_clients, 8);
+    assert_eq!(report.displayed_converged_clients, 8);
     assert_eq!(report.converged_clients, 8);
     assert!(report.prediction_corrections > 0);
     assert!(report.max_correction_mm > 0);
+    assert!(report.blended_corrections > 0);
+    assert!(report.peak_render_residual_mm <= 2_001);
     assert!(report.peak_pending_inputs <= flare_client::MAX_PENDING_INPUTS);
     assert!(report.peak_remote_tracks > 0 && report.peak_remote_tracks < flare_sync::MAX_VISIBLE);
     assert_eq!(

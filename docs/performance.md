@@ -231,3 +231,23 @@ After introducing metadata format 2 and package-version tags, the same 300-tick 
 After adding the explicit SDK data-only program loader (startup only), the unchanged built-in resource profile was repeated for regression: distributed 1.326/1.631/2.552/3.727 ms P50/P95/P99/max, clustered 5.883/8.242/16.079/35.370 ms. Exact encoded counts and resource operation/output counts were unchanged; zero resource faults or backpressure. The clustered maximum exceeded the 33.3 ms deadline despite P99 below 25 ms. This is an unpaced, shared-host sample, not sustained pacing acceptance, a measurement of arbitrary mod workloads or a new wire/RSS measurement.
 
 After adding the offline SHA-256 lock/staging tool (outside the server tick), the unchanged built-in 300-tick release regression measured distributed 1.357/1.629/1.884/3.540 ms P50/P95/P99/max and clustered 5.933/8.048/9.705/14.047 ms. Exact encoded counts (2,418,275 / 54,347,719 downstream bytes, 1,536,000 upstream per layout) and resource counts were preserved, with zero faults/backpressure. No causal performance improvement, real transport, new memory or soak acceptance is inferred.
+
+## 2026-11-24 UTC — render-only local correction smoothing
+
+`cargo run --locked --release -p flare-sim --example prediction_profile -- 128 10000 1024` now includes `SmoothedPredictor`, default 120 ms linear display offset decay and maximum correction/residual of 2.0 original units. Each layout has 120 movement and 60 neutral settle ticks, identical deterministic virtual 5% packet loss pattern, 0–250 ms scheduled delay, duplicates/reordering and bounded 1,024-byte regular deltas. Render time advances at the 30 Hz virtual poll boundary; no actual display, wall-clock jitter, network transmission or FPS measurement.
+
+| Metric | Distributed | Clustered |
+|---|---:|---:|
+| Logical prediction corrections | 4,029 | 4,029 |
+| Maximum logical correction (original units) | 1.400 | 1.400 |
+| Blended corrections | 4,029 | 4,029 |
+| Deliberate snap corrections | 0 | 0 |
+| Max instantaneous reconciliation display jump (rounded to 0.001 units) | 0.000 | 0.000 |
+| Peak display residual to prediction (original units) | 1.400 | 1.400 |
+| Final authoritative view, prediction and display convergence | 128/128 each | 128/128 each |
+| Peak pending inputs / remote tracks per client | 11 / 9 | 11 / 511 |
+| Latest-view P99 age (virtual ms) | 133.334 | 133.334 |
+
+Each layout offered/lost 32,725/1,638 upstream and 23,040/1,152 downstream frames, applied 9,685 and rejected 12,299 stale snapshots; no missing baselines, resync requests, queue overflow or backpressure. Reconciliation displacement is measured immediately before/after applying a snapshot, not total frame-to-frame displacement, ordinary movement or user-visible latency. The zero value is rounded at the profile's measurement resolution. Large/discontinuous corrections intentionally snap, demonstrated separately by regression tests. The final displayed position equals the authoritative world after settling. This is presentation correctness evidence only. See [client presentation](client-presentation.md).
+
+The unchanged server resource profile (`resource_profile -- 300`) was also repeated locally: distributed P50/P95/P99/max 1.445/1.981/2.562/5.516 ms; clustered 5.896/6.776/7.215/9.662 ms. Exact encoded frame counts and resource counts unchanged, no resource faults/backpressure. Client smoothing is not in the server tick; no speedup, new RSS or production deadline acceptance is inferred.

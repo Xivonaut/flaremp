@@ -26,6 +26,7 @@ fn main() {
         });
         println!("synthetic prediction layout={} players={players} entities={entities} report={report:?}", if clustered { "clustered" } else { "distributed" });
         assert_eq!(report.predicted_converged_clients, players);
+        assert_eq!(report.displayed_converged_clients, players);
         assert_eq!(report.converged_clients, players);
         assert_eq!(
             report.upstream.overflow
