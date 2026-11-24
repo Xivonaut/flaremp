@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 const ENTER_RADIUS: f32 = 180.0;
 const EXIT_RADIUS: f32 = 210.0;
-const CELL_SIZE: f32 = 210.0;
+// Power-of-two cell size keeps integer cell boundaries exact at world coordinates.
+const CELL_SIZE: f32 = 16.0;
+const QUERY_SPAN: i32 = 14; // ceil(EXIT_RADIUS / CELL_SIZE)
 pub const MAX_VISIBLE: usize = 512;
 // Shared with the original v1 fixture codec: 8-byte header and 29-byte prefix.
 pub const SNAPSHOT_FRAME_OVERHEAD: usize = 37;
@@ -69,50 +71,69 @@ pub struct ClientReplica {
     selected_at: BTreeMap<EntityId, u64>,
 }
 
-type Cell = (u32, i32, i32);
+type Rows<'world> = BTreeMap<(u32, i32), BTreeMap<i32, Vec<&'world Entity>>>;
 
 pub struct SpatialIndex<'world> {
     world: &'world World,
-    cells: BTreeMap<Cell, Vec<&'world Entity>>,
+    rows: Rows<'world>,
 }
 
-fn cell(entity: &Entity) -> Cell {
+fn cell(entity: &Entity) -> (u32, i32, i32) {
     (
         entity.dimension,
-        (entity.position.x / CELL_SIZE).floor() as i32,
-        (entity.position.y / CELL_SIZE).floor() as i32,
+        (f64::from(entity.position.x) / f64::from(CELL_SIZE)).floor() as i32,
+        (f64::from(entity.position.y) / f64::from(CELL_SIZE)).floor() as i32,
     )
+}
+
+fn axis_gap(position: f32, index: i32) -> f32 {
+    let min = index as f32 * CELL_SIZE;
+    let max = min + CELL_SIZE;
+    if position < min {
+        min - position
+    } else if position > max {
+        position - max
+    } else {
+        0.0
+    }
 }
 
 impl<'world> SpatialIndex<'world> {
     pub fn build(world: &'world World) -> Self {
-        let mut cells: BTreeMap<Cell, Vec<&Entity>> = BTreeMap::new();
+        let mut rows = Rows::new();
         for entity in world.entities().values() {
-            cells.entry(cell(entity)).or_default().push(entity);
+            let (dimension, x, y) = cell(entity);
+            rows.entry((dimension, x))
+                .or_default()
+                .entry(y)
+                .or_default()
+                .push(entity);
         }
-        Self { world, cells }
+        Self { world, rows }
     }
 
     fn relevant(&self, observer: &Entity, visible: &BTreeSet<EntityId>) -> State {
         let (dimension, x, y) = cell(observer);
-        let mut candidates = Vec::new();
+        let mut candidates = Vec::with_capacity(MAX_VISIBLE);
         let enter_squared = ENTER_RADIUS * ENTER_RADIUS;
         let exit_squared = EXIT_RADIUS * EXIT_RADIUS;
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                if let Some(entities) = self.cells.get(&(dimension, x + dx, y + dy)) {
-                    for &entity in entities {
-                        let distance = observer.position.distance_squared(entity.position);
-                        // Only candidates in the hysteresis band need a set lookup.
-                        if distance <= enter_squared
-                            || (distance <= exit_squared && visible.contains(&entity.id))
-                        {
-                            candidates.push((distance, entity));
-                        }
-                    }
+        // Enumerate occupied rows/cells only. Their 2D lower bounds are conservative
+        // for the original 3D distance, including negative coordinates and cell edges.
+        let mut nearby = Vec::new();
+        for (&(_, cx), row) in self
+            .rows
+            .range((dimension, x - QUERY_SPAN)..=(dimension, x + QUERY_SPAN))
+        {
+            let dx = axis_gap(observer.position.x, cx);
+            for (&cy, entities) in row.range(y - QUERY_SPAN..=y + QUERY_SPAN) {
+                let dy = axis_gap(observer.position.y, cy);
+                let lower = dx * dx + dy * dy;
+                if lower <= exit_squared {
+                    nearby.push((lower, entities));
                 }
             }
         }
+        nearby.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
         let priority = |a: &(f32, &Entity), b: &(f32, &Entity)| {
             // The controlled player must always be included even on a crowded spawn point.
             (a.1.id != observer.id)
@@ -120,9 +141,26 @@ impl<'world> SpatialIndex<'world> {
                 .then_with(|| a.0.total_cmp(&b.0))
                 .then_with(|| a.1.id.cmp(&b.1.id))
         };
-        if candidates.len() > MAX_VISIBLE {
-            candidates.select_nth_unstable_by(MAX_VISIBLE, priority);
-            candidates.truncate(MAX_VISIBLE);
+        let mut cutoff = exit_squared;
+        for (lower, entities) in nearby {
+            // Strict comparison: equal-distance candidates may win the stable ID tie.
+            if lower > cutoff {
+                break;
+            }
+            for &entity in entities {
+                let distance = observer.position.distance_squared(entity.position);
+                if distance <= cutoff
+                    && (distance <= enter_squared
+                        || (distance <= exit_squared && visible.contains(&entity.id)))
+                {
+                    candidates.push((distance, entity));
+                }
+            }
+            if candidates.len() >= MAX_VISIBLE {
+                let (_, worst, _) = candidates.select_nth_unstable_by(MAX_VISIBLE - 1, priority);
+                cutoff = worst.0;
+                candidates.truncate(MAX_VISIBLE);
+            }
         }
         candidates
             .into_iter()
@@ -143,9 +181,11 @@ impl ClientReplica {
         if self.acknowledged.as_ref().is_some_and(|(t, _)| tick <= *t) {
             return false;
         }
-        if let Some((_, state)) = self.sent.iter().find(|(t, _)| *t == tick) {
-            self.acknowledged = Some((tick, state.clone()));
-            self.sent.retain(|(t, _)| *t > tick);
+        if let Some(index) = self.sent.iter().position(|(t, _)| *t == tick) {
+            // Move the exact retained state into the confirmed baseline instead of
+            // cloning it; older entries can no longer be acknowledged.
+            self.sent.drain(..index);
+            self.acknowledged = self.sent.pop_front();
             return true;
         }
         false
@@ -434,5 +474,183 @@ impl ClientView {
         }
         self.latest = Some((snapshot.tick, state));
         ApplyStatus::Applied
+    }
+}
+
+#[cfg(test)]
+mod spatial_tests {
+    use super::*;
+    use flare_core::{AccountId, CharacterId, ConnectionId, Input, Vec3, MAX_ENTITIES};
+
+    // Independent brute-force oracle: no index, lower bounds, early exit or partial sort.
+    fn reference(world: &World, observer: Entity, visible: &BTreeSet<EntityId>) -> State {
+        let mut candidates: Vec<_> = world
+            .entities()
+            .values()
+            .filter_map(|entity| {
+                let distance = observer.position.distance_squared(entity.position);
+                (entity.dimension == observer.dimension
+                    && (distance <= ENTER_RADIUS * ENTER_RADIUS
+                        || (distance <= EXIT_RADIUS * EXIT_RADIUS && visible.contains(&entity.id))))
+                .then_some((distance, *entity))
+            })
+            .collect();
+        candidates.sort_by(|a, b| {
+            (a.1.id != observer.id)
+                .cmp(&(b.1.id != observer.id))
+                .then_with(|| a.0.total_cmp(&b.0))
+                .then_with(|| a.1.id.cmp(&b.1.id))
+        });
+        candidates.truncate(MAX_VISIBLE);
+        candidates.into_iter().map(|(_, e)| (e.id, e)).collect()
+    }
+
+    fn join(world: &mut World, id: u64, dimension: u32, position: Vec3) -> SessionId {
+        world
+            .join(
+                AccountId(id),
+                ConnectionId(id),
+                CharacterId(id),
+                dimension,
+                position,
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn pruned_grid_matches_full_scan_at_capacity_over_motion_and_hysteresis() {
+        let mut world = World::default();
+        let mut sessions = Vec::new();
+        for (i, (dim, position)) in [
+            (0, Vec3::new(-16.0, 0.0, 0.0)),
+            (0, Vec3::new(0.0, 0.0, 0.0)),
+            (0, Vec3::new(15.999_999, -16.0, 18.0)),
+            (0, Vec3::new(-19_999.5, -19_999.5, 0.0)),
+            (1, Vec3::new(0.0, 0.0, 0.0)),
+            (2, Vec3::new(19_999.5, 19_999.5, 0.0)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            sessions.push((
+                join(&mut world, i as u64 + 1, dim, position),
+                BTreeSet::new(),
+            ));
+        }
+        // Deterministic dense, spaced, elevated, negative and edge-coordinate fixtures.
+        let mut seed = 0x1234_5678u32;
+        let mut coordinate = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed % 40_001) as f32 / 100.0 - 200.0
+        };
+        for i in sessions.len()..MAX_ENTITIES {
+            let (dim, position) = match i % 5 {
+                0 => (
+                    0,
+                    Vec3::new(coordinate() / 5.0, coordinate() / 5.0, coordinate() / 20.0),
+                ),
+                1 => (
+                    0,
+                    Vec3::new(coordinate(), coordinate(), coordinate() / 10.0),
+                ),
+                2 => (
+                    1,
+                    Vec3::new(coordinate(), coordinate(), coordinate() / 10.0),
+                ),
+                3 => (
+                    0,
+                    Vec3::new(
+                        -20_000.0 + coordinate().abs(),
+                        -20_000.0 + coordinate().abs(),
+                        0.0,
+                    ),
+                ),
+                _ => (
+                    2,
+                    Vec3::new(
+                        20_000.0 - coordinate().abs(),
+                        20_000.0 - coordinate().abs(),
+                        0.0,
+                    ),
+                ),
+            };
+            world.spawn_object(dim, position).unwrap();
+        }
+        for step in 1..=12 {
+            for (session, _) in &sessions {
+                world
+                    .move_input(
+                        *session,
+                        Input {
+                            sequence: step,
+                            x: 1.0,
+                            y: -0.5,
+                        },
+                    )
+                    .unwrap();
+            }
+            world.step();
+            let index = SpatialIndex::build(&world);
+            for (session, visible) in &mut sessions {
+                let observer = world.entities()[&world.session(*session).unwrap().entity];
+                let expected = reference(&world, observer, visible);
+                let actual = index.relevant(&observer, visible);
+                assert_eq!(actual, expected, "session {session:?}, tick {step}");
+                *visible = expected.keys().copied().collect();
+            }
+        }
+    }
+
+    #[test]
+    fn ties_across_cells_keep_own_entity_and_stable_id_order() {
+        let mut world = World::default();
+        // All candidate distances equal the squared distance to each of four grid points.
+        for i in 0..1200 {
+            let point = match i % 4 {
+                0 => Vec3::new(16.0, 0.0, 0.0),
+                1 => Vec3::new(-16.0, 0.0, 0.0),
+                2 => Vec3::new(0.0, 16.0, 0.0),
+                _ => Vec3::new(0.0, -16.0, 0.0),
+            };
+            world.spawn_object(0, point).unwrap();
+        }
+        // Own identity has a higher ID than every other entity.
+        let session = join(&mut world, 1, 0, Vec3::default());
+        let observer = world.entities()[&world.session(session).unwrap().entity];
+        let index = SpatialIndex::build(&world);
+        let visible = BTreeSet::new();
+        let actual = index.relevant(&observer, &visible);
+        assert_eq!(actual, reference(&world, observer, &visible));
+        assert_eq!(actual.len(), MAX_VISIBLE);
+        assert!(actual.contains_key(&observer.id));
+        assert!(actual.contains_key(&EntityId(511)));
+        assert!(!actual.contains_key(&EntityId(512)));
+    }
+
+    #[test]
+    fn exact_entry_exit_and_z_boundaries_match_oracle() {
+        let mut world = World::default();
+        let session = join(&mut world, 1, 0, Vec3::new(-16.0, 0.0, 0.0));
+        let observer = world.entities()[&world.session(session).unwrap().entity];
+        let at_entry = world.spawn_object(0, Vec3::new(-196.0, 0.0, 0.0)).unwrap();
+        let at_exit = world.spawn_object(0, Vec3::new(194.0, 0.0, 0.0)).unwrap();
+        let beyond_exit = world.spawn_object(0, Vec3::new(194.001, 0.0, 0.0)).unwrap();
+        let elevated = world.spawn_object(0, Vec3::new(-16.0, 0.0, 211.0)).unwrap();
+        let other = world.spawn_object(1, observer.position).unwrap();
+        let tiny = world
+            .spawn_object(0, Vec3::new(-f32::from_bits(1), 0.0, 0.0))
+            .unwrap();
+        let index = SpatialIndex::build(&world);
+        let visible = BTreeSet::from([at_exit, beyond_exit, elevated, other]);
+        let actual = index.relevant(&observer, &visible);
+        assert_eq!(actual, reference(&world, observer, &visible));
+        for id in [observer.id, at_entry, at_exit, tiny] {
+            assert!(actual.contains_key(&id));
+        }
+        for id in [beyond_exit, elevated, other] {
+            assert!(!actual.contains_key(&id));
+        }
+        let empty = BTreeSet::new();
+        assert!(!index.relevant(&observer, &empty).contains_key(&at_exit));
     }
 }

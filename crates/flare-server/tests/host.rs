@@ -31,6 +31,28 @@ fn input(sequence: u64) -> Command {
 }
 
 #[test]
+fn profiled_tick_preserves_unprofiled_reports_and_snapshots() {
+    let mut normal = Host::default();
+    let mut profiled = Host::default();
+    let a = admit(&mut normal, 1);
+    let b = admit(&mut profiled, 1);
+    for seq in 1..=5 {
+        a.try_submit(input(seq)).unwrap();
+        b.try_submit(input(seq)).unwrap();
+        let expected = normal.tick_once().unwrap();
+        let (actual, _phases) = profiled.tick_once_profiled().unwrap();
+        assert_eq!(actual, expected);
+        let first = a.try_receive().unwrap();
+        let second = b.try_receive().unwrap();
+        assert_eq!(first, second);
+        a.try_submit(Command::Acknowledge(first.tick)).unwrap();
+        b.try_submit(Command::Acknowledge(second.tick)).unwrap();
+    }
+    profiled.shutdown();
+    assert_eq!(profiled.tick_once_profiled(), Err(HostError::Stopped));
+}
+
+#[test]
 fn local_endpoint_handover_fences_queued_commands_and_replicates_authoritative_motion() {
     let mut host = Host::default();
     let a = admit(&mut host, 1);

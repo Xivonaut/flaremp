@@ -139,6 +139,15 @@ pub struct TickReport {
     pub expired: usize,
 }
 
+/// Opt-in timing samples for local profiling. No wall-clock reads in the normal tick path.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TickPhases {
+    pub commands: Duration,
+    pub simulation: Duration,
+    pub spatial_index: Duration,
+    pub replication: Duration,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RunReport {
     pub ticks: u64,
@@ -384,9 +393,30 @@ impl Host {
 
     /// Executes one unpaced, deterministic simulation step. No blocking I/O or waits.
     pub fn tick_once(&mut self) -> Result<TickReport, HostError> {
+        self.tick_once_inner::<false>().map(|(report, _)| report)
+    }
+
+    pub fn tick_once_profiled(&mut self) -> Result<(TickReport, TickPhases), HostError> {
+        self.tick_once_inner::<true>()
+    }
+
+    fn tick_once_inner<const PROFILE: bool>(
+        &mut self,
+    ) -> Result<(TickReport, TickPhases), HostError> {
         if self.stopped {
             return Err(HostError::Stopped);
         }
+        let mut last = PROFILE.then(Instant::now);
+        let mut mark = || {
+            last.as_mut()
+                .map(|previous| {
+                    let now = Instant::now();
+                    let elapsed = now.duration_since(*previous);
+                    *previous = now;
+                    elapsed
+                })
+                .unwrap_or_default()
+        };
         let mut report = TickReport::default();
         let mut disconnected = Vec::new();
         for (&session, peer) in &mut self.peers {
@@ -433,10 +463,13 @@ impl Host {
             self.disconnect_fixture(session).expect("known peer");
             report.disconnected += 1;
         }
+        let commands = mark();
         self.world.step();
         report.expired = self.expire_suspended();
         report.tick = self.world.tick();
+        let simulation = mark();
         let index = SpatialIndex::build(&self.world);
+        let spatial_index = mark();
         for (&session, peer) in &mut self.peers {
             let snapshot = peer
                 .replica
@@ -456,7 +489,16 @@ impl Host {
             self.disconnect_fixture(session).expect("known peer");
             report.disconnected += 1;
         }
-        Ok(report)
+        let replication = mark();
+        Ok((
+            report,
+            TickPhases {
+                commands,
+                simulation,
+                spatial_index,
+                replication,
+            },
+        ))
     }
 
     /// Fixed-rate local host loop. Stop flag/limit checked between ticks; no catch-up burst.

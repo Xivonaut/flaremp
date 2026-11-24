@@ -130,3 +130,37 @@ Repeated 120-tick host profiles on the reconnect build (same original layouts, g
 | Clustered adaptive | 20.390 | 26.563 | 41.775 | 102.962 | 16,927,439 |
 
 Both dense P99 values exceeded 25 ms in this shared environment; no stable timing acceptance or speedup is claimed. All encoded counts match previous runs and no backpressure occurred. Re-running the 128-player/10,000-entity budgeted prediction profile yielded the same virtual loss/jitter convergence (128/128 clients in both layouts, 4,029 corrections, maximum 1.400 original units, 11 pending inputs peak, latest-view P99 133.334 ms, zero queue overflow). The impairment harness does not simulate actual socket reconnect or network authentication.
+
+## 2026-11-24 UTC — exact cell pruning and baseline move
+
+Same local Linux x86_64 shared AMD EPYC 9V74 environment. Before/after the spatial change, run `cargo run --locked --release -p flare-server --example host_profile -- 120` and repeat with `120 1024`. The instrumented host now reports individual phases; command processing includes ACK handling, simulation includes session expiry, spatial index covers rebuild, and replication includes interest query, staging/diff and output queue. Percentiles are per phase and must not be added. Codec consumers remain outside the tick timing.
+
+| Layout/mode | Version | P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) |
+|---|---|---:|---:|---:|---:|
+| Distributed eager | Coarse grid / cloned ACK | 1.036 | 1.437 | 1.583 | 1.712 |
+| Distributed adaptive | Coarse grid / cloned ACK | 1.102 | 1.274 | 1.841 | 2.119 |
+| Clustered eager | Coarse grid / cloned ACK | 13.725 | 16.270 | 17.277 | 34.717 |
+| Clustered adaptive | Coarse grid / cloned ACK | 18.799 | 22.598 | 30.338 | 32.489 |
+| Distributed eager | Fine grid / moved ACK, run 1 | 1.326 | 1.562 | 2.012 | 2.737 |
+| Distributed adaptive | Fine grid / moved ACK, run 1 | 1.425 | 1.861 | 2.351 | 3.048 |
+| Clustered eager | Fine grid / moved ACK, run 1 | 5.786 | 6.603 | 8.375 | 75.296 |
+| Clustered adaptive | Fine grid / moved ACK, run 1 | 9.469 | 11.819 | 12.528 | 15.039 |
+| Distributed eager | Fine grid / moved ACK, run 2 | 1.314 | 1.926 | 5.326 | 45.395 |
+| Distributed adaptive | Fine grid / moved ACK, run 2 | 1.345 | 1.426 | 1.507 | 1.651 |
+| Clustered eager | Fine grid / moved ACK, run 2 | 5.888 | 7.208 | 10.385 | 15.817 |
+| Clustered adaptive | Fine grid / moved ACK, run 2 | 9.190 | 11.105 | 13.518 | 70.902 |
+
+In run 1, dense phase P50 (ms) changed from command 1.103 to 0.234 and replication 12.494 to 5.273 (eager); adaptive command 1.808 to 0.479 and replication 16.814 to 8.691. Distributed eager grid rebuild P50 increased from 0.745 to 0.965 ms, an explicit trade-off. Peak RSS for run 1, measured via Linux `getrusage(RUSAGE_CHILDREN)` of the direct profile executable (both layouts in one process), was 9,708 KiB eager and 14,296 KiB adaptive; this is not per-client memory, baseline comparison or a soak test.
+
+All 120-tick frame and event counts match prior runs: upstream 614,400 in each layout/mode; distributed downstream 983,520; clustered eager 20,820,714 vs adaptive 16,927,439 bytes (18.7% lower). Maximum adaptive delta 1,020 bytes; full keyframe 12,837 bytes. Zero backpressure. The original loss/jitter prediction profile still converges 128/128 in each layout with all previous deterministic report values unchanged.
+
+A longer 600-tick run (same 128 players/10,000 entities, 20 seconds of simulated time, not wall-clock paced):
+
+| Layout/mode | P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) | Downstream bytes |
+|---|---:|---:|---:|---:|---:|
+| Distributed eager | 1.426 | 1.975 | 2.499 | 4.173 | 4,804,194 |
+| Distributed adaptive | 1.388 | 1.629 | 2.710 | 27.048 | 4,804,194 |
+| Clustered eager | 6.361 | 8.318 | 12.689 | 59.606 | 147,496,980 |
+| Clustered adaptive | 11.970 | 15.638 | 19.688 | 47.101 | 79,180,405 |
+
+The longer dense adaptive run reduces encoded downstream volume by 46.3% compared with eager, with zero backpressure and 1,020-byte max regular delta. Both layouts/modes met P99 <25 ms in these local repeats; max tick duration still exceeded 33.3 ms in some runs. The implementation stays opt-in adaptive until representative hardware, paced load/soak, wire budgets and cross-platform CI provide evidence. These are original synthetic workloads, not game or network throughput.

@@ -44,6 +44,7 @@ fn profile(clustered: bool, ticks: usize, policy: Option<ReplicationPolicy>) {
             .unwrap();
     }
     let mut samples = Vec::with_capacity(ticks);
+    let mut phase_samples: [Vec<u128>; 4] = std::array::from_fn(|_| Vec::with_capacity(ticks));
     let mut upserts = 0usize;
     let mut removals = 0usize;
     let mut full_snapshots = 0usize;
@@ -64,8 +65,16 @@ fn profile(clustered: bool, ticks: usize, policy: Option<ReplicationPolicy>) {
             client.try_submit_frame(&bytes).unwrap();
         }
         let start = Instant::now();
-        let report = host.tick_once().unwrap();
+        let (report, phases) = host.tick_once_profiled().unwrap();
         samples.push(start.elapsed().as_micros());
+        for (samples, duration) in phase_samples.iter_mut().zip([
+            phases.commands,
+            phases.simulation,
+            phases.spatial_index,
+            phases.replication,
+        ]) {
+            samples.push(duration.as_micros());
+        }
         assert_eq!(report.sent, clients.len());
         assert_eq!(report.rejected, 0);
         backpressure += report.backpressure;
@@ -97,6 +106,18 @@ fn profile(clustered: bool, ticks: usize, policy: Option<ReplicationPolicy>) {
     let downstream_total: usize = downstream.iter().sum();
     println!("encoded_frame_bytes upstream_total={} downstream_total={} upstream_per_client_min={} upstream_per_client_max={} downstream_per_client_min={} downstream_per_client_max={}", upstream_total, downstream_total, upstream.iter().min().unwrap(), upstream.iter().max().unwrap(), downstream.iter().min().unwrap(), downstream.iter().max().unwrap());
     println!("frame_limits max_delta={max_delta} max_full={max_full}");
+    for (name, mut samples) in ["commands", "simulation", "spatial_index", "replication"]
+        .into_iter()
+        .zip(phase_samples)
+    {
+        samples.sort_unstable();
+        println!(
+            "phase={name} p50_us={} p95_us={} p99_us={}",
+            percentile(&samples, 50),
+            percentile(&samples, 95),
+            percentile(&samples, 99)
+        );
+    }
     host.shutdown();
 }
 
