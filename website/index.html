@@ -457,6 +457,16 @@
 <div class="version-copy"><span class="badge">Local synthetic fixture</span><h3>Only the world<br><em>you need.</em></h3><p>The asynchronous client placeholder scheduler separates desired visibility from preparation and activation. Outdated work is discarded before it becomes visible.</p><p class="bench-note">This is an original local presentation fixture, not asset downloading, engine integration or an FPS measurement.</p></div>
 <div class="version-visual"><div class="version-label">CLIENT PLACEHOLDER LIFECYCLE <span>CONCEPT</span></div><div class="version-nodes"><div class="version-node"><small>DESIRED</small><strong>Relevant entity</strong><span class="version-value">Queued</span></div><div class="version-node"><small>PREPARE</small><strong>Local worker</strong><span class="version-value">Bounded</span></div><div class="version-node"><small>ACTIVATE</small><strong>Current view</strong><span class="version-value">Visible</span></div></div><div class="version-cables" aria-hidden="true"><i></i><i></i><i></i></div><div class="version-gate"><span class="version-result">ONLY CURRENT WORK ACTIVATES</span><small>Stale completions are discarded</small></div><p class="version-foot">Actual asset files and renderer are not involved.</p></div>
 </article>
+<article class="inspector-story" id="inspector-concept" data-inspector-view="local" aria-labelledby="inspector-title">
+<div class="inspector-copy"><span class="badge">Local Studio precursor</span><h3 id="inspector-title">See every resource.<br><em>Know its pulse.</em></h3><p>An opt-in local fixture can report one bounded sample per selected resource: elapsed time, logical bytes, completed work and inert outputs.</p><div class="switcher" role="group" aria-label="Resource inspector concept view"><button type="button" class="control" data-inspector="local" aria-pressed="true">Local inspector</button><button type="button" class="control" data-inspector="future" aria-pressed="false">Planned profiler</button></div><p id="inspector-caption" class="demo-caption" aria-live="polite">Implemented local precursor: bounded per-resource fixture samples. No history, remote administration or live CPU/RAM/network profiler.</p></div>
+<div class="inspector-console" aria-hidden="true">
+<div class="inspector-top"><span>FLARE / RESOURCE PULSE</span><i></i><small>LOCAL FIXTURE</small></div>
+<div class="inspector-scan"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="inspector-resources"><div class="inspector-row"><span>fixture-world</span><b></b><small>elapsed · logical</small></div><div class="inspector-row"><span>fixture-ui</span><b></b><small>work · output</small></div><div class="inspector-row"><span>synthetic-demo</span><b></b><small>generation · state</small></div></div>
+<div class="inspector-future"><strong>PRODUCTION PROFILER</strong><span>CPU</span><span>RAM</span><span>NETWORK</span><small>PLANNED · NOT CONNECTED</small></div>
+<div class="inspector-foot">ORIGINAL MONITORING CONCEPT · NOT LIVE TELEMETRY</div>
+</div>
+</article>
 <article class="persistence-story">
 <div class="persistence-copy">
 <span class="badge">Local fixture · file recovery</span>

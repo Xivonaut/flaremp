@@ -228,6 +228,24 @@ test('placeholder lifecycle distinguishes local preparation from production asse
   assert.match(html,/Actual asset files and renderer are not involved/);
 });
 
+test('resource inspector concept separates the local precursor from the planned profiler',()=>{
+  const source=script.slice(script.indexOf('// Browser-local Studio illustration'),script.indexOf('const dimensionButtons='));
+  const root={dataset:{inspectorView:'local'}},caption={};
+  const button=key=>({dataset:{inspector:key},attrs:{},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,fn){this[k]=fn}});
+  const buttons=['local','future','invalid'].map(button),ids={'#inspector-concept':root,'#inspector-caption':caption};
+  runInNewContext(source,{document:{querySelector:s=>ids[s],querySelectorAll:()=>buttons}});
+  buttons[1].click();assert.equal(root.dataset.inspectorView,'future');assert.equal(buttons[1].attrs['aria-pressed'],'true');assert.match(caption.textContent,/not implemented/);
+  buttons[2].click();assert.equal(root.dataset.inspectorView,'future');
+  assert.match(html,/RESOURCE PULSE/);assert.match(html,/NOT LIVE TELEMETRY/);assert.match(html,/No history, remote administration or live CPU\/RAM\/network profiler/);
+  assert.match(css,/@keyframes inspector-pulse/);assert.match(css,/\.pause-motion \.inspector-scan i/);
+});
+
+test('resource inspector evidence renders exact local samples and rejects stale data',async()=>{
+  const {ids}=simulate();await flush();const evidence=snapshot.resourceInspectorEvidence;
+  if(evidence){const panel=ids['#status'].children.find(x=>x.className==='benchmark inspector-panel');assert.ok(panel);const cards=panel.children.find(x=>x.className==='inspector-evidence-grid');assert.equal(cards.children.length,evidence.resources.length);assert.ok(panel.children.some(x=>x.textContent===evidence.limitations));assert.ok(panel.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/performance.md')));assert.ok(evidence.profiles.some(x=>x.maxMs>33.333));}
+  const data={...snapshot,resourceInspectorEvidence:{...snapshot.resourceInspectorEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark inspector-panel'));
+});
+
 test('creator section distinguishes all three planned package targets from available fixtures',()=>{
   assert.match(html,/id="creator-platform-title"/);
   assert.match(html,/<h4>Gamemodes<\/h4>/);
