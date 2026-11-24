@@ -1,4 +1,5 @@
 //! Presentation-only client components for original synthetic fixtures.
+pub mod diagnostic_readout;
 pub mod diagnostics;
 pub mod entity_stream;
 mod presentation_clock;

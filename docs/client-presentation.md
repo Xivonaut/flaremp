@@ -75,3 +75,17 @@ An independent [local asset transfer/cache fixture](asset-streaming.md) now exer
 The two fixed-size rings allocate no heap; recording is constant work besides the existing fixed-cost predictor gauge. Reports sort copies of at most 120 values and should be refreshed at a lower rate than rendering. Reports are read-only and contain no individual entity identifiers, addresses or payloads. No new external interface, upload, logging, actual renderer/GPU measurements, process RSS, audio or authenticated network telemetry exists. The headless client fixture prints a report with simulated frame timestamps and measured local presentation elapsed work; no real FPS or transport latency is inferred. Graphical overlay and native resource-cache attribution remain planned.
 
 Run `cargo test --locked -p flare-client --test diagnostics` and `cargo run --locked -p flare-client --bin flare-client-fixture`.
+
+### Native terminal readout and versioned diagnostic report
+
+The original headless fixture now prints a grouped human-readable local console report (frame timing, snapshot outcomes, corrections and last-recorded presentation gauges) instead of a Rust debug dump. Missing observations are shown as `not observed`, distinct from a measured zero. Frame intervals use simulated caller timestamps, work uses local elapsed measurements; snapshot bytes are codec-size estimates, and acceptance age is not RTT. The presentation gauges describe the last recorded frame, not the later settled render position in the demo.
+
+```sh
+cargo run --locked -p flare-client --bin flare-client-fixture
+cargo run --locked -p flare-client --bin flare-client-fixture -- --diagnostics-json
+cargo run --locked -p flare-client --bin flare-client-fixture -- --help
+```
+
+`--diagnostics-json` emits exactly one JSON object to stdout: `schema_version: 1`, explicit scope and timing sources, nearest-rank percentile objects in integer microseconds, local acceptance age, accepted tick, snapshot/correction counters, last recorded presentation and stream gauges. Optional observations are `null`; invalid nonfinite distances are defensively emitted as `null`. The report is intended as a local adapter precursor for an eventual graphical client overlay; no file/network upload, actual FPS, real latency, or game engine is involved. Unknown or combined CLI arguments return exit code 2 before starting the fixture. Formatting runs only on demand, outside frame recording.
+
+Local verification: four new tests cover empty/zero observations, JSON defensive formatting, actual CLI outputs and help/invalid arguments. A Node JSON parser also verified the real fixture output (schema 1, four applied snapshots, one visible placeholder). No graphical client acceptance is claimed.

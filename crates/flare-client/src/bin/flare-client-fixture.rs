@@ -1,3 +1,4 @@
+use flare_client::diagnostic_readout::{FixtureJson, FixtureReadout};
 use flare_client::diagnostics::Diagnostics;
 use flare_client::entity_stream::{
     Completion, EntityStream, LoadResult, StreamAction, StreamPolicy,
@@ -11,6 +12,19 @@ use flare_sync::{ApplyStatus, ClientReplica, ClientView, SpatialIndex};
 use std::time::{Duration, Instant};
 
 fn main() {
+    let mut args = std::env::args_os().skip(1);
+    let json = match (args.next(), args.next()) {
+        (None, None) => false,
+        (Some(arg), None) if arg == "--diagnostics-json" => true,
+        (Some(arg), None) if arg == "--help" => {
+            println!("FLAREMP local client fixture (no game or network)\nUsage: flare-client-fixture [--diagnostics-json | --help]");
+            return;
+        }
+        _ => {
+            eprintln!("Usage: flare-client-fixture [--diagnostics-json | --help]");
+            std::process::exit(2);
+        }
+    };
     let mut world = World::default();
     let own_session = world
         .join(
@@ -134,10 +148,14 @@ fn main() {
     let midpoint = predictor.advance_frame(Duration::from_millis(60));
     predictor.advance_frame(Duration::from_millis(60));
     assert_eq!(predictor.render_position(), predictor.predicted_position());
-    println!("FLAREMP local client fixture (no game or network): predicted_x={} display_before={} display_halfway={} display_settled={} remote_interpolated_x={}", predictor.predicted_position().x, before.x, midpoint.x, predictor.render_position().x, interpolated.x);
     let report = diagnostics.report(now).unwrap();
     assert_eq!(report.snapshots.applied, 4);
     assert_eq!(report.corrections.blended, 1);
     assert_eq!(report.presentation.unwrap().stream.visible, 1);
-    println!("local diagnostics (virtual frame interval, measured CPU-side elapsed work; not FPS or wire): {report:?}");
+    if json {
+        println!("{}", FixtureJson(&report));
+    } else {
+        println!("FLAREMP local client fixture (no game or network): predicted_x={} display_before={} display_halfway={} display_settled={} remote_interpolated_x={}", predictor.predicted_position().x, before.x, midpoint.x, predictor.render_position().x, interpolated.x);
+        print!("{}", FixtureReadout(&report));
+    }
 }
