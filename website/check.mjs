@@ -6,7 +6,8 @@ import {runInNewContext} from 'node:vm';
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
 const html=read('index.html');
 const snapshot=JSON.parse(read('status.json'));
-const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const script=read('site.js');
+const css=read('site.css');
 
 test('status snapshot has unique, explicit milestones and revision evidence',()=>{
   assert.equal(snapshot.milestones.length,15);
@@ -23,7 +24,9 @@ test('navigation targets exist and motion fallback is present',()=>{
   const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
   assert.equal(ids.length,new Set(ids).size);
   for(const link of html.matchAll(/href="#([^"]+)"/g))assert.ok(ids.includes(link[1]),link[1]);
-  assert.match(html,/prefers-reduced-motion/);
+  assert.match(css,/prefers-reduced-motion/);
+  assert.match(html,/<link rel="stylesheet" href="\.\/site\.css">/);
+  assert.match(html,/<script src="\.\/site\.js" defer><\/script>/);
   assert.match(html,/No affiliation with Rockstar Games/);
   assert.doesNotMatch(html,/<(?:script|img)[^>]+(?:src)="https?:\/\//i);
 });
@@ -41,7 +44,7 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
   const syncs=['predict','reconcile','interpolate'].map(d=>Object.assign(new Element('button'),{dataset:{sync:d}}));
   const meshes=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{mesh:d}}));
-  const sdks=['preflight','runtime'].map(d=>Object.assign(new Element('button'),{dataset:{sdk:d}}));
+  const sdks=['preflight','lifecycle','runtime'].map(d=>Object.assign(new Element('button'),{dataset:{sdk:d}}));
   const classes=new Set();
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
@@ -133,9 +136,18 @@ test('transport evidence distinguishes local implementation, planned adapter and
 });
 
 test('resource demo separates local preflight and planned runtime',async()=>{
-  const {ids,sdks}=simulate();await flush();sdks[1].events.click();assert.equal(ids['#sdk-demo'].dataset.phase,'runtime');assert.equal(sdks[1].attrs['aria-pressed'],'true');assert.match(ids['#sdk-caption'].textContent,/not available/);sdks[0].events.click();assert.equal(ids['#sdk-demo'].dataset.phase,'preflight');assert.match(ids['#sdk-caption'].textContent,/nothing is executed or activated/);
+  const {ids,sdks}=simulate();await flush();sdks[2].events.click();assert.equal(ids['#sdk-demo'].dataset.phase,'runtime');assert.equal(sdks[2].attrs['aria-pressed'],'true');assert.match(ids['#sdk-caption'].textContent,/not available/);sdks[0].events.click();assert.equal(ids['#sdk-demo'].dataset.phase,'preflight');assert.match(ids['#sdk-caption'].textContent,/nothing is executed or activated/);
 });
 test('resource evidence displays declared budgets and ordered metadata, never actual usage',async()=>{
   const {ids}=simulate();await flush();if(snapshot.resourceEvidence){const r=ids['#status'].children.find(x=>x.className==='benchmark resource-panel');assert.ok(r);const order=r.children.find(x=>x.className==='plan-order');assert.deepEqual(order.children.map(x=>x.textContent),snapshot.resourceEvidence.order);assert.ok(r.children.some(x=>x.textContent===snapshot.resourceEvidence.limits));assert.ok(r.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/resources.md')));}
   const data={...snapshot,resourceEvidence:{...snapshot.resourceEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark resource-panel'));
+});
+
+test('bounded local lifecycle is separate from preflight and planned script engine',async()=>{
+  const {ids,sdks}=simulate();await flush();sdks[1].events.click();assert.equal(ids['#sdk-demo'].dataset.phase,'lifecycle');assert.equal(sdks[1].attrs['aria-pressed'],'true');assert.match(ids['#sdk-caption'].textContent,/not a general script engine/);
+  if(snapshot.lifecycleEvidence){const panel=ids['#status'].children.find(x=>x.className==='benchmark lifecycle-panel');assert.ok(panel);assert.ok(panel.children.some(x=>x.textContent===snapshot.lifecycleEvidence.limits));assert.ok(panel.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/resources.md')));}
+  const {ids:stale}=simulate({data:{...snapshot,lifecycleEvidence:{...snapshot.lifecycleEvidence,sourceCommit:'0'.repeat(40)}}});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark lifecycle-panel'));
+});
+test('dashboard section links target only actually rendered sections',async()=>{
+  const {ids}=simulate();await flush();const children=ids['#status'].children,jump=children.find(x=>x.className==='status-jump');assert.ok(jump);assert.ok(jump.children.length>=1);for(const link of jump.children)assert.ok(children.some(x=>'#'+x.id===link.href));
 });

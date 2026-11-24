@@ -1,6 +1,6 @@
 # FLAREMP Web Experience (private prototype)
 
-Static HTML, CSS and JavaScript; no dependencies or game content. The world-layer, interest-radius, synchronization-stage and planned mesh buttons are browser-local illustrative demos, not a game or server connection. The SDK and mesh illustrations are explicitly planned, not available APIs. Downloads and registry are deliberately not active.
+Static HTML (`index.html`), stylesheet (`site.css`) and JavaScript (`site.js`); no dependencies or game content. The world-layer, interest-radius, synchronization-stage and planned mesh buttons are browser-local illustrative demos, not a game or server connection. The SDK visualization separates local metadata/lifecycle fixtures from a planned public SDK and script engine. Mesh is explicitly planned. Downloads and registry are deliberately not active.
 
 ## Local review
 
@@ -57,3 +57,10 @@ Read `ROADMAP.md` at the exact head of the core draft PR, and query the workflow
 - New stage-driven SDK concept, exact documented fixture resource order and declared (not measured/enforced) budget evidence. Reallife vision illustrated with original SVG graphics and explicitly marked planned.
 - Historical performance numbers and transport evidence remain pinned to the latest source documents and their original measurement revisions. Resource preflight links require GitHub repository access.
 - Local validation: `node --test check.mjs` passed 16/16. Internal desktop Chrome preview showed the SDK phase change, planned/not-implemented caption, original Reallife feature cards, exact snapshot and resource order/budget values. Visually checked the three new sections and stopped the preview. Prior narrow CSS-width checks still apply to the earlier revision; new sections need a narrow-device recheck and full accessibility audit.
+
+## Review record, 2026-11-24 14:30 CET
+
+- Core revision `97b0778e9107b1927c898b276a6476e8184e71a6`; roadmap blob `74dabd2c0cbd6e4740598e42ab602dcdae6c850c`; resource contract blob `6d2b68deda0b3adcfeb7e4817e4e1f3626ca7508`. Exact-revision CI workflow `45400476435`: completed, failure; 92 Linux tests reported by the core roadmap.
+- SDK illustration now distinguishes metadata preflight, local fixed-operation lifecycle, and planned production runtime. New lifecycle panel explains bounded logical work and transactional replacement without advertising third-party execution or real CPU/RSS isolation.
+- Separated markup, local stylesheet and deferred client script; no framework or external dependency. Dashboard jump links are generated only for present evidence panels, and desktop navigation is sticky while narrow navigation stays in flow.
+- Local validation: `node --check site.js` and `node --test check.mjs` passed (18/18 tests). Internal Chrome preview successfully loaded the separated assets, rendered the exact snapshot, and confirmed the lifecycle phase switch and a dashboard jump with the sticky header. Fixed-width 390px and 320px browser frames had 375px/305px usable widths and matching document widths after status render; visually checked lifecycle and narrow hero. Preview stopped. Real-device testing and full accessibility audit remain pending.
