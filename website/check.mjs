@@ -31,6 +31,18 @@ test('navigation targets exist and motion fallback is present',()=>{
   assert.doesNotMatch(html,/<(?:script|img)[^>]+(?:src)="https?:\/\//i);
 });
 
+test('cinematic title and client/server simulations stay explicitly conceptual',()=>{
+  assert.match(html,/<div class="hero-vi" aria-hidden="true">VI<\/div>/);
+  assert.match(html,/<h1>FLARE<span>MP<\/span><\/h1>/);
+  assert.match(html,/CLIENT PRESENTATION \/ CONCEPT/);
+  assert.match(html,/AUTHORITATIVE LOOP \/ CONCEPT/);
+  assert.match(html,/GTA VI integration conditional on an authorized interface/);
+  assert.match(html,/no game integration yet/);
+  assert.match(css,/\.scan-wave\{[^}]*animation:/);
+  assert.match(css,/\.server-wire span::before\{[^}]*animation:/);
+  assert.match(css,/\.pause-motion \*::after/);
+});
+
 function simulate({failure=false,reduced=false,data=snapshot}={}){
   class Element{
     constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.attrs={};this.events={};this.style={};}
