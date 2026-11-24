@@ -1,8 +1,8 @@
 {
-  "updated": "2026-11-24T12:30:40+01:00",
+  "updated": "2026-11-24T13:30:46+01:00",
   "source": "foundation/streaming-core · ROADMAP.md",
-  "localTests": 75,
-  "verification": "75 local Linux tests are reported for this core revision. The exact-commit Rust foundation workflow completed with failure; Linux/Windows CI and artifacts remain unverified. No production client or external network server exists.",
+  "localTests": 85,
+  "verification": "85 local Linux tests are reported for this core revision. The exact-commit Rust foundation workflow completed with failure; Linux/Windows CI and artifacts remain unverified. No production client or external network server exists.",
   "milestones": [
     {
       "id": "M01",
@@ -50,13 +50,13 @@
       "id": "M08",
       "title": "Guard",
       "status": "code",
-      "detail": "Local validation and fenced ownership; production authentication pending"
+      "detail": "Local validation, fenced ownership and declarative resource grants/budget validation; authentication, runtime enforcement and administrative audit pending"
     },
     {
       "id": "M09",
       "title": "SDK",
-      "status": "planned",
-      "detail": "Typed resources, manifests and configurable gamemodes"
+      "status": "code",
+      "detail": "Typed local config/manifest preflight, dependency sorting and one gamemode selection tested; isolated script execution, public TypeScript SDK and config activation pending"
     },
     {
       "id": "M10",
@@ -95,16 +95,16 @@
       "detail": "Private separate website draft; verification, integration and final acceptance pending"
     }
   ],
-  "coreCommit": "157a061703f71663ece6e7a0b059cb5ffdd799e5",
-  "roadmapBlob": "ea1ee4faacc3013e79a5cc35cf1b4ebbd0bebfeb",
+  "coreCommit": "9b2477b36e3f57a3192084e972e67e996300cf9a",
+  "roadmapBlob": "4f6af4f166430696a55cc49b5d3acd1d3b2bf0cf",
   "coreCi": {
     "status": "completed",
     "conclusion": "failure",
-    "runId": "45381293662",
+    "runId": "45390604466",
     "workflow": "Rust foundation"
   },
   "localBenchmark": {
-    "sourceCommit": "157a061703f71663ece6e7a0b059cb5ffdd799e5",
+    "sourceCommit": "9b2477b36e3f57a3192084e972e67e996300cf9a",
     "sourceBlob": "c52788f915b6e62cd7736d8c66e51145f8009b57",
     "scope": "Recorded earlier dense synthetic fixture (fine-grid revision 9559e93), unpaced Linux x86_64 on a shared virtual CPU; 600 ticks, 128 synthetic players, 10,000 total entities. Retained in the current performance report, not rerun for this revision.",
     "ticks": 600,
@@ -130,7 +130,7 @@
     "measuredCommit": "9559e938655c58687436b9a205f3e2760fcf880a"
   },
   "localCheckpoint": {
-    "sourceCommit": "157a061703f71663ece6e7a0b059cb5ffdd799e5",
+    "sourceCommit": "9b2477b36e3f57a3192084e972e67e996300cf9a",
     "sourceBlob": "c52788f915b6e62cd7736d8c66e51145f8009b57",
     "docsBlob": "c786de3e22f4e3779394354a4859e42097538543",
     "scope": "Earlier local Linux x86_64 profile (bb28508), 100 samples, 10,000 synthetic entities; separate in-memory copy and encoding phases; retained in the current report.",
@@ -142,7 +142,7 @@
     "measuredCommit": "bb28508a31113a3e551586480ee0e03b502c549e"
   },
   "pacedBenchmark": {
-    "sourceCommit": "157a061703f71663ece6e7a0b059cb5ffdd799e5",
+    "sourceCommit": "9b2477b36e3f57a3192084e972e67e996300cf9a",
     "sourceBlob": "c52788f915b6e62cd7736d8c66e51145f8009b57",
     "measuredCommit": "91326caac90ae3107ed725b38350e7ad76e75ea9",
     "scope": "Earlier local synthetic wall-clock-paced profile (91326ca), 300 ticks per layout (~10 seconds), 128 synthetic clients and 10,000 entities; shared Linux x86_64 virtual CPU, separate consumer. Retained in this report, not a new measurement. No sockets or game engine.",
@@ -216,11 +216,29 @@
     "limitations": "Local tick-to-view lag includes simulation and consumer scheduling; it is not network RTT. All six work P99 values were below 25 ms, but occasional deadline overruns occurred. Encoded received bytes are not wire throughput; final observation counts differ. No production network, 72-hour soak, dedicated hardware or engine acceptance."
   },
   "transportEvidence": {
-    "sourceCommit": "157a061703f71663ece6e7a0b059cb5ffdd799e5",
+    "sourceCommit": "9b2477b36e3f57a3192084e972e67e996300cf9a",
     "docsBlob": "cf656f84158c6ef8d59546feea18780ff62e7c01",
     "title": "From local frames to a vetted transport",
     "local": "Compatibility negotiation and bounded ordered framing are present in original local fixtures. A framed full-capacity fixture is reported tested.",
     "pending": "Authenticated encrypted transport, independent network clients, rate limits and network reconnect remain pending.",
     "blocker": "Candidate transport dependencies were unavailable in the local offline registry; no library version, TLS implementation, external socket or production transport is verified."
+  },
+  "resourceEvidence": {
+    "sourceCommit": "9b2477b36e3f57a3192084e972e67e996300cf9a",
+    "docsBlob": "77f498f78e969249af47505ac05781fffae54721",
+    "scope": "Original local data-only example, planner metadata format v1; example order is documented, not a runtime load or actual execution.",
+    "order": [
+      "fixture-world",
+      "fixture-ui",
+      "synthetic-demo"
+    ],
+    "declaredBudget": {
+      "cpuUsPerTick": 2000,
+      "memoryKiB": 16384,
+      "eventsPerTick": 192
+    },
+    "local": "One explicit gamemode, versioned metadata, deterministic dependency ordering, declarative per-resource grants and aggregate budget validation are implemented locally.",
+    "pending": "Public TypeScript SDK, actual resource activation, isolated script execution, enforceable runtime capabilities/quotas, package signing and hot reload remain planned.",
+    "limits": "Declared budgets are configuration policy values, not measured consumption or enforced quotas. No script is executed, installed or activated; no game host is started."
   }
 }
