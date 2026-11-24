@@ -30,21 +30,28 @@ fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
-impl World {
-    /// Capture only committed non-player positions at a single-writer tick boundary.
-    /// The ID high-water mark includes removed entities and former sessions.
-    pub fn capture_checkpoint(&self) -> Vec<u8> {
-        let count = self.entities.len() - self.sessions.len();
+/// Owned, immutable, bounded copy of committed world state. It contains no session
+/// or live world references and can be encoded by a background worker.
+pub struct CheckpointCapture {
+    tick: u64,
+    next_id: u64,
+    entities: Vec<(Entity, u64)>,
+}
+
+impl CheckpointCapture {
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    /// Encode the existing v1 format, including the corruption checksum.
+    pub fn encode(&self) -> Vec<u8> {
+        let count = self.entities.len();
         let mut out = Vec::with_capacity(HEADER + count * RECORD + CHECKSUM);
         out.extend(MAGIC);
         out.extend(self.tick.to_le_bytes());
         out.extend(self.next_id.to_le_bytes());
         out.extend((count as u32).to_le_bytes());
-        for entity in self
-            .entities
-            .values()
-            .filter(|e| e.kind != EntityKind::Player)
-        {
+        for (entity, generation) in &self.entities {
             out.extend(entity.id.0.to_le_bytes());
             let kind = match entity.kind {
                 EntityKind::Vehicle => 2,
@@ -57,13 +64,39 @@ impl World {
             for axis in [entity.position.x, entity.position.y, entity.position.z] {
                 out.extend(axis.to_le_bytes());
             }
-            let generation = self
-                .ownership(entity.id)
-                .map_or(0, |lease| lease.generation.0);
             out.extend(generation.to_le_bytes());
         }
         out.extend(crc32(&out).to_le_bytes());
         out
+    }
+}
+
+impl World {
+    /// Copy only committed non-player state at a single-writer tick boundary.
+    /// The ID high-water mark includes removed entities and former sessions.
+    /// Encoding, CRC and file I/O can run outside the simulation writer.
+    pub fn checkpoint_capture(&self) -> CheckpointCapture {
+        let mut entities = Vec::with_capacity(self.entities.len() - self.sessions.len());
+        for entity in self
+            .entities
+            .values()
+            .filter(|e| e.kind != EntityKind::Player)
+        {
+            let generation = self
+                .ownership(entity.id)
+                .map_or(0, |lease| lease.generation.0);
+            entities.push((*entity, generation));
+        }
+        CheckpointCapture {
+            tick: self.tick,
+            next_id: self.next_id,
+            entities,
+        }
+    }
+
+    /// Synchronous convenience API for offline checkpoint callers.
+    pub fn capture_checkpoint(&self) -> Vec<u8> {
+        self.checkpoint_capture().encode()
     }
 
     /// Restore a fresh, offline world. Never replace a running world or resurrect a

@@ -131,3 +131,27 @@ fn corrupted_truncated_and_wrong_version_are_not_restored() {
         Some(CheckpointError::Length)
     );
 }
+
+#[test]
+fn detached_capture_encodes_original_tick_after_world_changes() {
+    let mut world = World::default();
+    let initial = world.spawn_object(1, Vec3::new(1.0, 2.0, 3.0)).unwrap();
+    world.step();
+    let expected = world.capture_checkpoint();
+    let capture = world.checkpoint_capture();
+    world.despawn_non_player(initial).unwrap();
+    world.spawn_object(2, Vec3::default()).unwrap();
+    world.step();
+    // The capture owns its bounded data and needs no borrow of the live world.
+    let bytes = std::thread::spawn(move || {
+        assert_eq!(capture.tick(), 1);
+        capture.encode()
+    })
+    .join()
+    .unwrap();
+    assert_eq!(expected, bytes);
+    let restored = World::restore_checkpoint(&bytes).unwrap();
+    assert_eq!(restored.tick(), 1);
+    assert!(restored.entities().contains_key(&initial));
+    assert_ne!(restored.entities(), world.entities());
+}

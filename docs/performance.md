@@ -164,3 +164,16 @@ A longer 600-tick run (same 128 players/10,000 entities, 20 seconds of simulated
 | Clustered adaptive | 11.970 | 15.638 | 19.688 | 47.101 | 79,180,405 |
 
 The longer dense adaptive run reduces encoded downstream volume by 46.3% compared with eager, with zero backpressure and 1,020-byte max regular delta. Both layouts/modes met P99 <25 ms in these local repeats; max tick duration still exceeded 33.3 ms in some runs. The implementation stays opt-in adaptive until representative hardware, paced load/soak, wire budgets and cross-platform CI provide evidence. These are original synthetic workloads, not game or network throughput.
+
+## 2026-11-24 UTC — asynchronous checkpoint capture split
+
+The existing release `checkpoint_profile` now measures the owned world-state copy separately from v1 encoding/CRC. A local Linux x86_64 run of 100 samples at 10,000 synthetic entities (2,500 vehicles, 2,500 NPCs, 5,000 objects, 330,032 encoded bytes) gave:
+
+| Operation | P50 (ms) | P95 (ms) | P99 (ms) |
+|---|---:|---:|---:|
+| Copy (simulation boundary) | 0.348 | 0.472 | 0.574 |
+| Encode + CRC (worker) | 1.646 | 1.898 | 1.938 |
+| Synchronous combined capture | 2.022 | 2.263 | 2.446 |
+| Validate + restore | 2.719 | 3.132 | 4.440 |
+
+Only the copy is needed on due periodic ticks; queue polling is nonblocking. These samples exclude disk latency and concurrent replication, and phase percentiles must not be added. An injected stalled worker test proves 20 further simulation ticks progress with one outstanding capture and all 20 later due intervals counted as busy skips. The real-file paced host test writes and restores a complete 10,000-entity revision at controlled shutdown; byte size and entity map match exactly. No full-load paced persistence P99 or power-loss guarantee is claimed; this remains a separate acceptance task.

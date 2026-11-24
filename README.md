@@ -33,6 +33,15 @@ cargo run --locked -p flare-server -- --ticks 3 --restore world-001.flw --checkp
 
 See [checkpoint operations](docs/checkpoints.md); this is offline world recovery, not a production database, live migration or player persistence.
 
+Opt in to bounded periodic background checkpoints with an existing private directory:
+
+```sh
+mkdir world-revisions
+cargo run --locked -p flare-server -- --ticks 90 --checkpoint-dir world-revisions --checkpoint-every 30 --checkpoint-max 3
+```
+
+Only a bounded immutable copy happens on the simulation path; encoding, validation and file I/O run on the worker. Busy intervals are counted and skipped; the final accepted job is drained after controlled shutdown.
+
 Run the original synthetic load profile on the target machine:
 
 ```sh

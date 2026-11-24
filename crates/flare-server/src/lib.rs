@@ -504,31 +504,57 @@ impl Host {
     /// Fixed-rate local host loop. Stop flag/limit checked between ticks; no catch-up burst.
     /// The caller owns the stop signal and can set it from a control thread.
     pub fn run(&mut self, stop: &AtomicBool, tick_limit: u64) -> Result<RunReport, HostError> {
+        self.run_inner(stop, tick_limit, |_| Ok(()))
+    }
+
+    /// Run with bounded, opt-in local periodic checkpoints. The worker is drained
+    /// only after the host stops, including when a storage error ends the run.
+    pub fn run_with_checkpoints(
+        &mut self,
+        stop: &AtomicBool,
+        tick_limit: u64,
+        mut checkpoints: checkpoint::PeriodicCheckpoints,
+    ) -> Result<(RunReport, checkpoint::PeriodicReport), checkpoint::CheckpointRunError> {
+        let run = self.run_inner(stop, tick_limit, |world| checkpoints.after_tick(world));
+        let persisted = checkpoints.finish();
+        Ok((run?, persisted?))
+    }
+
+    fn run_inner<E: From<HostError>>(
+        &mut self,
+        stop: &AtomicBool,
+        tick_limit: u64,
+        mut after_tick: impl FnMut(&World) -> Result<(), E>,
+    ) -> Result<RunReport, E> {
         if self.stopped {
-            return Err(HostError::Stopped);
+            return Err(HostError::Stopped.into());
         }
         let origin = Instant::now();
         let mut schedule = TickSchedule::default();
         let mut report = RunReport::default();
-        while report.ticks < tick_limit && !stop.load(Ordering::Acquire) {
-            let wait = schedule.deadline.saturating_sub(origin.elapsed());
-            if !wait.is_zero() {
-                std::thread::sleep(wait);
+        let result = (|| {
+            while report.ticks < tick_limit && !stop.load(Ordering::Acquire) {
+                let wait = schedule.deadline.saturating_sub(origin.elapsed());
+                if !wait.is_zero() {
+                    std::thread::sleep(wait);
+                }
+                if stop.load(Ordering::Acquire) {
+                    break;
+                }
+                let start = Instant::now();
+                let tick = self.tick_once()?;
+                after_tick(&self.world)?;
+                report.max_tick_time = report.max_tick_time.max(start.elapsed());
+                report.ticks += 1;
+                report.backpressure += tick.backpressure as u64;
+                if schedule.complete(origin.elapsed()) {
+                    report.overruns += 1;
+                }
             }
-            if stop.load(Ordering::Acquire) {
-                break;
-            }
-            let start = Instant::now();
-            let tick = self.tick_once()?;
-            report.max_tick_time = report.max_tick_time.max(start.elapsed());
-            report.ticks += 1;
-            report.backpressure += tick.backpressure as u64;
-            if schedule.complete(origin.elapsed()) {
-                report.overruns += 1;
-            }
-        }
+            Ok(report)
+        })();
         self.shutdown();
-        Ok(report)
+        result
     }
 
     /// Stop admission, release sessions and close the local command/snapshot channels.

@@ -1,6 +1,6 @@
 # Local world checkpoint revisions (v1)
 
-The original synthetic world can be restored before admitting any local endpoint. A capture represents committed state, not input waiting for the next tick. The CLI saves after controlled shutdown; no file operations execute inside the 30 Hz tick loop.
+The original synthetic world can be restored before admitting any local endpoint. A capture represents committed state, not input waiting for the next tick. The CLI supports explicit after-shutdown saves and opt-in periodic background persistence; no file operations execute inside the 30 Hz tick loop.
 
 ## Operator workflow
 
@@ -12,6 +12,19 @@ cargo run --locked -p flare-server -- --ticks 3 --restore world-001.flw --checkp
 ```
 
 The initial CLI host without a restore is empty. To create non-player fixtures, use the trusted local Host APIs and capture with `host.world().capture_checkpoint()`; use `checkpoint::write_revision` to publish.
+
+## Periodic background persistence
+
+Use an existing trusted directory, preferably a fresh directory for each new offline history. The optional arguments must be supplied together:
+
+```sh
+mkdir world-revisions
+cargo run --locked -p flare-server -- --ticks 90 --checkpoint-dir world-revisions --checkpoint-every 30 --checkpoint-max 3
+```
+
+At completed positive world ticks divisible by the interval (1–108,000), the writer copies the committed world if no checkpoint is outstanding. A separate worker encodes the existing format, validates it and publishes `tick-00000000000000000030.flw` (for tick 30), etc. An optional `--checkpoint-max` limits accepted revisions to 1–120 per run (default 120; at most 39,603,840 bytes of final full-size files per run). Files are never overwritten or automatically deleted. When restoring, the interval follows the restored world tick, not the elapsed run tick. Use a new directory or ensure no due revision filename exists; existing files cause a reported failure. Choose a different path if also using the final `--checkpoint NEW_FILE`.
+
+Only one capture is permitted in flight, including a completion awaiting consumption. A due tick while busy is skipped, not queued; a due tick after the per-run budget is exhausted is also skipped. The CLI reports submitted/written counts, skipped-busy/limit counts and the last successfully written tick. Simulation stops before graceful worker drain/join; a storage error stops an opted-in run at the next observed boundary (or returns an error at shutdown) with its revision tick. A wedged OS filesystem call can delay final joining, not the active tick loop. There is no automatic retry, guaranteed recovery interval, database/journal, cross-process writer coordination or automatic lifetime disk retention. The operator must preserve and manage old revisions explicitly.
 
 After interruption, a sibling `.pending` file may remain. It is never accepted as a revision; leave it for inspection and choose a new final filename. Verify the intended final revision before retrying: a directory-sync or staging-cleanup failure can be reported after a valid final file has been published. If the newest final file is damaged, explicitly restore an earlier known revision into a fresh host and save with a new name. Keep the damaged file for investigation. No automatic retention, deletion, fallback, or audit journal is implemented. Do not start concurrent writers from the same history or restore while the old host is alive.
 
@@ -35,4 +48,4 @@ No account/character/player records, session tokens, player entities, pending co
 
 Validate bytes before writing, exclusively create the sibling staging file, write and sync it, then publish with a hard link that fails if the target already exists. Remove only the staging path created by this call. A filesystem without hard links fails closed. Linux also syncs the parent directory; Windows has no directory-sync guarantee in this implementation. No claims of power-loss recovery on specific disks or network filesystems. CRC is not cryptographic authentication; do not import untrusted checkpoints.
 
-Future work: bounded asynchronous checkpoint worker, transactional storage, journal/replay, revision audit and targeted compensation, identity epochs, retention and backup policy, migration/export/import tooling, and crash/power-loss testing. The current format does not implement persistent player economy or production database recovery.
+Future work: transactional storage, journal/replay, revision audit and targeted compensation, identity epochs, retention and backup policy, migration/export/import tooling, and crash/power-loss testing. The current format does not implement persistent player economy or production database recovery.

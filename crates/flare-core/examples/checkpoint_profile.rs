@@ -25,10 +25,16 @@ fn main() {
         .unwrap();
     }
     let mut captures = Vec::with_capacity(100);
+    let mut copies = Vec::with_capacity(100);
+    let mut encodes = Vec::with_capacity(100);
     let mut restores = Vec::with_capacity(100);
     for _ in 0..100 {
         let start = Instant::now();
-        let bytes = world.capture_checkpoint();
+        let capture = world.checkpoint_capture();
+        let captured = Instant::now();
+        copies.push(captured.duration_since(start).as_micros());
+        let bytes = capture.encode();
+        encodes.push(captured.elapsed().as_micros());
         captures.push(start.elapsed().as_micros());
         let start = Instant::now();
         let restored = World::restore_checkpoint(&bytes).unwrap();
@@ -38,5 +44,7 @@ fn main() {
     }
     println!("original offline checkpoint profile: entities={MAX_ENTITIES} bytes={MAX_CHECKPOINT_BYTES} samples=100");
     report("capture", captures);
+    report("copy", copies);
+    report("encode", encodes);
     report("restore", restores);
 }
