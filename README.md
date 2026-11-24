@@ -20,6 +20,12 @@ cargo run --locked -p flare-client --bin flare-client-fixture
 
 The host has independent in-process synthetic client channels, per-session work budgets and snapshot backpressure, a 30 Hz monotonic clock, and a controlled stop API. It does not open network sockets or accept game clients. The [local client fixture](docs/client-presentation.md) demonstrates prediction, authoritative reconciliation, bounded display-only correction smoothing and remote interpolation without a real game or external network. Linux is the primary server target; Windows is the primary future client target and is included in the portable fixture CI matrix.
 
+Profile the bounded asynchronous remote entity placeholder lifecycle (no asset I/O or renderer):
+
+```sh
+cargo run --locked --release -p flare-sim --example entity_stream_profile -- 60 100
+```
+
 Original dynamic vehicle/NPC fixtures support server-issued, generation-fenced movement leases with controlled handover, expiry, disconnect recovery and validated local inputs. This is a typed in-process capability only; the v1 wire format is unchanged and no real game physics or external ownership transport is present.
 
 The local host also supports opt-in reconnect grace (up to 300 simulation ticks) through `Host::with_reconnect_grace`. During a trusted local disconnect the player remains stationary and retains identity and committed state until expiry. Resume binds a new endpoint with a complete snapshot and fresh client presentation; queued movement and ownership from the previous endpoint are discarded. This is not network authentication, automatic network reconnect or live server migration.

@@ -74,6 +74,8 @@ jobs:
         run: cargo +stable run --locked --release -p flare-sim --example prediction_profile -- 2 100 128
       - name: Fixed-delay interpolation reference smoke test
         run: cargo +stable run --locked --release -p flare-sim --example prediction_profile -- 2 100 128 fixed
+      - name: Budgeted local entity streaming smoke test
+        run: cargo +stable run --locked --release -p flare-sim --example entity_stream_profile -- 3 5
       - name: Offline world checkpoint profile
         run: cargo +stable run --locked --release -p flare-core --example checkpoint_profile
       - uses: actions/upload-artifact@v4

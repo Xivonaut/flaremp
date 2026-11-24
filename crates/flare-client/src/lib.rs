@@ -1,4 +1,5 @@
 //! Presentation-only client components for original synthetic fixtures.
+pub mod entity_stream;
 mod presentation_clock;
 mod smoothing;
 use flare_core::{

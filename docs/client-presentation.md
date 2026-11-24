@@ -34,4 +34,26 @@ cargo run --locked --release -p flare-sim --example prediction_profile -- 128 10
 
 Both local profiles use the same virtual link and authoritative simulation. The harness checks cursor monotonicity and upper bound on each poll and samples one visible remote track where available. It reports the count of cursor samples exactly at the newest accepted snapshot (no future global snapshot available for interpolation), unchanged-cursor intervals, target-delay peak, explicit reanchors and the cursor lag relative to that newest snapshot. These are not per-entity underruns, frame freezes, wire latency or visual quality. The adaptive policy trades additional display lag for fewer newest-boundary samples; see [measured comparison](performance.md). No claim of improvement under all network distributions is made.
 
-Next: bounded asynchronous presentation/resource scheduling, client diagnostics and eventual authorized engine bindings. No access to proprietary game assets or internals is required for these fixtures.
+## Budgeted asynchronous entity placeholder lifecycle
+
+`flare_client::entity_stream::EntityStream` consumes only the latest accepted `ClientView`, including its own valid player entity. It validates all positions/IDs/dimensions and new tick before atomically replacing desired remote membership. Position-only changes coalesce to the latest state without creating another job. Leaving view, changing dimension or kind, or re-entering creates a distinct checked local membership generation. The own player is never queued. A ticket includes a trusted caller-provided nonzero connection epoch; a new streamer on reconnect must use a fresh epoch and full view. Tickets are local presentation identities, not server entity IDs or ownership credentials.
+
+| State | Behavior |
+|---|---|
+| Desired / pending | Keep one current entry per visible remote ID; oldest entry first, nearer entity then deterministic ID within same age |
+| In-flight | Worker receives immutable ID/generation/epoch and original kind; no live world or path |
+| Ready | Matching prepared marker waits for activation within the frame action budget |
+| Resident | Latest accepted visible metadata accessible through `visible_entity`; interpolation remains a separate presentation step |
+| Stale / retiring | Hide immediately when no longer current; emit retirement or one cancellation notice within budget; old completion never activates |
+
+Default policy: at most **32 lifecycle actions** per caller frame and **16 outstanding jobs**; configurable 1–512 actions and 1–64 inflight. The sum of resident (including retiring), ready and inflight slots is at most 512; desired metadata is at most 511 remote entities. The ordered actions are retire, cancel, activate, then dispatch. A cancellation notice does not free an occupied in-flight slot: wait for a matching completion, including cancellation acknowledgement. This prevents rapid churn from creating unbounded external work. A completion for a removed/replaced generation is discarded as stale; a duplicate or old epoch is unknown. Failures for current membership do not automatically retry; a later new membership can request again. A stale prepared marker has no real asset handle and can be discarded immediately. Actions are bounded operation counts, not a measured CPU/GPU time budget.
+
+`FixtureLoadWorker` demonstrates a real separate standard-library thread with bounded input/result channels (1–64 each), nonblocking `try_submit`/`try_receive` on the presentation side, and pure placeholder preparation. No file I/O, actual assets, driver, engine, network or external callback. The caller must deliver dispatched jobs (keep bounded by the scheduler inflight count), apply retirement/activation actions in order before the next `frame`, and report failed/cancelled submission/completion if needed; no hidden retry queue exists. Drop both channels before joining the pure worker so a full result queue cannot deadlock shutdown. Cancellation in this primitive is logical, not interruption of an arbitrary OS/engine loader; a real integration must acknowledge disposal before reclaiming physical asset capacity and provide bounded shutdown semantics.
+
+```sh
+cargo run --locked --release -p flare-sim --example entity_stream_profile -- 60 100
+```
+
+The separate original synthetic profile builds 128 observers with 10,000 entities, 60 moving and 100 settling ticks, replaces 32 objects at two movement ticks, and supplies prepared markers after a two-tick virtual worker delay. It measures each independent client's `sync`, completion and `frame` work, excludes simulation/replication/graphics/real loading, and verifies bounded jobs/actions and exact final membership convergence. The test suite separately exercises the real bounded worker. See [measured results](performance.md).
+
+Next: bounded modular resource/asset transfer, tested cache integrity with vetted cryptographic dependencies, client diagnostics and eventual authorized engine bindings. No access to proprietary game assets or internals is required for these fixtures.

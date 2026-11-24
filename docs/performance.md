@@ -268,3 +268,23 @@ Compare `prediction_profile -- 128 10000 1024 fixed` and `... 1024 adaptive` for
 Newest-boundary samples decreased **89.9%** in this deterministic pattern (3,406 to 344), with additional interpolation delay: median lag to newest snapshot increased by 1.749 source ticks (about 58.3 ms at 30 Hz). Unchanged-cursor intervals decreased by only 65; buffering may itself hold the cursor, so this is not a claim of 89.9% fewer freezes or frame stutters. The profile checked a visible remote position at 22,836 distributed / 23,016 clustered poll samples in each policy. All cursor samples were monotonic and never beyond the newest accepted source tick. Both policies retained identical link counts, logical corrections (4,029), 128/128 authoritative view/prediction/local display convergence, zero queue overflow/backpressure and 133.334 ms virtual latest-view P99 age. These metrics concern accepted global snapshots and local cursor timing, not per-entity future samples, actual wire transit, RTT, FPS or production rendering quality. See [client presentation](client-presentation.md).
 
 Unchanged server-only `resource_profile -- 300` regression: distributed P50/P95/P99/max 1.396/1.835/2.590/2.720 ms; clustered 5.771/6.931/9.313/10.831 ms. Encoded frame counts and resource counts remain identical, zero faults/backpressure. Remote clock work is client-side only; no server speedup, extra RSS or production acceptance is inferred.
+
+## 2026-11-24 UTC — budgeted local entity placeholder lifecycle
+
+Run `cargo run --locked --release -p flare-sim --example entity_stream_profile -- 60 100`. Original local world, 128 distinct observer views and 10,000 entities; 60 movement ticks, 100 settle ticks, 32 original object replacements at ticks 2 and 20; eager replica and immediate logical snapshot ACKs. Each client has default 32 action/16 in-flight scheduler limits, virtual deterministic preparation completes after two ticks (no real asset work). Timing samples per client per tick cover only `EntityStream::sync`, due completion handling and `frame` on the shared Linux release host, excluding simulation, replication, frame codec, renderer or file/network I/O. Each layout 20,480 timing samples.
+
+| Metric | Distributed | Clustered |
+|---|---:|---:|
+| Scheduler P50 / P95 / P99 (ms) | 0.000681 / 0.000981 / 0.001482 | 0.147797 / 0.237169 / 0.355644 |
+| Max measured scheduler work (ms) | 0.806918 | 4.321024 |
+| Dispatched / activated | 1,134 / 1,128 | 70,535 / 69,845 |
+| Retired / cancellation notices | 6 / 6 | 4,437 / 424 |
+| Stale completions discarded | 6 | 690 |
+| Slot backpressure client-frame samples | 0 | 8,559 |
+| Peak actions / inflight / total slots | 9 / 12 / 12 | 32 / 16 / 511 |
+| Final visible / desired remote memberships | 1,122 / 1,122 | 65,408 / 65,408 |
+| Settled clients | 128/128 | 128/128 |
+
+Backpressure here is intentional local deferral of pending presentation requests due to occupied slots, not network backpressure. Bounds were enforced at every poll. All clients converged after the settle period. The separate unit/integration tests exercise a real pure bounded worker thread and cancellation/epoch fences. No asset download, real renderer, GPU/CPU quota, memory usage, wire-latency or production FPS acceptance is inferred. See [client presentation](client-presentation.md).
+
+Unchanged server resource profile (`resource_profile -- 300`): distributed P50/P95/P99/max 1.305/1.650/2.070/3.864 ms; clustered 5.908/7.387/8.325/13.403 ms, identical encoded/resource counts and zero server backpressure/faults. The local client scheduler is not in the server tick; no server speedup or production acceptance is inferred.
