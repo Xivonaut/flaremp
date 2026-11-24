@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 const ENTER_RADIUS: f32 = 180.0;
 const EXIT_RADIUS: f32 = 210.0;
 const CELL_SIZE: f32 = 210.0;
-const MAX_VISIBLE: usize = 512;
+pub const MAX_VISIBLE: usize = 512;
 // At 30 Hz, retain roughly one second of replication history. A delta may
 // only reference a baseline younger than this window, even if ACKs stop.
 const HISTORY: usize = 32;
@@ -175,6 +175,7 @@ pub enum ApplyStatus {
     Applied,
     Stale,
     MissingBaseline,
+    InvalidSnapshot,
 }
 
 impl ClientView {
@@ -187,6 +188,13 @@ impl ClientView {
     }
 
     pub fn apply_status(&mut self, snapshot: &Snapshot) -> ApplyStatus {
+        if snapshot.upserts.len() > MAX_VISIBLE
+            || snapshot.removes.len() > MAX_VISIBLE
+            || snapshot.baseline.is_some_and(|base| base >= snapshot.tick)
+            || (snapshot.baseline.is_none() && !snapshot.removes.is_empty())
+        {
+            return ApplyStatus::InvalidSnapshot;
+        }
         if self
             .latest
             .as_ref()
@@ -209,6 +217,9 @@ impl ClientView {
         }
         for entity in &snapshot.upserts {
             state.insert(entity.id, *entity);
+        }
+        if state.len() > MAX_VISIBLE {
+            return ApplyStatus::InvalidSnapshot;
         }
         self.history.push_back((snapshot.tick, state.clone()));
         while self.history.len() > HISTORY {

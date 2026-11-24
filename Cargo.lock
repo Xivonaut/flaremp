@@ -7,10 +7,19 @@ name = "flare-core"
 version = "0.1.0"
 
 [[package]]
+name = "flare-protocol"
+version = "0.1.0"
+dependencies = [
+ "flare-core",
+ "flare-sync",
+]
+
+[[package]]
 name = "flare-server"
 version = "0.1.0"
 dependencies = [
  "flare-core",
+ "flare-protocol",
  "flare-sync",
 ]
 

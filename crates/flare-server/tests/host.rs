@@ -1,4 +1,6 @@
 use flare_core::{AccountId, CharacterId, ConnectionId, Input, Vec3, WorldError};
+use flare_protocol::{decode_snapshot, encode_client, CodecError};
+use flare_server::FrameError;
 use flare_server::{
     Command, Host, HostError, LocalClient, COMMANDS_PER_SESSION_TICK, INPUT_CAPACITY,
     OUTPUT_CAPACITY,
@@ -48,6 +50,37 @@ fn independent_clients_receive_authoritative_snapshots() {
     }
     assert!((view_b.entities().unwrap()[&a_entity].position.x - 6.0).abs() < 0.0001);
     assert_eq!(view_a.entities(), view_b.entities());
+}
+
+#[test]
+fn local_frame_endpoints_round_trip_authoritative_updates() {
+    let mut host = Host::default();
+    let a = admit(&mut host, 1);
+    let b = admit(&mut host, 2);
+    let entity = host.world().session(a.session()).unwrap().entity;
+    let mut observer = ClientView::default();
+    assert_eq!(
+        a.try_submit_frame(&[]),
+        Err(FrameError::Codec(CodecError::Length))
+    );
+    for sequence in 1..=30 {
+        let bytes = encode_client(input(sequence)).unwrap();
+        a.try_submit_frame(&bytes).unwrap();
+        let report = host.tick_once().unwrap();
+        assert_eq!(report.rejected, 0);
+        for client in [&a, &b] {
+            let snapshot = decode_snapshot(&client.try_receive_frame().unwrap()).unwrap();
+            if client.session() == b.session() {
+                assert!(observer.apply(&snapshot));
+            }
+            client
+                .try_submit_frame(&encode_client(Command::Acknowledge(snapshot.tick)).unwrap())
+                .unwrap();
+        }
+    }
+    assert!((observer.entities().unwrap()[&entity].position.x - 6.0).abs() < 0.0001);
+    host.shutdown();
+    assert_eq!(b.try_receive_frame(), Err(FrameError::Closed));
 }
 
 #[test]

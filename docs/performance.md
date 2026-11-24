@@ -31,3 +31,14 @@ Run `cargo run --locked --release -p flare-server --example host_profile -- 120`
 | Clustered | 14.726 | 17.706 | 21.440 | 27.799 | 0 |
 
 Logical snapshot event counts matched the prior profile (distributed: 16,608 upserts, 0 removes, 128 full snapshots; clustered: 796,098 upserts, 43,743 removes, 128 full snapshots). Both layouts met the P99 target in this single local run with all queues promptly drained. The separate slow-consumer test verifies bounded backpressure and full snapshot recovery. These are not wire measurements or a long-duration proof of 30 Hz pacing; the paced host smoke test and deterministic scheduler tests exercise clock and stop semantics separately.
+
+## 2026-11-24 UTC — actual encoded fixture frame bytes
+
+The `host_profile -- 120` harness now exercises the original v1 codec in both directions for the same synthetic 128 players, 10,000 entities and 120 ticks per layout. Byte counts include frame headers and payloads; they exclude any network headers, encryption, fragmentation, retransmission and pacing. Tick duration measures the world writer (codec/consumer work is outside that interval).
+
+| Layout | P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) | Upstream bytes, total | Downstream bytes, total |
+|---|---:|---:|---:|---:|---:|---:|
+| Distributed | 1.001 | 1.094 | 1.383 | 1.399 | 614,400 | 983,520 |
+| Clustered | 14.268 | 15.520 | 16.163 | 36.226 | 614,400 | 20,820,714 |
+
+Each client submitted 4,800 encoded upstream bytes over the run (inputs and ACKs). Downstream per-client range was 7,440–7,690 bytes distributed and 121,464–217,700 bytes clustered. At a hypothetical 30 ticks/s these counts correspond to mean application-frame rates of roughly 9.6 kbit/s upstream, 15.4 kbit/s distributed downstream and 325.3 kbit/s clustered downstream. These are derived rates, not measured wire throughput. Backpressure count was zero in both layouts; promptly drained synthetic consumers are not a packet-loss test. Clustered maximum exceeded the nominal 33.3 ms deadline; P99 did not. Encoded budgets, adaptation, packet loss and network latency remain pending.

@@ -1,0 +1,272 @@
+//! Original bounded fixture frames. No transport, credentials or game integration.
+use flare_core::{Entity, EntityId, EntityKind, Input, Vec3, WORLD_LIMIT};
+use flare_sync::{Snapshot, MAX_VISIBLE};
+
+pub const VERSION: u16 = 1;
+const MAGIC: [u8; 4] = *b"FLMP";
+const HEADER: usize = 8;
+const SNAPSHOT_PREFIX: usize = 29;
+const ENTITY_BYTES: usize = 25;
+const INPUT: u8 = 1;
+const ACK: u8 = 2;
+const RESYNC: u8 = 3;
+const SNAPSHOT: u8 = 4;
+pub const MAX_FRAME_BYTES: usize = HEADER + SNAPSHOT_PREFIX + MAX_VISIBLE * (ENTITY_BYTES + 8);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ClientMessage {
+    Input(Input),
+    Acknowledge(u64),
+    Resync,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodecError {
+    Length,
+    Magic,
+    Version,
+    Reserved,
+    Direction,
+    InvalidValue,
+    Count,
+    EntityOrder,
+    Baseline,
+}
+
+fn header(kind: u8, payload_length: usize) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(HEADER + payload_length);
+    bytes.extend(MAGIC);
+    bytes.extend(VERSION.to_le_bytes());
+    bytes.push(kind);
+    bytes.push(0);
+    bytes
+}
+
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn frame(bytes: &'a [u8]) -> Result<(u8, Self), CodecError> {
+        if !(HEADER..=MAX_FRAME_BYTES).contains(&bytes.len()) {
+            return Err(CodecError::Length);
+        }
+        let mut reader = Self(bytes);
+        if reader.take::<4>()? != MAGIC {
+            return Err(CodecError::Magic);
+        }
+        if reader.u16()? != VERSION {
+            return Err(CodecError::Version);
+        }
+        let kind = reader.u8()?;
+        if reader.u8()? != 0 {
+            return Err(CodecError::Reserved);
+        }
+        Ok((kind, reader))
+    }
+
+    fn take<const N: usize>(&mut self) -> Result<[u8; N], CodecError> {
+        let (head, tail) = self.0.split_at_checked(N).ok_or(CodecError::Length)?;
+        self.0 = tail;
+        head.try_into().map_err(|_| CodecError::Length)
+    }
+    fn u8(&mut self) -> Result<u8, CodecError> {
+        Ok(self.take::<1>()?[0])
+    }
+    fn u16(&mut self) -> Result<u16, CodecError> {
+        Ok(u16::from_le_bytes(self.take()?))
+    }
+    fn u32(&mut self) -> Result<u32, CodecError> {
+        Ok(u32::from_le_bytes(self.take()?))
+    }
+    fn u64(&mut self) -> Result<u64, CodecError> {
+        Ok(u64::from_le_bytes(self.take()?))
+    }
+    fn f32(&mut self) -> Result<f32, CodecError> {
+        Ok(f32::from_le_bytes(self.take()?))
+    }
+    fn finish(self) -> Result<(), CodecError> {
+        if self.0.is_empty() {
+            Ok(())
+        } else {
+            Err(CodecError::Length)
+        }
+    }
+}
+
+fn validate_input(input: &Input) -> Result<(), CodecError> {
+    if input.sequence == 0
+        || [input.x, input.y]
+            .iter()
+            .any(|v| !v.is_finite() || v.abs() > 1.0)
+    {
+        return Err(CodecError::InvalidValue);
+    }
+    Ok(())
+}
+
+pub fn encode_client(message: ClientMessage) -> Result<Vec<u8>, CodecError> {
+    let mut bytes = match message {
+        ClientMessage::Input(input) => {
+            validate_input(&input)?;
+            let mut bytes = header(INPUT, 16);
+            bytes.extend(input.sequence.to_le_bytes());
+            bytes.extend(input.x.to_le_bytes());
+            bytes.extend(input.y.to_le_bytes());
+            bytes
+        }
+        ClientMessage::Acknowledge(_) => header(ACK, 8),
+        ClientMessage::Resync => header(RESYNC, 0),
+    };
+    if let ClientMessage::Acknowledge(tick) = message {
+        bytes.extend(tick.to_le_bytes());
+    }
+    Ok(bytes)
+}
+
+pub fn decode_client(bytes: &[u8]) -> Result<ClientMessage, CodecError> {
+    let (kind, mut reader) = Reader::frame(bytes)?;
+    let message = match kind {
+        INPUT => {
+            let input = Input {
+                sequence: reader.u64()?,
+                x: reader.f32()?,
+                y: reader.f32()?,
+            };
+            validate_input(&input)?;
+            ClientMessage::Input(input)
+        }
+        ACK => ClientMessage::Acknowledge(reader.u64()?),
+        RESYNC => ClientMessage::Resync,
+        _ => return Err(CodecError::Direction),
+    };
+    reader.finish()?;
+    Ok(message)
+}
+
+fn validate_snapshot(snapshot: &Snapshot) -> Result<(), CodecError> {
+    if snapshot.upserts.len() > MAX_VISIBLE || snapshot.removes.len() > MAX_VISIBLE {
+        return Err(CodecError::Count);
+    }
+    if snapshot
+        .baseline
+        .is_some_and(|baseline| baseline >= snapshot.tick)
+        || (snapshot.baseline.is_none() && !snapshot.removes.is_empty())
+    {
+        return Err(CodecError::Baseline);
+    }
+    if snapshot
+        .upserts
+        .windows(2)
+        .any(|pair| pair[0].id >= pair[1].id)
+        || snapshot.removes.windows(2).any(|pair| pair[0] >= pair[1])
+    {
+        return Err(CodecError::EntityOrder);
+    }
+    for entity in &snapshot.upserts {
+        if entity.id.0 == 0
+            || [entity.position.x, entity.position.y, entity.position.z]
+                .iter()
+                .any(|v| !v.is_finite() || v.abs() > WORLD_LIMIT)
+        {
+            return Err(CodecError::InvalidValue);
+        }
+        if snapshot.removes.binary_search(&entity.id).is_ok() {
+            return Err(CodecError::EntityOrder);
+        }
+    }
+    if snapshot.removes.iter().any(|id| id.0 == 0) {
+        return Err(CodecError::InvalidValue);
+    }
+    Ok(())
+}
+
+fn kind_to_byte(kind: EntityKind) -> u8 {
+    match kind {
+        EntityKind::Player => 1,
+        EntityKind::Vehicle => 2,
+        EntityKind::Npc => 3,
+        EntityKind::Object => 4,
+    }
+}
+
+fn read_kind(reader: &mut Reader<'_>) -> Result<EntityKind, CodecError> {
+    match reader.u8()? {
+        1 => Ok(EntityKind::Player),
+        2 => Ok(EntityKind::Vehicle),
+        3 => Ok(EntityKind::Npc),
+        4 => Ok(EntityKind::Object),
+        _ => Err(CodecError::InvalidValue),
+    }
+}
+
+pub fn encode_snapshot(snapshot: &Snapshot) -> Result<Vec<u8>, CodecError> {
+    validate_snapshot(snapshot)?;
+    let mut bytes = header(
+        SNAPSHOT,
+        SNAPSHOT_PREFIX + snapshot.upserts.len() * ENTITY_BYTES + snapshot.removes.len() * 8,
+    );
+    bytes.extend(snapshot.tick.to_le_bytes());
+    bytes.push(u8::from(snapshot.baseline.is_some()));
+    bytes.extend(snapshot.baseline.unwrap_or(0).to_le_bytes());
+    bytes.extend(snapshot.last_input.to_le_bytes());
+    bytes.extend((snapshot.upserts.len() as u16).to_le_bytes());
+    bytes.extend((snapshot.removes.len() as u16).to_le_bytes());
+    for entity in &snapshot.upserts {
+        bytes.extend(entity.id.0.to_le_bytes());
+        bytes.push(kind_to_byte(entity.kind));
+        bytes.extend(entity.dimension.to_le_bytes());
+        for value in [entity.position.x, entity.position.y, entity.position.z] {
+            bytes.extend(value.to_le_bytes());
+        }
+    }
+    for id in &snapshot.removes {
+        bytes.extend(id.0.to_le_bytes());
+    }
+    Ok(bytes)
+}
+
+pub fn decode_snapshot(bytes: &[u8]) -> Result<Snapshot, CodecError> {
+    let (kind, mut reader) = Reader::frame(bytes)?;
+    if kind != SNAPSHOT {
+        return Err(CodecError::Direction);
+    }
+    let tick = reader.u64()?;
+    let has_baseline = reader.u8()?;
+    let baseline_value = reader.u64()?;
+    let baseline = match has_baseline {
+        0 if baseline_value == 0 => None,
+        1 => Some(baseline_value),
+        _ => return Err(CodecError::Baseline),
+    };
+    let last_input = reader.u64()?;
+    let upsert_count = usize::from(reader.u16()?);
+    let remove_count = usize::from(reader.u16()?);
+    if upsert_count > MAX_VISIBLE || remove_count > MAX_VISIBLE {
+        return Err(CodecError::Count);
+    }
+    if reader.0.len() != upsert_count * ENTITY_BYTES + remove_count * 8 {
+        return Err(CodecError::Length);
+    }
+    let mut upserts = Vec::with_capacity(upsert_count);
+    let mut removes = Vec::with_capacity(remove_count);
+    for _ in 0..upsert_count {
+        upserts.push(Entity {
+            id: EntityId(reader.u64()?),
+            kind: read_kind(&mut reader)?,
+            dimension: reader.u32()?,
+            position: Vec3::new(reader.f32()?, reader.f32()?, reader.f32()?),
+        });
+    }
+    for _ in 0..remove_count {
+        removes.push(EntityId(reader.u64()?));
+    }
+    reader.finish()?;
+    let snapshot = Snapshot {
+        tick,
+        baseline,
+        last_input,
+        upserts,
+        removes,
+    };
+    validate_snapshot(&snapshot)?;
+    Ok(snapshot)
+}

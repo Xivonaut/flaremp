@@ -8,12 +8,15 @@ FLAREMP is exclusively aimed at a future authorized GTA VI multiplayer integrati
 flowchart TD
   Core[flare-core: authoritative world]
   Sync[flare-sync: interest and replication] --> Core
+  Protocol[flare-protocol: bounded fixture frames] --> Sync
+  Protocol --> Core
   Sim[flare-sim: synthetic clients] --> Sync
   Sim --> Core
   Net[flare-net: planned transport] --> Sync
   Net --> Server[flare-server: local host runtime]
   Server --> Core
   Server --> Sync
+  Server --> Protocol
   SDK[flare-sdk: planned script contract] --> Server
 ```
 
@@ -44,6 +47,10 @@ flowchart TD
 ## ADR-007 — Fixed-rate host and bounded local mailboxes
 
 **Problem:** a slow consumer or overloaded scheduler must not block authoritative simulation. **Alternatives:** blocking channels, a single shared command queue, per-session bounded mailboxes. **Decision:** the `flare-server` host owns the world and replicas. Trusted synthetic admission assigns one private session capability; commands carry no target identity. Each peer has 32 command slots, at most eight commands processed per tick, and two outbound snapshot slots. Try-send/try-receive never wait. Inputs share the existing world validation and only the latest accepted input applies in a tick. When an outbound snapshot cannot be queued, discard replica baseline history and emit a full snapshot when capacity returns; undelivered snapshots cannot subsequently become baselines. Disconnect removes the session and entity. A monotonic schedule distributes fractional nanoseconds so 30 intervals equal one second. An overrun reanchors the next deadline a full period after completion, avoiding catch-up bursts at the cost of slower simulated time while overloaded. Sleep happens outside simulation. A caller-owned atomic stop flag is sampled between ticks; finite CLI runs shut down deterministically. Shutdown closes local channels and releases all admitted sessions. **Acceptance:** deterministic scheduler tests, two-client replication, bounded/fair command processing, slow-consumer full recovery, duplicate admission and idempotent shutdown pass. **Limitations:** in-process original fixtures only; no external listener, authentication, OS signal wiring, persistence or realistic network-loss measurement. Production admission, reliable control delivery and operating-system shutdown integration remain subsequent milestones.
+
+## ADR-008 — Original versioned fixture frames
+
+**Problem:** typed in-process objects cannot validate message sizes or measure encoded bandwidth. **Alternatives:** platform-native memory layout, an explicit bounded binary schema, generated production schemas. **Decision:** a small dependency-free original fixture codec with exact version 1, direction-specific types, canonical entity order, finite numeric checks, strict lengths and bounded allocations. The same local endpoint decodes commands and encodes snapshots outside the simulation writer; no socket or authentication is added. Reuse the streaming cap as the maximum list count. **Acceptance:** round-trip full and delta snapshots, input/ACK/resync, limits and invalid values; two local frame clients converge on the authoritative position; record encoded byte counts in the host profile. **Consequences:** actual message assembly, negotiated versions, reliable/unreliable channels, authenticated encrypted transport and wire overhead remain separate future work. See [fixture schema](protocol.md).
 
 ## Performance targets (not measured)
 

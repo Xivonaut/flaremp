@@ -1,8 +1,9 @@
 //! Single-writer runtime for original, in-process synthetic clients only.
 use flare_core::{
-    AccountId, CharacterId, ConnectionId, EntityId, Input, SessionId, Vec3, World, WorldError,
-    TICK_HZ,
+    AccountId, CharacterId, ConnectionId, EntityId, SessionId, Vec3, World, WorldError, TICK_HZ,
 };
+pub use flare_protocol::ClientMessage as Command;
+use flare_protocol::{decode_client, encode_snapshot, CodecError};
 use flare_sync::{ClientReplica, Snapshot, SpatialIndex};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,11 +14,12 @@ pub const INPUT_CAPACITY: usize = 32;
 pub const OUTPUT_CAPACITY: usize = 2;
 pub const COMMANDS_PER_SESSION_TICK: usize = 8;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Command {
-    Input(Input),
-    Acknowledge(u64),
-    Resync,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameError {
+    Codec(CodecError),
+    Backpressure,
+    Empty,
+    Closed,
 }
 
 /// A local capability for exactly one synthetic session. Commands contain no session ID.
@@ -38,6 +40,24 @@ impl LocalClient {
 
     pub fn try_receive(&self) -> Result<Snapshot, TryRecvError> {
         self.snapshots.try_recv()
+    }
+
+    /// Decode one complete original fixture frame outside the simulation tick.
+    pub fn try_submit_frame(&self, bytes: &[u8]) -> Result<(), FrameError> {
+        let message = decode_client(bytes).map_err(FrameError::Codec)?;
+        self.try_submit(message).map_err(|e| match e {
+            TrySendError::Full(_) => FrameError::Backpressure,
+            TrySendError::Disconnected(_) => FrameError::Closed,
+        })
+    }
+
+    /// Encode a snapshot on the local consumer side, not on the simulation writer.
+    pub fn try_receive_frame(&self) -> Result<Vec<u8>, FrameError> {
+        let snapshot = self.try_receive().map_err(|e| match e {
+            TryRecvError::Empty => FrameError::Empty,
+            TryRecvError::Disconnected => FrameError::Closed,
+        })?;
+        encode_snapshot(&snapshot).map_err(FrameError::Codec)
     }
 }
 
