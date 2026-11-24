@@ -32,7 +32,7 @@ Validate the original data-only gamemode/resource example:
 cargo run --locked -p flare-server -- --check-config examples/synthetic-gamemode/server.flare --resource-dir examples/synthetic-gamemode/resources
 ```
 
-The [resource planner contract](docs/resources.md) validates one gamemode, exact dependency order, scoped permission grants and aggregate declared budgets before any host startup. A separate original fixed-operation lifecycle fixture exercises capability checks, finite work/event budgets, fault rollback and transactional local replacement:
+The [resource planner contract](docs/resources.md) validates one gamemode, exact package/dependency version pins, deterministic dependency order, scoped permission grants and aggregate declared budgets before any host startup. The example uses metadata format 2, SDK 1 and compiled-in package version 1.0.0. A separate original fixed-operation lifecycle fixture exercises capability checks, finite work/event budgets, fault rollback and transactional local replacement:
 
 ```sh
 cargo run --locked -p flare-resources --example lifecycle

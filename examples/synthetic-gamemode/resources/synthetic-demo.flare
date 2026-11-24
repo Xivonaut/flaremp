@@ -1,8 +1,9 @@
-format=1
+format=2
 sdk=1
 id=synthetic-demo
+version=1.0.0
 kind=gamemode
-dependencies=fixture-world,fixture-ui
+dependencies=fixture-world@1.0.0,fixture-ui@1.0.0
 permissions=world.read,events.publish
 cpu_us_per_tick=1000
 memory_kib=8192

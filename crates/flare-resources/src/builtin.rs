@@ -1,6 +1,8 @@
 //! Original compiled-in example programs. Metadata selects IDs, never executable paths.
 use crate::fixture::{FixtureProgram, Instruction, RuntimeError};
-use crate::{Kind, Plan, ResourceId};
+use crate::{Kind, PackageVersion, Plan, ResourceId};
+
+pub const BUILTIN_VERSION: PackageVersion = PackageVersion::new(1, 0, 0);
 
 /// Resolve only the exact configured set from the original example catalogue.
 pub fn programs(plan: &Plan) -> Result<Vec<(ResourceId, FixtureProgram)>, RuntimeError> {
@@ -31,6 +33,12 @@ pub fn programs(plan: &Plan) -> Result<Vec<(ResourceId, FixtureProgram)>, Runtim
                 ),
                 _ => return Err(RuntimeError::MissingProgram(manifest.id().clone())),
             }?;
+            if manifest.version() != BUILTIN_VERSION {
+                return Err(RuntimeError::UnsupportedPackageVersion(
+                    manifest.id().clone(),
+                    manifest.version(),
+                ));
+            }
             Ok((manifest.id().clone(), program))
         })
         .collect()

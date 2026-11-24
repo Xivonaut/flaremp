@@ -18,6 +18,9 @@ fn check_config_validates_example_without_starting_host() {
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("plan only; no script execution or host admission"));
+    assert!(stdout.contains(
+        "resource=fixture-ui kind=Resource version=1.0.0 dependencies=fixture-world@1.0.0"
+    ));
     assert!(
         stdout.find("resource=fixture-world").unwrap()
             < stdout.find("resource=fixture-ui").unwrap()
@@ -70,6 +73,7 @@ fn fixture_config_runs_compiled_in_gamemode_and_rejects_persistence_mix() {
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("gamemode=synthetic-demo max_players=128 started=3"));
+    assert!(stdout.contains("gamemode_version=1.0.0"));
     assert!(stdout.contains("work_units=15 resource_outputs=6 resource_faults=0 stop_faults=0"));
     assert!(stdout.contains("shutdown=complete"));
     let rejected = command

@@ -1,5 +1,5 @@
 # Data-only fixture configuration; no scripts are loaded.
-format=1
+format=2
 name=FLAREMP synthetic planning example
 max_players=128
 tick_hz=30
@@ -11,3 +11,6 @@ events_per_tick=256
 grant.synthetic-demo=world.read,events.publish
 grant.fixture-world=world.read
 grant.fixture-ui=ui.publish
+pin.synthetic-demo=1.0.0
+pin.fixture-world=1.0.0
+pin.fixture-ui=1.0.0

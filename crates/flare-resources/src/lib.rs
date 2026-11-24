@@ -3,6 +3,7 @@ pub mod builtin;
 pub mod fixture;
 use flare_core::{MAX_PLAYERS, TICK_HZ};
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::Path;
@@ -10,7 +11,8 @@ use std::path::Path;
 pub const SDK_VERSION: u32 = 1;
 pub const MAX_RESOURCES: usize = 64;
 pub const MAX_DEPENDENCIES: usize = 16;
-pub const MAX_CONFIG_BYTES: usize = 16_384;
+pub const METADATA_FORMAT: u32 = 2;
+pub const MAX_CONFIG_BYTES: usize = 24_576;
 pub const MAX_MANIFEST_BYTES: usize = 8_192;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -38,6 +40,54 @@ impl ResourceId {
     }
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+/// Canonical stable numeric package release. Not a range or a content identity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PackageVersion {
+    major: u32,
+    minor: u32,
+    patch: u32,
+}
+
+impl PackageVersion {
+    pub const fn new(major: u32, minor: u32, patch: u32) -> Self {
+        Self {
+            major,
+            minor,
+            patch,
+        }
+    }
+
+    pub fn parse(value: &str) -> Result<Self, Error> {
+        fn component(value: Option<&str>) -> Result<u32, Error> {
+            let value = value.ok_or(Error::InvalidValue("version"))?;
+            if value.is_empty()
+                || value.len() > 10
+                || (value.len() > 1 && value.starts_with('0'))
+                || !value.bytes().all(|b| b.is_ascii_digit())
+            {
+                return Err(Error::InvalidValue("version"));
+            }
+            value.parse().map_err(|_| Error::InvalidValue("version"))
+        }
+        let mut parts = value.split('.');
+        let version = Self::new(
+            component(parts.next())?,
+            component(parts.next())?,
+            component(parts.next())?,
+        );
+        if parts.next().is_some() {
+            return Err(Error::InvalidValue("version"));
+        }
+        Ok(version)
+    }
+}
+
+impl fmt::Display for PackageVersion {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
     }
 }
 
@@ -118,8 +168,9 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Manifest {
     id: ResourceId,
+    version: PackageVersion,
     kind: Kind,
-    dependencies: BTreeSet<ResourceId>,
+    dependencies: BTreeMap<ResourceId, PackageVersion>,
     permissions: BTreeSet<Permission>,
     budget: Budget,
 }
@@ -127,6 +178,9 @@ pub struct Manifest {
 impl Manifest {
     pub fn id(&self) -> &ResourceId {
         &self.id
+    }
+    pub fn version(&self) -> PackageVersion {
+        self.version
     }
     pub fn kind(&self) -> Kind {
         self.kind
@@ -137,7 +191,7 @@ impl Manifest {
     pub fn budget(&self) -> Budget {
         self.budget
     }
-    pub fn dependencies(&self) -> &BTreeSet<ResourceId> {
+    pub fn dependencies(&self) -> &BTreeMap<ResourceId, PackageVersion> {
         &self.dependencies
     }
 }
@@ -149,6 +203,7 @@ pub struct Config {
     gamemode: ResourceId,
     resources: BTreeSet<ResourceId>,
     grants: BTreeMap<ResourceId, BTreeSet<Permission>>,
+    pins: BTreeMap<ResourceId, PackageVersion>,
     budget: Budget,
 }
 
@@ -164,6 +219,9 @@ impl Config {
     }
     pub fn budget(&self) -> Budget {
         self.budget
+    }
+    pub fn pins(&self) -> &BTreeMap<ResourceId, PackageVersion> {
+        &self.pins
     }
     fn selected(&self) -> BTreeSet<ResourceId> {
         let mut selected = self.resources.clone();
@@ -192,6 +250,19 @@ pub enum Error {
     WrongKind(ResourceId),
     MissingGrant(ResourceId),
     UnexpectedGrant(ResourceId),
+    MissingPin(ResourceId),
+    UnexpectedPin(ResourceId),
+    VersionMismatch {
+        resource: ResourceId,
+        expected: PackageVersion,
+        actual: PackageVersion,
+    },
+    DependencyVersionMismatch {
+        resource: ResourceId,
+        dependency: ResourceId,
+        expected: PackageVersion,
+        actual: PackageVersion,
+    },
     PermissionDenied(ResourceId, Permission),
     BudgetExceeded,
     MissingDependency(ResourceId, ResourceId),
@@ -244,10 +315,32 @@ fn number(fields: &mut Fields, key: &'static str) -> Result<u32, Error> {
 }
 
 fn format(fields: &mut Fields) -> Result<(), Error> {
-    if number(fields, "format")? != 1 {
+    if number(fields, "format")? != METADATA_FORMAT {
         return Err(Error::UnsupportedFormat);
     }
     Ok(())
+}
+
+fn dependencies(value: &str) -> Result<BTreeMap<ResourceId, PackageVersion>, Error> {
+    let mut result = BTreeMap::new();
+    if value.is_empty() {
+        return Ok(result);
+    }
+    for item in value.split(',') {
+        if result.len() >= MAX_DEPENDENCIES {
+            return Err(Error::Capacity);
+        }
+        let (id, version) = item
+            .trim()
+            .split_once('@')
+            .ok_or(Error::InvalidValue("dependencies"))?;
+        let id = ResourceId::parse(id)?;
+        let version = PackageVersion::parse(version)?;
+        if result.insert(id, version).is_some() {
+            return Err(Error::DuplicateListItem);
+        }
+    }
+    Ok(result)
 }
 
 fn list<T: Ord>(
@@ -289,16 +382,13 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, Error> {
         return Err(Error::UnsupportedSdk);
     }
     let id = ResourceId::parse(&take(&mut fields, "id")?)?;
+    let version = PackageVersion::parse(&take(&mut fields, "version")?)?;
     let kind = match take(&mut fields, "kind")?.as_str() {
         "gamemode" => Kind::Gamemode,
         "resource" => Kind::Resource,
         _ => return Err(Error::InvalidValue("kind")),
     };
-    let dependencies = list(
-        &take(&mut fields, "dependencies")?,
-        MAX_DEPENDENCIES,
-        ResourceId::parse,
-    )?;
+    let dependencies = dependencies(&take(&mut fields, "dependencies")?)?;
     let permissions = list(&take(&mut fields, "permissions")?, 6, Permission::parse)?;
     let budget = budget(&mut fields, MAX_RESOURCE_BUDGET)?;
     if let Some((key, _)) = fields.pop_first() {
@@ -306,6 +396,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, Error> {
     }
     Ok(Manifest {
         id,
+        version,
         kind,
         dependencies,
         permissions,
@@ -338,15 +429,23 @@ pub fn parse_config(text: &str) -> Result<Config, Error> {
     }
     let budget = budget(&mut fields, MAX_TOTAL_BUDGET)?;
     let mut grants = BTreeMap::new();
+    let mut pins = BTreeMap::new();
     for (key, value) in fields {
-        let id = ResourceId::parse(
-            key.strip_prefix("grant.")
-                .ok_or(Error::UnknownKey(key.clone()))?,
-        )?;
-        if id != gamemode && !resources.contains(&id) {
-            return Err(Error::UnexpectedGrant(id));
+        if let Some(id) = key.strip_prefix("grant.") {
+            let id = ResourceId::parse(id)?;
+            if id != gamemode && !resources.contains(&id) {
+                return Err(Error::UnexpectedGrant(id));
+            }
+            grants.insert(id, list(&value, 6, Permission::parse)?);
+        } else if let Some(id) = key.strip_prefix("pin.") {
+            let id = ResourceId::parse(id)?;
+            if id != gamemode && !resources.contains(&id) {
+                return Err(Error::UnexpectedPin(id));
+            }
+            pins.insert(id, PackageVersion::parse(&value)?);
+        } else {
+            return Err(Error::UnknownKey(key));
         }
-        grants.insert(id, list(&value, 6, Permission::parse)?);
     }
     Ok(Config {
         name,
@@ -354,6 +453,7 @@ pub fn parse_config(text: &str) -> Result<Config, Error> {
         gamemode,
         resources,
         grants,
+        pins,
         budget,
     })
 }
@@ -394,6 +494,17 @@ pub fn plan(config: Config, manifests: impl IntoIterator<Item = Manifest>) -> Re
         if (id == config.gamemode) != (manifest.kind == Kind::Gamemode) {
             return Err(Error::WrongKind(id));
         }
+        let expected = *config
+            .pins
+            .get(&id)
+            .ok_or_else(|| Error::MissingPin(id.clone()))?;
+        if manifest.version != expected {
+            return Err(Error::VersionMismatch {
+                resource: id,
+                expected,
+                actual: manifest.version,
+            });
+        }
         let permissions = config
             .grants
             .get(&id)
@@ -401,14 +512,24 @@ pub fn plan(config: Config, manifests: impl IntoIterator<Item = Manifest>) -> Re
         if let Some(permission) = manifest.permissions.difference(permissions).next() {
             return Err(Error::PermissionDenied(id, *permission));
         }
-        if let Some(dependency) = manifest
-            .dependencies
-            .iter()
-            .find(|d| !selected.contains(*d))
-        {
-            return Err(Error::MissingDependency(id, dependency.clone()));
+        for (dependency, expected) in &manifest.dependencies {
+            if !selected.contains(dependency) {
+                return Err(Error::MissingDependency(id, dependency.clone()));
+            }
+            let actual = *config
+                .pins
+                .get(dependency)
+                .ok_or_else(|| Error::MissingPin(dependency.clone()))?;
+            if actual != *expected {
+                return Err(Error::DependencyVersionMismatch {
+                    resource: id,
+                    dependency: dependency.clone(),
+                    expected: *expected,
+                    actual,
+                });
+            }
         }
-        if manifest.kind == Kind::Resource && manifest.dependencies.contains(&config.gamemode) {
+        if manifest.kind == Kind::Resource && manifest.dependencies.contains_key(&config.gamemode) {
             return Err(Error::DependencyOnGamemode(id));
         }
         total = total.add(manifest.budget).ok_or(Error::BudgetExceeded)?;
@@ -428,7 +549,7 @@ pub fn plan(config: Config, manifests: impl IntoIterator<Item = Manifest>) -> Re
             .iter()
             .find(|(_, manifest)| {
                 (manifest.kind == Kind::Resource || by_id.len() == 1)
-                    && manifest.dependencies.is_subset(&emitted)
+                    && manifest.dependencies.keys().all(|id| emitted.contains(id))
             })
             .map(|(id, _)| id.clone())
             .ok_or(Error::DependencyCycle)?;

@@ -1,4 +1,4 @@
-# Resource and gamemode preflight contract (fixture v1)
+# Resource and gamemode preflight contract (metadata format 2, SDK 1)
 
 This is the typed metadata and plan foundation for third-party resources and config-selectable gamemodes, plus a fixed-operation synthetic lifecycle and explicitly opted-in local fixture host. It never executes, installs or activates arbitrary scripts or connects to a game.
 
@@ -12,13 +12,13 @@ The example uses only original fixture metadata. It resolves `fixture-world`, th
 
 ## File format
 
-The dependency-free fixture parser accepts UTF-8 lines of `key=value`, with surrounding whitespace, blank lines and full-line `#` comments. Lists are comma-separated, empty lists have an empty value. No sections, quoting, substitutions, multiline values, escapes or inline comments; this is **not TOML**. Unknown/duplicate keys and duplicate list entries are errors. Configuration is capped at 16,384 bytes and each manifest at 8,192 bytes. Resource IDs are 1–48 ASCII characters, start lowercase, and contain only lowercase letters, digits and hyphens; portable device names are rejected. No path fields or executable entrypoints.
+The dependency-free fixture parser accepts UTF-8 lines of `key=value`, with surrounding whitespace, blank lines and full-line `#` comments. Lists are comma-separated, empty lists have an empty value. No sections, quoting, substitutions, multiline values, escapes or inline comments; this is **not TOML**. Unknown/duplicate keys and duplicate list entries are errors. Configuration is capped at 24,576 bytes (supports 64 maximum-length IDs, versions and grants) and each manifest at 8,192 bytes. Resource IDs are 1–48 ASCII characters, start lowercase, and contain only lowercase letters, digits and hyphens; portable device names are rejected. No path fields or executable entrypoints.
 
 Server configuration:
 
 | Key | Contract |
 |---|---|
-| `format` | 1 |
+| `format` | Exactly 2 |
 | `name` | Nonempty display name, max 80 UTF-8 bytes |
 | `max_players` | 1–128; applied to admission by the configured fixture host; preflight mode admits nobody |
 | `tick_hz` | Exactly 30 |
@@ -26,19 +26,28 @@ Server configuration:
 | `resources` | Explicit enabled resource IDs, excluding gamemode; max 63 |
 | `cpu_us_per_tick`, `memory_kib`, `events_per_tick` | Aggregate ceiling, max 10,000 / 262,144 / 4,096 |
 | `grant.<id>` | Explicit comma-separated allowed permissions per selected ID; empty grant allowed |
+| `pin.<id>` | Required exact package version for every selected ID, including gamemode; no extra pins |
 
 Each selected ID must have a matching `<id>.flare` in the explicitly specified trusted resource directory:
 
 | Key | Contract |
 |---|---|
-| `format` and `sdk` | Exactly 1 |
+| `format` | Exactly 2 |
+| `sdk` | Exactly 1 (separate API-compatibility version) |
 | `id` | Must match filename and selected ID |
+| `version` | Exact stable numeric package release, must equal operator pin |
 | `kind` | `gamemode` or `resource`; exactly one gamemode |
-| `dependencies` | Explicit enabled IDs, max 16; no auto-enable |
+| `dependencies` | Comma-separated exact `id@version` requirements, max 16 distinct IDs; must match operator pins, no auto-enable |
 | `permissions` | Requested capability names, subset of its explicit operator grant |
 | `cpu_us_per_tick`, `memory_kib`, `events_per_tick` | Per-resource limit, max 5,000 / 65,536 / 1,024 |
 
 CPU and memory declarations must be positive; event quota may be zero. The sum across all selected manifests must fit all three aggregate ceilings. Permission declarations are typed enums: `world.read`, `world.command`, `events.publish`, `storage.read`, `storage.write`, `ui.publish`. They grant no actual access at this stage. There is no global implicit grant or permission inheritance through dependencies.
+
+## Exact version selection and migration
+
+`PackageVersion` is a typed canonical three-component numeric release (`major.minor.patch`, each 0–4,294,967,295). Leading zeros (except `0`), missing/extra components, signs, ranges, wildcards, prerelease and build suffixes are rejected. Example: `pin.fixture-world=1.0.0` in the server configuration, `version=1.0.0` in its manifest, and `dependencies=fixture-world@1.0.0` in a dependent manifest. The planner rejects missing/extra pins, version disagreement and duplicate dependency IDs even when their versions differ. It tests every dependency requirement against the selected operator pin and every manifest against its pin; no auto-upgrade/downgrade or range solver exists. The CLI prints each resolved version and its exact dependencies in deterministic plan order. This is reproducible **metadata selection**, not content-addressing, a signed lockfile or artifact verification.
+
+Format 1 is intentionally rejected instead of silently accepting unpinned metadata. Migrate operator-owned fixture files explicitly: set `format=2` in config and all manifests, declare a `version` in each manifest, add the corresponding `pin.<id>` entries (including the gamemode), and annotate each dependency `id@version`. The checked-in example is migrated. SDK compatibility stays 1 and network framing is unaffected. An operator-controlled future release can preflight successfully if all pins match, but the compiled-in example catalogue supports only version `1.0.0`; it rejects other versions before host activation.
 
 ## Planning and security boundaries
 
@@ -61,9 +70,9 @@ The separate `fixture::Supervisor` consumes a validated plan and one typed `Fixt
 
 No instructions exist for world writes, actual storage, files, networking, processes, branches, loops or callbacks. Each resource has 16 signed 64-bit registers. Each start/tick/stop sequence contains at most 64 instructions; explicit fuel is 1–64 completed operations per phase. Logical resident size is instruction-array payload plus the 128-byte register array, checked against the manifest memory declaration. This excludes allocator/metadata/transient overhead and is not process memory. The manifest event quota counts both output kinds; at most 64 outputs per resource phase, and at most 4,096 per report. No internal event backlog is retained. Declared CPU microseconds are still preflight data; fuel is not a wall-clock time measurement.
 
-Start follows dependency order; tick accepts only the next contiguous positive tick; stop runs reverse order and continues on a stop failure. The supervisor stages registers/output and commits only on success. Faulted resources stop executing and dependent resources block; independent ones continue. Reports expose state, origin, generation, completed work units and fault. This is a deterministic resource-local state boundary, not an OS sandbox.
+Start follows dependency order; tick accepts only the next contiguous positive tick; stop runs reverse order and continues on a stop failure. The supervisor stages registers/output and commits only on success. Faulted resources stop executing and dependent resources block; independent ones continue. Reports expose state, origin, declared package version, generation, completed work units and fault. This is a deterministic resource-local state boundary, not an OS sandbox.
 
-Trusted local replacement previews old stop and candidate start against copies, validates the existing manifest rights and logical memory ceiling, and commits fresh candidate state and the next generation only if both phases succeed. Preview outputs are discarded, never published to a live system. A rejected candidate leaves the old resource running unchanged. One candidate attempt per resource per tick; a bounded last-128-attempt audit records accepted/rejected candidates (not a durable administrative audit). Generation tags allow consumers to distinguish pre-reload outputs; no asynchronous consumer is implemented. There is no automatic retry or state migration.
+Trusted local replacement previews old stop and candidate start against copies, validates the existing manifest rights and logical memory ceiling, and commits fresh candidate state and the next generation only if both phases succeed. Preview outputs are discarded, never published to a live system. A rejected candidate leaves the old resource running unchanged. One candidate attempt per resource per tick; a bounded last-128-attempt audit records accepted/rejected candidates with the declared version (not a durable administrative audit). Generation tags allow consumers to distinguish pre-reload outputs; no asynchronous consumer is implemented. This is reloading an operator-supplied fixed fixture under the same manifest and declared version, not upgrading a package or proving byte identity. There is no automatic retry or state migration.
 
 ## Config-selected local fixture host (implemented)
 
@@ -78,4 +87,4 @@ The typed Rust `flare_server::resources::FixtureHost` owns the plain host and su
 
 The integrated release harness uses 128 local clients and 10,000 entities in both layouts, checks authoritative count and tick equality, decoded snapshots, per-tick operation/output totals and no backpressure. See [performance](performance.md). This tests three tiny programs, not mod workloads or CPU/RSS isolation.
 
-Next gates: package version/dependency pinning and signatures; vetted standard parser and isolated script engine; real per-resource CPU/RAM/network enforcement, broader typed host capability bridge and durable audit; public TypeScript SDK/examples and third-party config activation. Reallife follows infrastructure acceptance. No real game adapter exists.
+Next gates: package content identity, verification/signatures and transactional package upgrade/rollback; vetted standard parser and isolated script engine; real per-resource CPU/RAM/network enforcement, broader typed host capability bridge and durable audit; public TypeScript SDK/examples and third-party config activation. Reallife follows infrastructure acceptance. No real game adapter exists.

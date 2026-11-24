@@ -90,6 +90,20 @@ fn unknown_builtin_and_failed_start_cannot_open_host() {
 }
 
 #[test]
+fn valid_but_unavailable_package_version_does_not_activate() {
+    let config = CONFIG.replace("pin.synthetic-demo=1.0.0", "pin.synthetic-demo=2.0.0");
+    let mode = MODE.replace("version=1.0.0", "version=2.0.0");
+    let plan = example(&config, &mode);
+    assert_eq!(
+        plan.ordered().last().unwrap().version(),
+        flare_resources::PackageVersion::new(2, 0, 0)
+    );
+    assert!(
+        matches!(FixtureHost::start_builtin(&plan), Err(Error::Runtime(RuntimeError::UnsupportedPackageVersion(resource, version))) if resource == id("synthetic-demo") && version == flare_resources::PackageVersion::new(2, 0, 0))
+    );
+}
+
+#[test]
 fn gamemode_failure_stops_admission_and_closes_endpoint() {
     let plan = standard();
     let mut programs = builtin::programs(&plan).unwrap();
@@ -186,8 +200,8 @@ fn optional_fault_does_not_stop_unrelated_gamemode() {
     let plan = example(
         CONFIG,
         &MODE.replace(
-            "dependencies=fixture-world,fixture-ui",
-            "dependencies=fixture-world",
+            "dependencies=fixture-world@1.0.0,fixture-ui@1.0.0",
+            "dependencies=fixture-world@1.0.0",
         ),
     );
     let mut programs = builtin::programs(&plan).unwrap();

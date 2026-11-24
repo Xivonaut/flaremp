@@ -1,5 +1,5 @@
 //! Fixed-operation synthetic resource supervisor. Not a general script engine or OS sandbox.
-use crate::{Manifest, Permission, Plan, ResourceId};
+use crate::{Manifest, PackageVersion, Permission, Plan, ResourceId};
 use flare_core::MAX_ENTITIES;
 use std::collections::{BTreeMap, VecDeque};
 
@@ -131,6 +131,7 @@ pub enum RuntimeError {
     InvalidTick,
     DuplicateProgram(ResourceId),
     MissingProgram(ResourceId),
+    UnsupportedPackageVersion(ResourceId, PackageVersion),
     UnknownResource(ResourceId),
     PermissionDenied(ResourceId, Permission),
     MemoryBudget(ResourceId),
@@ -142,6 +143,7 @@ pub enum RuntimeError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Output {
     pub resource: ResourceId,
+    pub version: PackageVersion,
     pub generation: u64,
     pub kind: OutputKind,
     pub value: i64,
@@ -149,6 +151,7 @@ pub struct Output {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outcome {
     pub resource: ResourceId,
+    pub version: PackageVersion,
     pub generation: u64,
     pub state: ResourceState,
     pub fault: Option<Fault>,
@@ -172,6 +175,7 @@ pub struct ReloadReceipt {
 pub struct ReloadAudit {
     pub tick: u64,
     pub resource: ResourceId,
+    pub version: PackageVersion,
     pub result: Result<ReloadReceipt, RuntimeError>,
 }
 
@@ -349,7 +353,7 @@ impl Supervisor {
         self.resources[index]
             .manifest
             .dependencies()
-            .iter()
+            .keys()
             .all(|id| self.state(id) == Some(ResourceState::Running))
     }
 
@@ -384,6 +388,7 @@ impl Supervisor {
                     .outputs
                     .extend(result.outputs.into_iter().map(|(kind, value)| Output {
                         resource: resource.manifest.id().clone(),
+                        version: resource.manifest.version(),
                         generation: resource.generation,
                         kind,
                         value,
@@ -397,6 +402,7 @@ impl Supervisor {
         }
         report.outcomes.push(Outcome {
             resource: resource.manifest.id().clone(),
+            version: resource.manifest.version(),
             generation: resource.generation,
             state: resource.state,
             fault,
@@ -407,6 +413,7 @@ impl Supervisor {
     fn skip(resource: &Resource, report: &mut PhaseReport) {
         report.outcomes.push(Outcome {
             resource: resource.manifest.id().clone(),
+            version: resource.manifest.version(),
             generation: resource.generation,
             state: resource.state,
             fault: None,
@@ -533,6 +540,7 @@ impl Supervisor {
         self.audit.push_back(ReloadAudit {
             tick: self.last_tick,
             resource: id.clone(),
+            version: resource.manifest.version(),
             result: result.clone(),
         });
         result

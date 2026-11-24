@@ -85,6 +85,10 @@ fn main() -> Result<(), String> {
             .map_err(|e| format!("fixture startup rejected: {e:?}"))?;
         println!("local compiled-in fixture gamemode={} max_players={} started={} (no network or arbitrary scripts)",
             plan.config().gamemode().as_str(), plan.config().max_players(), started.outcomes.len());
+        println!(
+            "gamemode_version={}",
+            plan.config().pins()[plan.config().gamemode()]
+        );
         let run = host
             .run(&AtomicBool::new(false), ticks)
             .map_err(|e| format!("fixture run error: {e:?}"))?;
@@ -125,10 +129,18 @@ fn main() -> Result<(), String> {
                 .map(|permission| permission.as_str())
                 .collect::<Vec<_>>()
                 .join(",");
+            let dependencies = manifest
+                .dependencies()
+                .iter()
+                .map(|(id, version)| format!("{}@{}", id.as_str(), version))
+                .collect::<Vec<_>>()
+                .join(",");
             println!(
-                "resource={} kind={:?} permissions={} budget={:?}",
+                "resource={} kind={:?} version={} dependencies={} permissions={} budget={:?}",
                 manifest.id().as_str(),
                 manifest.kind(),
+                manifest.version(),
+                dependencies,
                 permissions,
                 manifest.budget()
             );

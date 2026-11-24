@@ -1,8 +1,9 @@
-format=1
+format=2
 sdk=1
 id=fixture-ui
+version=1.0.0
 kind=resource
-dependencies=fixture-world
+dependencies=fixture-world@1.0.0
 permissions=ui.publish
 cpu_us_per_tick=500
 memory_kib=4096

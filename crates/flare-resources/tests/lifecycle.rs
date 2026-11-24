@@ -101,6 +101,14 @@ fn lifecycle_orders_dependencies_and_keeps_registers_resource_local() {
     assert_eq!(runtime.register(&id("fixture-ui"), 0), Some(2));
     let first = runtime.tick(1, view(15)).unwrap();
     assert_eq!(first.outputs.len(), 2);
+    assert!(first
+        .outputs
+        .iter()
+        .all(|output| output.version == flare_resources::PackageVersion::new(1, 0, 0)));
+    assert!(first
+        .outcomes
+        .iter()
+        .all(|outcome| outcome.version == flare_resources::PackageVersion::new(1, 0, 0)));
     assert_eq!(
         (first.outputs[0].kind, first.outputs[0].value),
         (OutputKind::Ui, 3)
@@ -191,7 +199,7 @@ fn program_validation_checks_exact_set_permissions_and_memory() {
 #[test]
 fn fuel_failure_rolls_back_phase_and_blocks_only_dependents() {
     // UI is deliberately independent so it can continue when the world resource faults.
-    let independent_ui = UI.replace("dependencies=fixture-world", "dependencies=");
+    let independent_ui = UI.replace("dependencies=fixture-world@1.0.0", "dependencies=");
     let plan = planning(WORLD, &independent_ui, MODE);
     let world = program(
         1,
