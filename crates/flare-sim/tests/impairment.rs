@@ -1,4 +1,5 @@
-use flare_sim::impairment::{run, run_prediction, Scenario};
+use flare_client::ClockPolicy;
+use flare_sim::impairment::{run, run_prediction, run_prediction_with_clock, Scenario};
 use flare_sync::ReplicationPolicy;
 
 #[test]
@@ -75,4 +76,32 @@ fn presentation_prediction_reconciles_after_lost_and_coalesced_inputs() {
             + report.ingress_backpressure,
         0
     );
+}
+
+#[test]
+fn adaptive_remote_clock_reduces_latest_boundary_samples_without_changing_authority() {
+    let scenario = Scenario {
+        players: 8,
+        entities: 100,
+        movement_ticks: 120,
+        settle_ticks: 60,
+        clustered: true,
+        policy: Some(ReplicationPolicy::new(128).unwrap()),
+    };
+    let fixed = run_prediction_with_clock(scenario, ClockPolicy::new(2, 2).unwrap());
+    let adaptive = run_prediction(scenario);
+    assert_eq!(fixed.upstream, adaptive.upstream);
+    assert_eq!(fixed.downstream, adaptive.downstream);
+    assert_eq!(
+        fixed.prediction_corrections,
+        adaptive.prediction_corrections
+    );
+    assert_eq!(fixed.converged_clients, adaptive.converged_clients);
+    assert_eq!(adaptive.displayed_converged_clients, 8);
+    assert_eq!(fixed.remote_clock_samples, adaptive.remote_clock_samples);
+    assert!(adaptive.remote_latest_samples < fixed.remote_latest_samples);
+    assert!(adaptive.remote_lag_p95_milliticks >= fixed.remote_lag_p95_milliticks);
+    assert!(adaptive.remote_peak_delay_ticks <= flare_client::MAX_CLOCK_DELAY_TICKS);
+    assert!(adaptive.remote_sampled_positions > 0);
+    assert_eq!(adaptive.remote_reanchors, 0);
 }

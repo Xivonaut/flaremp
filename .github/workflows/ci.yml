@@ -72,6 +72,8 @@ jobs:
         run: cargo +stable run --locked --release -p flare-sim --example impairment_profile -- 2 100 60 128
       - name: Prediction, render smoothing and interpolation smoke test
         run: cargo +stable run --locked --release -p flare-sim --example prediction_profile -- 2 100 128
+      - name: Fixed-delay interpolation reference smoke test
+        run: cargo +stable run --locked --release -p flare-sim --example prediction_profile -- 2 100 128 fixed
       - name: Offline world checkpoint profile
         run: cargo +stable run --locked --release -p flare-core --example checkpoint_profile
       - uses: actions/upload-artifact@v4

@@ -1,5 +1,8 @@
 //! Virtual-time frame delivery: no sockets, external addresses, or wall-clock waits.
-use flare_client::{CorrectionMode, RemoteScene, SmoothedPredictor, SmoothingPolicy};
+use flare_client::{
+    AdaptiveRemoteScene, ClockPolicy, CorrectionMode, PresentationTime, SmoothedPredictor,
+    SmoothingPolicy,
+};
 use flare_core::{
     AccountId, CharacterId, ConnectionId, EntityId, Input, Vec3, MAX_ENTITIES, MAX_PLAYERS, TICK_HZ,
 };
@@ -105,7 +108,8 @@ struct Peer {
     latest_tick: Option<u64>,
     own: EntityId,
     prediction: Option<SmoothedPredictor>,
-    remote_scene: Option<RemoteScene>,
+    remote_scene: Option<AdaptiveRemoteScene>,
+    last_remote_time: Option<PresentationTime>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -149,6 +153,15 @@ pub struct ImpairmentReport {
     pub displayed_converged_clients: usize,
     pub peak_pending_inputs: usize,
     pub peak_remote_tracks: usize,
+    pub remote_clock_samples: u64,
+    pub remote_hold_samples: u64,
+    pub remote_latest_samples: u64,
+    pub remote_sampled_positions: u64,
+    pub remote_peak_delay_ticks: u8,
+    pub remote_reanchors: u64,
+    pub remote_lag_p50_milliticks: u64,
+    pub remote_lag_p95_milliticks: u64,
+    pub remote_lag_p99_milliticks: u64,
 }
 
 fn position(i: usize, clustered: bool) -> Vec3 {
@@ -166,16 +179,20 @@ fn percentile(sorted: &[u64], p: usize) -> u64 {
 
 /// Runs a finite, deterministic original local scenario. A single virtual tick is the delivery polling boundary.
 pub fn run(scenario: Scenario) -> ImpairmentReport {
-    run_inner(scenario, false)
+    run_inner(scenario, false, ClockPolicy::default())
 }
 
 /// Like the impairment fixture, but also predict each input locally. During settle
 /// continue sending neutral sequenced commands, so a lost final motion input is superseded.
 pub fn run_prediction(scenario: Scenario) -> ImpairmentReport {
-    run_inner(scenario, true)
+    run_prediction_with_clock(scenario, ClockPolicy::default())
 }
 
-fn run_inner(scenario: Scenario, predict: bool) -> ImpairmentReport {
+pub fn run_prediction_with_clock(scenario: Scenario, policy: ClockPolicy) -> ImpairmentReport {
+    run_inner(scenario, true, policy)
+}
+
+fn run_inner(scenario: Scenario, predict: bool, clock_policy: ClockPolicy) -> ImpairmentReport {
     assert!((1..=MAX_PLAYERS).contains(&scenario.players));
     assert!((scenario.players..=MAX_ENTITIES).contains(&scenario.entities));
     assert!(scenario.movement_ticks <= 3_600 && (60..=600).contains(&scenario.settle_ticks));
@@ -222,7 +239,8 @@ fn run_inner(scenario: Scenario, predict: bool) -> ImpairmentReport {
             latest_tick: None,
             own,
             prediction,
-            remote_scene: predict.then(|| RemoteScene::new(own)),
+            remote_scene: predict.then(|| AdaptiveRemoteScene::new(own, clock_policy)),
+            last_remote_time: None,
         });
     }
     for i in scenario.players..scenario.entities {
@@ -232,6 +250,7 @@ fn run_inner(scenario: Scenario, predict: bool) -> ImpairmentReport {
     let mut report = ImpairmentReport::default();
     let mut latency = Vec::new();
     let mut freshness = Vec::new();
+    let mut remote_lag = Vec::new();
     let end_tick = scenario.movement_ticks + scenario.settle_ticks;
     for tick in 1..=end_tick {
         let now = time_us(tick);
@@ -309,7 +328,7 @@ fn run_inner(scenario: Scenario, predict: bool) -> ImpairmentReport {
                                 .max((predictor.residual_distance() * 1_000.0).round() as u64);
                         }
                         if let Some(scene) = &mut peer.remote_scene {
-                            scene.sync(&peer.view).unwrap();
+                            scene.sync(&peer.view, Duration::from_micros(now)).unwrap();
                             report.peak_remote_tracks =
                                 report.peak_remote_tracks.max(scene.track_count());
                         }
@@ -332,6 +351,42 @@ fn run_inner(scenario: Scenario, predict: bool) -> ImpairmentReport {
             }
             if let Some(latest) = peer.latest_tick {
                 freshness.push(now - time_us(latest));
+                if let Some(scene) = &mut peer.remote_scene {
+                    let stamp = scene.advance(Duration::from_micros(now)).unwrap();
+                    assert!(
+                        stamp.tick() < latest || (stamp.tick() == latest && stamp.subtick() == 0)
+                    );
+                    if let Some(previous) = peer.last_remote_time {
+                        assert!(stamp >= previous);
+                        if stamp == previous {
+                            report.remote_hold_samples += 1;
+                        }
+                    }
+                    peer.last_remote_time = Some(stamp);
+                    report.remote_clock_samples += 1;
+                    if stamp.tick() == latest {
+                        report.remote_latest_samples += 1;
+                    }
+                    report.remote_peak_delay_ticks = report
+                        .remote_peak_delay_ticks
+                        .max(scene.clock().delay_ticks());
+                    remote_lag.push(
+                        (latest - stamp.tick()) * 1000 - u64::from(stamp.subtick() / 1_000_000),
+                    );
+                    if let Some(id) = peer
+                        .view
+                        .entities()
+                        .unwrap()
+                        .keys()
+                        .find(|id| **id != peer.own)
+                    {
+                        let position = scene.sample(*id).unwrap().expect("visible remote track");
+                        assert!([position.x, position.y, position.z]
+                            .iter()
+                            .all(|v| v.is_finite()));
+                        report.remote_sampled_positions += 1;
+                    }
+                }
             } else {
                 report.no_view_samples += 1;
             }
@@ -349,6 +404,9 @@ fn run_inner(scenario: Scenario, predict: bool) -> ImpairmentReport {
             if predictor.render_position() == host.world().entities()[&own].position {
                 report.displayed_converged_clients += 1;
             }
+        }
+        if let Some(scene) = &peer.remote_scene {
+            report.remote_reanchors += scene.clock().reanchors();
         }
         let expected = ClientReplica::default()
             .snapshot(&index, peer.endpoint.session())
@@ -378,6 +436,10 @@ fn run_inner(scenario: Scenario, predict: bool) -> ImpairmentReport {
     report.freshness_p95_us = percentile(&freshness, 95);
     report.freshness_p99_us = percentile(&freshness, 99);
     report.freshness_max_us = freshness.last().copied().unwrap_or(0);
+    remote_lag.sort_unstable();
+    report.remote_lag_p50_milliticks = percentile(&remote_lag, 50);
+    report.remote_lag_p95_milliticks = percentile(&remote_lag, 95);
+    report.remote_lag_p99_milliticks = percentile(&remote_lag, 99);
     host.shutdown();
     report
 }

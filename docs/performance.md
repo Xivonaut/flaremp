@@ -251,3 +251,20 @@ After adding the offline SHA-256 lock/staging tool (outside the server tick), th
 Each layout offered/lost 32,725/1,638 upstream and 23,040/1,152 downstream frames, applied 9,685 and rejected 12,299 stale snapshots; no missing baselines, resync requests, queue overflow or backpressure. Reconciliation displacement is measured immediately before/after applying a snapshot, not total frame-to-frame displacement, ordinary movement or user-visible latency. The zero value is rounded at the profile's measurement resolution. Large/discontinuous corrections intentionally snap, demonstrated separately by regression tests. The final displayed position equals the authoritative world after settling. This is presentation correctness evidence only. See [client presentation](client-presentation.md).
 
 The unchanged server resource profile (`resource_profile -- 300`) was also repeated locally: distributed P50/P95/P99/max 1.445/1.981/2.562/5.516 ms; clustered 5.896/6.776/7.215/9.662 ms. Exact encoded frame counts and resource counts unchanged, no resource faults/backpressure. Client smoothing is not in the server tick; no speedup, new RSS or production deadline acceptance is inferred.
+
+## 2026-11-24 UTC — adaptive remote presentation clock
+
+Compare `prediction_profile -- 128 10000 1024 fixed` and `... 1024 adaptive` for each original layout. Same 180 virtual ticks, deterministic 5% loss, 0–250 ms scheduled delay, duplicates/reordering, motion/settle and adaptive delta budget as the preceding test. Fixed clock target 2 ticks; adaptive target 2–8, 16-observation window. The clock results were identical in both layouts:
+
+| Remote clock metric per layout | Fixed 2 ticks | Adaptive 2–8 ticks |
+|---|---:|---:|
+| Poll samples with accepted view | 23,016 | 23,016 |
+| Cursor exactly at newest accepted tick | 3,406 | 344 |
+| Unchanged-cursor intervals | 3,521 | 3,456 |
+| Peak target delay (ticks) | 2 | 6 |
+| Cursor lag to newest accepted tick P50/P95/P99 (ticks, rounded up to 0.001) | 2.251 / 4.001 / 5.250 | 4.000 / 6.500 / 7.001 |
+| Explicit forward reanchors | 0 | 0 |
+
+Newest-boundary samples decreased **89.9%** in this deterministic pattern (3,406 to 344), with additional interpolation delay: median lag to newest snapshot increased by 1.749 source ticks (about 58.3 ms at 30 Hz). Unchanged-cursor intervals decreased by only 65; buffering may itself hold the cursor, so this is not a claim of 89.9% fewer freezes or frame stutters. The profile checked a visible remote position at 22,836 distributed / 23,016 clustered poll samples in each policy. All cursor samples were monotonic and never beyond the newest accepted source tick. Both policies retained identical link counts, logical corrections (4,029), 128/128 authoritative view/prediction/local display convergence, zero queue overflow/backpressure and 133.334 ms virtual latest-view P99 age. These metrics concern accepted global snapshots and local cursor timing, not per-entity future samples, actual wire transit, RTT, FPS or production rendering quality. See [client presentation](client-presentation.md).
+
+Unchanged server-only `resource_profile -- 300` regression: distributed P50/P95/P99/max 1.396/1.835/2.590/2.720 ms; clustered 5.771/6.931/9.313/10.831 ms. Encoded frame counts and resource counts remain identical, zero faults/backpressure. Remote clock work is client-side only; no server speedup, extra RSS or production acceptance is inferred.

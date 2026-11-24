@@ -1,9 +1,15 @@
 //! Presentation-only client components for original synthetic fixtures.
+mod presentation_clock;
 mod smoothing;
 use flare_core::{
     advance_position, Entity, EntityId, EntityKind, Input, Vec3, WorldError, WORLD_LIMIT,
 };
 use flare_sync::{ClientView, Snapshot, MAX_VISIBLE};
+pub use presentation_clock::{
+    AdaptiveRemoteScene, ClockError, ClockPolicy, PresentationClock, PresentationTime,
+    RemotePresentationError, MAX_CLOCK_BACKLOG_TICKS, MAX_CLOCK_DELAY_TICKS,
+    MAX_CLOCK_JITTER_SAMPLES,
+};
 pub use smoothing::{
     CorrectionMode, SmoothedCorrection, SmoothedPredictor, SmoothedPresentation, SmoothingPolicy,
     SmoothingPolicyError, MAX_SMOOTH_DISTANCE, MAX_SMOOTH_DURATION,
