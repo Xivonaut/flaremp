@@ -46,6 +46,13 @@ cargo run --locked -p flare-server -- --fixture-config examples/synthetic-gamemo
 
 These commands execute no arbitrary scripts and connect to no game. The actual isolated script runtime and public SDK are subsequent milestones.
 
+Try the internal [TypeScript fixture authoring SDK](docs/sdk.md), with its finite data-only example (Node 24 for authoring; the Rust server never runs Node):
+
+```sh
+node --test sdk/fixture/index.test.ts
+cargo run --locked -p flare-server -- --fixture-config examples/sdk-fixture/server.flare --resource-dir examples/sdk-fixture/resources --program-dir examples/sdk-fixture/programs --ticks 3
+```
+
 The local host can persist and explicitly restore immutable world checkpoint revisions after shutdown. Use unique filenames in a trusted local directory on a hard-link-capable filesystem:
 
 ```sh

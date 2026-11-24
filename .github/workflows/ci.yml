@@ -41,6 +41,13 @@ jobs:
         run: cargo +stable run --locked -p flare-resources --example lifecycle
       - name: Config-selected local fixture host smoke test
         run: cargo +stable run --locked -p flare-server -- --fixture-config examples/synthetic-gamemode/server.flare --resource-dir examples/synthetic-gamemode/resources --ticks 3
+      - name: SDK-authored local data-only fixture smoke test
+        run: cargo +stable run --locked -p flare-server -- --fixture-config examples/sdk-fixture/server.flare --resource-dir examples/sdk-fixture/resources --program-dir examples/sdk-fixture/programs --ticks 3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: TypeScript authoring runtime and cross-language fixture contract
+        run: node --test sdk/fixture/index.test.ts
       - name: Lint
         run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
       - name: Build native workspace

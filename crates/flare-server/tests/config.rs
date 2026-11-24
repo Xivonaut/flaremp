@@ -86,3 +86,34 @@ fn fixture_config_runs_compiled_in_gamemode_and_rejects_persistence_mix() {
         .unwrap()
         .contains("started="));
 }
+
+#[test]
+fn explicit_data_only_sdk_fixture_is_activated_without_executable_loader() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/sdk-fixture");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_flare-server"));
+    command
+        .arg("--fixture-config")
+        .arg(root.join("server.flare"))
+        .arg("--resource-dir")
+        .arg(root.join("resources"))
+        .args(["--ticks", "3"]);
+    let rejected = command.output().unwrap();
+    assert!(!rejected.status.success()); // no implicit data-only code source
+    let output = command
+        .arg("--program-dir")
+        .arg(root.join("programs"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("local data-only fixture gamemode=sdk-demo max_players=8 started=1"));
+    assert!(stdout.contains("gamemode_version=0.1.0"));
+    assert!(stdout.contains("work_units=12 resource_outputs=6 resource_faults=0 stop_faults=0"));
+    assert!(stdout.contains("shutdown=complete"));
+    let rejected = Command::new(env!("CARGO_BIN_EXE_flare-server"))
+        .arg("--program-dir")
+        .arg(root.join("programs"))
+        .output()
+        .unwrap();
+    assert!(!rejected.status.success());
+}

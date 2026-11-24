@@ -104,6 +104,34 @@ fn valid_but_unavailable_package_version_does_not_activate() {
 }
 
 #[test]
+fn sdk_authored_program_observes_authoritative_entities_and_configured_limit() {
+    use std::path::Path;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/sdk-fixture");
+    let plan =
+        flare_resources::load_plan(&root.join("server.flare"), &root.join("resources")).unwrap();
+    let programs = flare_resources::program::load(&plan, &root.join("programs")).unwrap();
+    let (mut host, _) = FixtureHost::start(&plan, programs).unwrap();
+    let clients: Vec<_> = (1..=8).map(|n| admit(&mut host, n).unwrap()).collect();
+    assert!(matches!(admit(&mut host, 9), Err(Error::Capacity)));
+    host.spawn_fixture_object(0, Vec3::default()).unwrap();
+    let report = host.tick_once().unwrap();
+    assert_eq!(report.host.tick, report.resources.tick);
+    assert_eq!(report.resources.outputs[0].value, 9);
+    assert_eq!(report.resources.outputs[1].value, 1);
+    assert_eq!(
+        report.resources.outcomes[0].version,
+        flare_resources::PackageVersion::new(0, 1, 0)
+    );
+    for client in &clients {
+        assert_eq!(client.try_receive().unwrap().tick, 1);
+    }
+    drop(clients);
+    let report = host.tick_once().unwrap();
+    assert_eq!(report.resources.outputs[0].value, 1);
+    assert_eq!(report.resources.outputs[1].value, 2);
+}
+
+#[test]
 fn gamemode_failure_stops_admission_and_closes_endpoint() {
     let plan = standard();
     let mut programs = builtin::programs(&plan).unwrap();

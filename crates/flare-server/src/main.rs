@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 
 fn main() -> Result<(), String> {
     const USAGE: &str =
-        "usage: flare-server [--ticks 1..=108000] [--restore FILE] [--checkpoint NEW_FILE] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]] | flare-server --check-config FILE --resource-dir DIR | flare-server --fixture-config FILE --resource-dir DIR [--ticks 1..=108000]";
+        "usage: flare-server [--ticks 1..=108000] [--restore FILE] [--checkpoint NEW_FILE] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]] | flare-server --check-config FILE --resource-dir DIR | flare-server --fixture-config FILE --resource-dir DIR [--program-dir TRUSTED_DIR] [--ticks 1..=108000]";
     let mut args = std::env::args_os().skip(1);
     let mut ticks = None;
     let mut restore = None;
@@ -18,6 +18,7 @@ fn main() -> Result<(), String> {
     let mut check_config = None;
     let mut fixture_config = None;
     let mut resource_dir = None;
+    let mut program_dir = None;
     while let Some(flag) = args.next() {
         let value = args.next().ok_or(USAGE)?;
         match flag.to_str() {
@@ -62,6 +63,9 @@ fn main() -> Result<(), String> {
             Some("--resource-dir") if resource_dir.is_none() => {
                 resource_dir = Some(PathBuf::from(value))
             }
+            Some("--program-dir") if program_dir.is_none() => {
+                program_dir = Some(PathBuf::from(value))
+            }
             _ => return Err(USAGE.into()),
         }
     }
@@ -81,9 +85,18 @@ fn main() -> Result<(), String> {
         }
         let plan = flare_resources::load_plan(&config, &resource_dir.ok_or(USAGE)?)
             .map_err(|e| format!("configuration rejected: {e:?}"))?;
-        let (mut host, started) = flare_server::resources::FixtureHost::start_builtin(&plan)
-            .map_err(|e| format!("fixture startup rejected: {e:?}"))?;
-        println!("local compiled-in fixture gamemode={} max_players={} started={} (no network or arbitrary scripts)",
+        let (mut host, started, source) = if let Some(directory) = program_dir {
+            let programs = flare_resources::program::load(&plan, &directory)
+                .map_err(|e| format!("fixture programs rejected: {e:?}"))?;
+            let (host, started) = flare_server::resources::FixtureHost::start(&plan, programs)
+                .map_err(|e| format!("fixture startup rejected: {e:?}"))?;
+            (host, started, "data-only")
+        } else {
+            let (host, started) = flare_server::resources::FixtureHost::start_builtin(&plan)
+                .map_err(|e| format!("fixture startup rejected: {e:?}"))?;
+            (host, started, "compiled-in")
+        };
+        println!("local {source} fixture gamemode={} max_players={} started={} (no network or arbitrary scripts)",
             plan.config().gamemode().as_str(), plan.config().max_players(), started.outcomes.len());
         println!(
             "gamemode_version={}",
@@ -106,6 +119,9 @@ fn main() -> Result<(), String> {
         }
         println!("shutdown=complete");
         return Ok(());
+    }
+    if program_dir.is_some() {
+        return Err(USAGE.into());
     }
     if check_config.is_some() || resource_dir.is_some() {
         if ticks.is_some()
