@@ -1,6 +1,6 @@
 # FLAREMP Web Experience (private prototype)
 
-Static HTML, CSS and JavaScript; no dependencies or game content. The world-layer and interest-radius buttons are browser-local illustrative demos, not a game or server connection. The SDK and mesh illustrations are explicitly planned, not available APIs. Downloads and registry are deliberately not active.
+Static HTML, CSS and JavaScript; no dependencies or game content. The world-layer, interest-radius, synchronization-stage and planned mesh buttons are browser-local illustrative demos, not a game or server connection. The SDK and mesh illustrations are explicitly planned, not available APIs. Downloads and registry are deliberately not active.
 
 ## Local review
 
@@ -43,3 +43,10 @@ Read `ROADMAP.md` at the exact head of the core draft PR, and query the workflow
 - Current paced panel compares three modes and two layouts from 300 actual wall-clock local ticks (128 synthetic clients, 10,000 entities); the historical unpaced streaming and checkpoint measurements are separately attributed. No deadline stability, network RTT, production download or game integration is claimed.
 - Revision-pinned developer reading room and roadmap filters; no live external calls beyond local status.json, and repository links need access.
 - Local validation: `node --test check.mjs` passed 12/12. Desktop browser preview displayed the current paced panel and all six measurements via the layout toggle. Visually inspected three performance cards, clicked the Distributed and Verified controls, saw the correct values and zero-verification empty state, then restored All. Preview stopped; dedicated mobile viewport and full accessibility audit remain pending.
+
+## Review record, 2026-11-24 12:30 CET
+
+- Core revision `157a061703f71663ece6e7a0b059cb5ffdd799e5`; roadmap blob `ea1ee4faacc3013e79a5cc35cf1b4ebbd0bebfeb`; transport design blob `cf656f84158c6ef8d59546feea18780ff62e7c01`. Exact-revision CI workflow `45381293662`: completed, failure; 75 Linux tests reported by the core roadmap.
+- The performance report blob is unchanged. All existing numerical measurements remain explicitly historical and are linked to their original measurement commits, including the 300-tick paced report at `91326ca`.
+- New synchronization and planned mesh stage controls; networking evidence separates locally tested compatibility/framing, planned encrypted adapter and blocked candidate dependencies. Transport source links are pinned to the exact core revision and require repository access.
+- Local validation: `node --test check.mjs` passed 14/14. Internal Chrome preview tested the page inside 390px and 320px fixed-width same-origin frames (375px and 305px usable width with scrollbars): document width matched both viewports, without horizontal overflow, after status render. Visually reviewed narrow hero and mesh layout; clicked Reconcile and After handover and confirmed caption/pressed-state changes. Inactive authority text was hidden along with its token; reran tests and checked overflow and handover state after reload. Preview stopped; real mobile devices and full accessibility audit remain pending.
