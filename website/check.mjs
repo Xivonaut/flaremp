@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+
+const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
+const html=read('index.html');
+const snapshot=JSON.parse(read('status.json'));
+const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+test('status snapshot has unique, explicit milestones and revision evidence',()=>{
+  assert.equal(snapshot.milestones.length,15);
+  assert.equal(new Set(snapshot.milestones.map(x=>x.id)).size,15);
+  assert.ok(snapshot.milestones.every(x=>/^(code|verified|planned|conditional)$/.test(x.status)&&x.detail&&x.title));
+  assert.match(snapshot.coreCommit,/^[a-f0-9]{40}$/);
+  assert.match(snapshot.roadmapBlob,/^[a-f0-9]{40}$/);
+  assert.ok(!Number.isNaN(Date.parse(snapshot.updated)));
+  assert.ok(Number.isInteger(snapshot.localTests)&&snapshot.localTests>=0);
+  if(snapshot.coreCi)assert.match(snapshot.coreCi.runId,/^\d+$/);
+});
+
+test('navigation targets exist and motion fallback is present',()=>{
+  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
+  assert.equal(ids.length,new Set(ids).size);
+  for(const link of html.matchAll(/href="#([^"]+)"/g))assert.ok(ids.includes(link[1]),link[1]);
+  assert.match(html,/prefers-reduced-motion/);
+  assert.match(html,/No affiliation with Rockstar Games/);
+  assert.doesNotMatch(html,/<(?:script|img)[^>]+(?:src)="https?:\/\//i);
+});
+
+function simulate({failure=false,reduced=false}={}){
+  class Element{
+    constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.attrs={};this.events={};}
+    append(...children){this.children.push(...children)}
+    replaceChildren(...children){this.children=children}
+    setAttribute(k,v){this.attrs[k]=v}
+    addEventListener(k,fn){this.events[k]=fn}
+  }
+  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#status'].map(s=>[s,new Element('div')]));
+  const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
+  const classes=new Set();
+  const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
+  const media={matches:reduced,addEventListener(){}};
+  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:()=>buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>snapshot})});
+  return {ids,buttons,classes};
+}
+
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+test('status render, evidence links and dimension toggle work on a synthetic DOM',async()=>{
+  const {ids,buttons,classes}=simulate();await flush();
+  assert.equal(ids['#status'].children.at(-1).children.length,15);
+  assert.ok(ids['#status'].children[1].children.some(x=>x.href?.endsWith(snapshot.coreCommit)));
+  if(snapshot.coreCi)assert.ok(ids['#status'].children[1].children.some(x=>x.href?.endsWith(snapshot.coreCi.runId)));
+  buttons[1].events.click();
+  assert.equal(ids['#dimension-demo'].dataset.active,'b');
+  assert.equal(buttons[1].attrs['aria-pressed'],'true');
+  assert.equal(buttons[0].attrs['aria-pressed'],'false');
+  assert.match(ids['#dimension-caption'].textContent,/Dimension B highlighted/);
+  ids['#motion-toggle'].events.click();
+  assert.ok(classes.has('pause-motion'));
+  assert.equal(ids['#motion-toggle'].attrs['aria-pressed'],'true');
+  ids['#motion-toggle'].events.click();
+  assert.ok(!classes.has('pause-motion'));
+});
+
+test('unavailable snapshot does not report fictional status; system motion preference respected',async()=>{
+  const {ids}=simulate({failure:true,reduced:true});await flush();
+  assert.match(ids['#status'].children[0].textContent,/unavailable/);
+  assert.equal(ids['#motion-toggle'].disabled,true);
+});
