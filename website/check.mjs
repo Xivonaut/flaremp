@@ -20,7 +20,7 @@ test('status snapshot has unique, explicit milestones and revision evidence',()=
   assert.ok(!Number.isNaN(Date.parse(snapshot.updated)));
   assert.ok(Number.isInteger(snapshot.localTests)&&snapshot.localTests>=0);
   assert.equal(snapshot.localTestsContext,'historical prior revision');
-  assert.deepEqual(snapshot.currentNodeTests,{passed:54,total:55,skipped:1,scope:snapshot.currentNodeTests.scope});
+  assert.deepEqual(snapshot.currentNodeTests,{passed:57,total:58,skipped:1,scope:snapshot.currentNodeTests.scope});
   assert.match(snapshot.currentNodeTests.scope,/native Rust staging activation was skipped/);
   if(snapshot.coreCi?.runId)assert.match(snapshot.coreCi.runId,/^\d+$/);
   else if(snapshot.coreCi)assert.equal(snapshot.coreCi.status,'not_observed');
@@ -204,6 +204,14 @@ test('signed local fixture concept requires both trusted pin and canonical conte
   const b=snapshot.signedBundleEvidence;assert.deepEqual([b.tests,b.samples,b.files,b.sourceBytes,b.payloadBytes,b.p50Ms,b.p95Ms,b.p99Ms],[4,100,3,548,298,.308,1.016,1.727]);assert.ok(panel.children.some(x=>x.textContent===b.limits));assert.ok(panel.children.find(x=>x.className==='source-links').children.some(x=>x.href.endsWith(snapshot.coreCommit+'/docs/sdk.md')));
   for(const invalid of [{...b,sourceCommit:'0'.repeat(40)},{...b,p99Ms:-1},{...b,format:'unknown'},{...b,p50Ms:5}]){const {ids:stale}=simulate({data:{...snapshot,signedBundleEvidence:invalid}});await flush();assert.ok(!stale['#status'].children.find(x=>x.className==='benchmark resource-panel').children.some(x=>x.className==='signed-bundle'));}
   assert.match(evidenceCss,/@keyframes bundle-signal/);assert.match(evidenceCss,/\.pause-motion \.bundle-gate::before/);assert.match(evidenceCss,/prefers-reduced-motion:reduce\)\{\.bundle-gate::before/);
+});
+
+test('signed local selection keeps prepared, selected and highest promoted revisions distinct',async()=>{
+  const {ids}=simulate();await flush();const resource=ids['#status'].children.find(x=>x.className==='benchmark resource-panel'),panel=resource.children.find(x=>x.className==='signed-bundle revision-story');assert.ok(panel);const group=panel.children.find(x=>x.className==='switcher'),states=panel.children.find(x=>x.className==='revision-states'),caption=panel.children.find(x=>x.className==='revision-caption');
+  for(const [i,name,values] of [[0,'prepare',['R1','R2','R1']],[1,'promote',['R2','None','R2']],[2,'reject',['R1','R2','R1']],[3,'rollback',['R1','None','R2']]]){group.children[i].events.click();assert.equal(states.dataset.scenario,name);assert.deepEqual(states.children.map(x=>x.children[1].textContent),values);assert.equal(group.children.filter(x=>x.attrs['aria-pressed']==='true').length,1);assert.equal(group.children[i].attrs['aria-pressed'],'true');if(name==='reject')assert.equal(states.children[1].dataset.result,'reject');}
+  assert.match(caption.textContent,/No running service is restarted/);assert.equal(caption.attrs['aria-live'],'polite');const r=snapshot.signedRevisionEvidence;assert.deepEqual([r.tests,r.maxStages,r.stages,r.promotedRevision,r.rollbackRevision,r.highestPromoted,r.auditEvents,r.rollbackMs],[3,16,2,2,1,2,5,.538]);assert.ok(panel.children.some(x=>x.textContent===r.limits));assert.ok(panel.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/sdk.md')));
+  for(const invalid of [{...r,sourceCommit:'0'.repeat(40)},{...r,stages:17},{...r,highestPromoted:1},{...r,rollbackRevision:2},{...r,rollbackMs:-1}]){const {ids:stale}=simulate({data:{...snapshot,signedRevisionEvidence:invalid}});await flush();assert.ok(!stale['#status'].children.find(x=>x.className==='benchmark resource-panel').children.some(x=>x.className==='signed-bundle revision-story'));}
+  assert.match(evidenceCss,/\.pause-motion \.revision-state::after/);assert.match(evidenceCss,/prefers-reduced-motion:reduce\)\{\.revision-state::after/);
 });
 
 test('bounded local lifecycle is separate from preflight and planned script engine',async()=>{
