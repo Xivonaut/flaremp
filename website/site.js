@@ -117,6 +117,22 @@ if(jobStage){
     ['#job-worker-label','#job-reserved','#job-count','#job-result','#job-caption'].forEach((id,index)=>{document.querySelector(id).textContent=state[index]});
   });
 }
+// Browser-local demand illustration, independent states for a single synthetic content group.
+const demandStage=document.querySelector('#demand-stage');
+if(demandStage){
+  const buttons=[...document.querySelectorAll('[data-demand-state]')];
+  const states={
+    shared:['ONE SHARED JOB','4 pending consumers','Independent verified copies','GROUP OPEN','Illustration: four consumers with the same trusted digest share a physical job. Each receives an independent verified copy; delivery reservations are separate from job reservations.'],
+    one:['SHARED JOB CONTINUES','3 pending consumers','One consumer cancelled','OTHERS REMAIN','Illustration: cancelling one consumer rejects only that request. The other three still share the underlying job.'],
+    last:['CANCELLATION REQUESTED','0 pending consumers','Physical job draining','ADMISSION CLOSED FOR GROUP','Illustration: the last consumer leaves, triggering cooperative cancellation of the physical job. The group remains reserved and cannot accept new consumers until settlement.'],
+    settled:['JOB SETTLED','0 pending consumers','Group released','DRAIN COMPLETE','Illustration: after settlement the group is removed. A new demand may be admitted subject to bounds; completed results still require the caller’s current membership check before any future activation.']
+  };
+  for(const button of buttons)button.addEventListener('click',()=>{
+    const key=button.dataset.demandState;if(!Object.prototype.hasOwnProperty.call(states,key))return;
+    const state=states[key];demandStage.dataset.state=key;for(const candidate of buttons)candidate.setAttribute('aria-pressed',String(candidate===button));
+    ['#demand-group','#demand-count','#demand-delivery','#demand-result','#demand-caption'].forEach((id,index)=>{document.querySelector(id).textContent=state[index]});
+  });
+}
 // Browser-local replay illustration; delivery omissions are deterministic fixture choices, not network injection.
 const replayStage=document.querySelector('#replay-stage');
 if(replayStage){
@@ -248,6 +264,10 @@ function assetPanel(data){
   const jobs=a.jobs;
   if(jobs&&[jobs.tests,jobs.maxOutstanding,jobs.maxReservedBytes,jobs.maxActive,jobs.batchJobs,jobs.batchReservedBytes].every(v=>Number.isInteger(v)&&v>0)&&jobs.maxActive===1&&jobs.batchQueued===jobs.batchJobs-1&&jobs.batchJobs<=jobs.maxOutstanding&&jobs.batchReservedBytes<=jobs.maxReservedBytes&&jobs.coldCompleted===jobs.batchJobs&&jobs.warmCompleted===jobs.batchJobs&&[jobs.finalActive,jobs.finalQueued,jobs.finalReservedBytes].every(v=>v===0)&&[jobs.scope,jobs.limitations].every(v=>typeof v==='string'&&v.length>0)){
     const queue=el('div',undefined,'asset-job-evidence');queue.append(el('h4',jobs.tests+' local bounded queue tests'),el('p',jobs.maxActive+' active · '+jobs.maxOutstanding+' outstanding maximum · '+jobs.maxReservedBytes/1048576+' MiB expected content bound'),el('p',jobs.batchJobs+' cold / '+jobs.warmCompleted+' warm completions · '+jobs.batchQueued+' initially queued · '+jobs.batchReservedBytes/1048576+' MiB reserved · final drain: 0'),el('p',jobs.scope),el('p',jobs.limitations,'notice'));panel.append(queue);
+  }
+  const demand=a.demand;
+  if(demand&&[demand.tests,demand.maxConsumers,demand.maxGroups,demand.maxDeliveryBytes,demand.batchConsumers,demand.batchGroups,demand.assetBytes,demand.batchDeliveryBytes,demand.batchJobBytes].every(v=>Number.isInteger(v)&&v>0)&&demand.batchConsumers<=demand.maxConsumers&&demand.batchGroups<=demand.maxGroups&&demand.batchGroups<=demand.batchConsumers&&demand.batchDeliveryBytes===demand.batchConsumers*demand.assetBytes&&demand.batchJobBytes===demand.batchGroups*demand.assetBytes&&demand.batchDeliveryBytes<=demand.maxDeliveryBytes&&demand.coldCompleted===demand.batchConsumers&&demand.warmCompleted===demand.batchConsumers&&[demand.finalConsumers,demand.finalGroups,demand.finalReservedBytes].every(v=>v===0)&&[demand.scope,demand.limitations].every(v=>typeof v==='string'&&v.length>0)){
+    const block=el('div',undefined,'asset-job-evidence demand-evidence');block.append(el('h4',demand.tests+' local shared-demand tests'),el('p',demand.batchConsumers+' consumers · '+demand.batchGroups+' physical job groups · '+demand.coldCompleted+' cold / '+demand.warmCompleted+' warm verified copies'),el('p',demand.batchDeliveryBytes/1048576+' MiB expected delivery copies · '+demand.batchJobBytes/1048576+' MiB expected job content · final reservations: 0'),el('p','Bounds: '+demand.maxConsumers+' consumers · '+demand.maxGroups+' groups · '+demand.maxDeliveryBytes/1048576+' MiB delivery copies'),el('p',demand.scope),el('p',demand.limitations,'notice'));panel.append(block);
   }
   panel.append(stages,facts,el('p',a.local,'bench-note'),el('p',audit.scope,'bench-note'),el('p',signature.scope,'bench-note'),cancel,el('p','Planned: '+a.pending,'bench-note'),el('p',a.limitations,'notice'));const links=el('div',undefined,'proof-links'),contract=el('a','Read exact-revision asset fixture contract'),report=el('a','Read exact-revision local profile context');contract.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/asset-streaming.md';report.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/performance.md';links.append(contract,report);panel.append(links);return panel;
 }

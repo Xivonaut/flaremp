@@ -20,7 +20,7 @@ test('status snapshot has unique, explicit milestones and revision evidence',()=
   assert.ok(!Number.isNaN(Date.parse(snapshot.updated)));
   assert.ok(Number.isInteger(snapshot.localTests)&&snapshot.localTests>=0);
   assert.equal(snapshot.localTestsContext,'historical prior revision');
-  assert.deepEqual(snapshot.currentNodeTests,{passed:36,total:37,skipped:1,scope:snapshot.currentNodeTests.scope});
+  assert.deepEqual(snapshot.currentNodeTests,{passed:41,total:42,skipped:1,scope:snapshot.currentNodeTests.scope});
   assert.match(snapshot.currentNodeTests.scope,/native Rust staging activation was skipped/);
   if(snapshot.coreCi?.runId)assert.match(snapshot.coreCi.runId,/^\d+$/);
   else if(snapshot.coreCi)assert.equal(snapshot.coreCi.status,'not_observed');
@@ -68,7 +68,7 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
     setAttribute(k,v){this.attrs[k]=v}
     addEventListener(k,fn){this.events[k]=fn}
   }
-  const ids=Object.fromEntries(['#motion-toggle','#tick-journey','#tick-caption','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#job-stage','#job-caption','#job-worker-label','#job-reserved','#job-count','#job-result','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#soak-concept','#soak-stage','#soak-caption','#soak-p99','#soak-max','#soak-overruns','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
+  const ids=Object.fromEntries(['#motion-toggle','#tick-journey','#tick-caption','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#job-stage','#job-caption','#job-worker-label','#job-reserved','#job-count','#job-result','#demand-stage','#demand-group','#demand-count','#demand-delivery','#demand-result','#demand-caption','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#soak-concept','#soak-stage','#soak-caption','#soak-p99','#soak-max','#soak-overruns','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
   const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
   const tickSteps=['intent','validate','replicate','present'].map(d=>Object.assign(new Element('button'),{dataset:{tickStep:d}}));
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
@@ -82,6 +82,7 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
   const reconnects=['connected','suspended','resumed'].map(d=>Object.assign(new Element('button'),{dataset:{reconnect:d}}));
   const assetStages=['transfer','verify','cache','audit','signature','cancel-before','cancel-after'].map(d=>Object.assign(new Element('button'),{dataset:{assetStage:d}}));
   const jobStates=['batch','queued','active','closed'].map(d=>Object.assign(new Element('button'),{dataset:{jobState:d}}));
+  const demandStates=['shared','one','last','settled'].map(d=>Object.assign(new Element('button'),{dataset:{demandState:d}}));
   const replayModes=['immediate','outage'].map(d=>Object.assign(new Element('button'),{dataset:{replayMode:d}}));
   const soakLayouts=['distributed','clustered'].map(d=>Object.assign(new Element('button'),{dataset:{soakLayout:d}}));
   const versions=['match','conflict','future'].map(d=>Object.assign(new Element('button'),{dataset:{version:d}}));
@@ -89,8 +90,8 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
   const classes=new Set();
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
-  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-tick-step]'?tickSteps:s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-asset-stage]'?assetStages:s==='[data-job-state]'?jobStates:s==='[data-replay-mode]'?replayModes:s==='[data-soak-layout]'?soakLayouts:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
-  return {ids,buttons,tickSteps,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,assetStages,jobStates,replayModes,soakLayouts,versions,versionValues,classes};
+  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-tick-step]'?tickSteps:s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-asset-stage]'?assetStages:s==='[data-job-state]'?jobStates:s==='[data-demand-state]'?demandStates:s==='[data-replay-mode]'?replayModes:s==='[data-soak-layout]'?soakLayouts:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
+  return {ids,buttons,tickSteps,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,assetStages,jobStates,demandStates,replayModes,soakLayouts,versions,versionValues,classes};
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -300,6 +301,18 @@ test('bounded asset queue illustrates waiting cancellation, active settlement an
   const j=snapshot.assetEvidence.jobs;assert.deepEqual([j.tests,j.maxActive,j.maxOutstanding,j.maxReservedBytes,j.batchJobs,j.batchQueued,j.batchReservedBytes,j.coldCompleted,j.warmCompleted,j.finalActive,j.finalQueued,j.finalReservedBytes],[4,1,16,8388608,8,7,4194304,8,8,0,0,0]);
   const panel=ids['#status'].children.find(x=>x.className==='benchmark asset-panel');const block=panel.children.find(x=>x.className==='asset-job-evidence');assert.ok(block);assert.match(block.children[2].textContent,/8 cold \/ 8 warm completions/);
   const data={...snapshot,assetEvidence:{...snapshot.assetEvidence,jobs:{...j,batchReservedBytes:j.maxReservedBytes+1}}};const {ids:invalid}=simulate({data});await flush();assert.ok(!invalid['#status'].children.find(x=>x.className==='benchmark asset-panel').children.some(x=>x.className==='asset-job-evidence'));
+});
+
+test('shared content demand distinguishes single cancellation, last consumer drain and release',async()=>{
+  const {ids,demandStates}=simulate();await flush();
+  demandStates[1].events.click();assert.equal(ids['#demand-stage'].dataset.state,'one');assert.equal(ids['#demand-count'].textContent,'3 pending consumers');assert.match(ids['#demand-caption'].textContent,/only that request/);assert.equal(demandStates[1].attrs['aria-pressed'],'true');
+  demandStates[2].events.click();assert.equal(ids['#demand-group'].textContent,'CANCELLATION REQUESTED');assert.match(ids['#demand-caption'].textContent,/cannot accept new consumers until settlement/);assert.equal(demandStates[1].attrs['aria-pressed'],'false');
+  demandStates[3].events.click();assert.equal(ids['#demand-result'].textContent,'DRAIN COMPLETE');assert.match(ids['#demand-caption'].textContent,/membership check/);
+  demandStates[0].events.click();assert.equal(ids['#demand-count'].textContent,'4 pending consumers');assert.match(ids['#demand-caption'].textContent,/independent verified copy/);
+  assert.match(html,/Shared asset demand concept/);assert.match(css,/@keyframes demand-flow/);assert.match(css,/\.pause-motion \.demand-stage \*::after/);
+  const d=snapshot.assetEvidence.demand;assert.deepEqual([d.tests,d.maxConsumers,d.maxGroups,d.maxDeliveryBytes,d.batchConsumers,d.batchGroups,d.batchDeliveryBytes,d.batchJobBytes,d.coldCompleted,d.warmCompleted,d.finalConsumers,d.finalGroups,d.finalReservedBytes],[5,64,16,8388608,16,4,8388608,2097152,16,16,0,0,0]);
+  const panel=ids['#status'].children.find(x=>x.className==='benchmark asset-panel');const block=panel.children.find(x=>x.className==='asset-job-evidence demand-evidence');assert.ok(block);assert.match(block.children[2].textContent,/8 MiB expected delivery copies · 2 MiB expected job content/);
+  const data={...snapshot,assetEvidence:{...snapshot.assetEvidence,demand:{...d,batchJobBytes:1}}};const {ids:invalid}=simulate({data});await flush();assert.ok(!invalid['#status'].children.find(x=>x.className==='benchmark asset-panel').children.some(x=>x.className==='asset-job-evidence demand-evidence'));
 });
 
 test('cooperative asset cancellation separates pre-commit cleanup from retained verified content',async()=>{
