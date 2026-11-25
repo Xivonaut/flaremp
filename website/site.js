@@ -144,6 +144,17 @@ if(residencyStage){
     ['#residency-count','#residency-bytes','#residency-caption'].forEach((id,index)=>{document.querySelector(id).textContent=states[key][index]});
   });
 }
+// Browser-local desired-view illustration, independent selections from a documented sequence.
+const visibilityStage=document.querySelector('#visibility-stage');
+if(visibilityStage){
+  const buttons=[...document.querySelectorAll('[data-visibility-state]')];
+  const states={one:['32 / 64','VIEW 1 / 4','View 1: 32 desired slots. The local fixture admits work in explicit steps, verifies content and accepts only current membership.'],two:['32 / 64','VIEW 2 / 4','In the documented sequence, view 2 retains 16 previous slots, retires 16 and adds 16. Obsolete completions cannot activate replacement slots.'],three:['32 / 64','VIEW 3 / 4','View 3 shifts by another 16 slots. New starts are ordered by priority and bounded wait age; temporary capacity pressure defers work.'],four:['32 / 64','VIEW 4 / 4','View 4 retains 16 previous slots and adds 16. Failed membership stays failed until it changes; there is no background retry.'],empty:['0 / 64','EMPTY VIEW','The final empty view retires all remaining slots. The recorded local profile ends with zero reservations; no disk deletion or native world state is implied.']};
+  for(const button of buttons)button.addEventListener('click',()=>{
+    const key=button.dataset.visibilityState;if(!Object.prototype.hasOwnProperty.call(states,key))return;
+    visibilityStage.dataset.state=key;for(const candidate of buttons)candidate.setAttribute('aria-pressed',String(candidate===button));
+    ['#visibility-count','#visibility-revision','#visibility-caption'].forEach((id,index)=>{document.querySelector(id).textContent=states[key][index]});
+  });
+}
 // Browser-local replay illustration; delivery omissions are deterministic fixture choices, not network injection.
 const replayStage=document.querySelector('#replay-stage');
 if(replayStage){
@@ -283,6 +294,10 @@ function assetPanel(data){
   const r=a.residency;
   if(r&&[r.tests,r.maxSlots,r.maxUniqueBytes,r.initialSlots,r.additionalSlots,r.readySlots,r.uniqueContents,r.assetBytes,r.retainedBytes].every(v=>Number.isSafeInteger(v)&&v>0)&&r.readySlots===r.initialSlots+r.additionalSlots&&r.readySlots<=r.maxSlots&&r.uniqueContents<=r.initialSlots&&r.retainedBytes===r.uniqueContents*r.assetBytes&&r.retainedBytes<=r.maxUniqueBytes&&r.afterPartialReleaseBytes===r.retainedBytes&&r.finalBytes===0&&[r.scope,r.limitations].every(v=>typeof v==='string'&&v.length>0)){
     const block=el('div',undefined,'asset-job-evidence residency-evidence');block.append(el('h4',r.tests+' local residency tests'),el('p',r.readySlots+' ready synthetic slots · '+r.uniqueContents+' unique contents · '+r.retainedBytes/1048576+' MiB retained logical payload'),el('p','After partial release: '+r.afterPartialReleaseBytes/1048576+' MiB · final release: 0 MiB'),el('p','Bounds: '+r.maxSlots+' slots · '+r.maxUniqueBytes/1048576+' MiB unique content'),el('p',r.scope),el('p',r.limitations,'notice'));panel.append(block);
+  }
+  const v=a.visibility;
+  if(v&&[v.tests,v.maxSlots,v.maxStepStarts,v.views,v.slotsPerView,v.retainedPerTransition,v.starts,v.retirements,v.steps,v.profileStepMax,v.uniqueAssets,v.assetBytes,v.peakLogicalBytes].every(n=>Number.isSafeInteger(n)&&n>0)&&v.slotsPerView<=v.maxSlots&&v.retainedPerTransition<v.slotsPerView&&v.starts===v.slotsPerView+(v.views-1)*(v.slotsPerView-v.retainedPerTransition)&&v.retirements===v.starts&&v.profileStepMax<=v.maxStepStarts&&v.starts<=v.steps*v.profileStepMax&&v.peakLogicalBytes===v.uniqueAssets*v.assetBytes&&v.finalReservedBytes===0&&[v.scope,v.limitations].every(n=>typeof n==='string'&&n.length>0)){
+    const block=el('div',undefined,'asset-job-evidence visibility-evidence');block.append(el('h4',v.tests+' local visibility tests'),el('p',v.views+' complete views · '+v.slotsPerView+' slots per view · '+v.retainedPerTransition+' retained per transition'),el('p',v.starts+' starts / '+v.retirements+' retirements · '+v.steps+' explicit steps · maximum '+v.profileStepMax+' starts per observed step'),el('p',v.peakLogicalBytes/1048576+' MiB peak logical resident payload · final reservations: 0'),el('p','Bounds: '+v.maxSlots+' desired slots · up to '+v.maxStepStarts+' starts per explicit step'),el('p',v.scope),el('p',v.limitations,'notice'));panel.append(block);
   }
   panel.append(stages,facts,el('p',a.local,'bench-note'),el('p',audit.scope,'bench-note'),el('p',signature.scope,'bench-note'),cancel,el('p','Planned: '+a.pending,'bench-note'),el('p',a.limitations,'notice'));const links=el('div',undefined,'proof-links'),contract=el('a','Read exact-revision asset fixture contract'),report=el('a','Read exact-revision local profile context');contract.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/asset-streaming.md';report.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/performance.md';links.append(contract,report);panel.append(links);return panel;
 }
