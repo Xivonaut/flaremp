@@ -404,6 +404,32 @@
 <span class="authority-label" aria-hidden="true">ORIGINAL CONCEPT · LOCAL FIXTURE BOUNDARY · NO LIVE NETWORK</span>
 </div>
 </section>
+<section class="entity-story" aria-labelledby="entity-story-title">
+<div class="entity-copy">
+<span class="badge">Local client inspector · read only</span>
+<h3 id="entity-story-title">See what the client<br><em>already accepted.</em></h3>
+<p>The bounded local inspector borrows one reconstructed synthetic client view. It can filter copied rows by kind and radius, but it cannot query hidden server entities, change the world or retain history.</p>
+<p class="bench-note">The documented fixture shows one synthetic remote player at accepted tick 4. The animated interface is an original website concept, not implemented graphical client UI.</p>
+<div class="switcher" role="group" aria-label="Entity inspector concept filter">
+<button type="button" class="control" data-entity-filter="all" aria-pressed="true">Accepted view</button>
+<button type="button" class="control" data-entity-filter="players" aria-pressed="false">Players</button>
+<button type="button" class="control" data-entity-filter="objects" aria-pressed="false">Objects</button>
+</div>
+<p id="entity-caption" class="demo-caption" aria-live="polite">Local fixture sample: one copied synthetic remote-player row from the accepted tick-4 client view.</p>
+</div>
+<div class="entity-console" id="entity-console" data-filter="all" role="img" aria-label="Original animated website concept of a bounded read-only local entity inspector filtering one accepted synthetic client view.">
+<div class="entity-sunset" aria-hidden="true"></div><div class="entity-scan-grid" aria-hidden="true"></div>
+<div class="entity-radar" aria-hidden="true"><i></i><i></i><i></i><span class="entity-own"></span><span class="entity-remote"></span></div>
+<div class="entity-window" aria-hidden="true">
+<div class="entity-window-head"><span>LOCAL VIEW · TICK 4</span><strong>READ ONLY</strong></div>
+<div class="entity-columns"><span>ID / KIND</span><span>ACCEPTED POSITION</span><span>DISTANCE²</span></div>
+<div class="entity-row entity-player-row"><span><b>002</b> PLAYER</span><span>12.0 / 8.0 / 0.0</span><span>LOCAL COPY</span></div>
+<div class="entity-empty"><strong>0 MATCHING ROWS</strong><span>DOCUMENTED SAMPLE CONTAINS NO REMOTE OBJECT ROW</span></div>
+<div class="entity-page"><span>MAX 64 ROWS / PAGE</span><b>VIEW CAP 512</b></div>
+</div>
+<span class="entity-boundary" aria-hidden="true">NO REMOTE QUERY · NO WRITES · NO HISTORY · ORIGINAL CONCEPT</span>
+</div>
+</section>
 <div class="concept-studio">
 <article class="studio">
 <span class="badge">Local dimensions / planned lifecycle</span>

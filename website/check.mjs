@@ -17,7 +17,8 @@ test('status snapshot has unique, explicit milestones and revision evidence',()=
   assert.match(snapshot.roadmapBlob,/^[a-f0-9]{40}$/);
   assert.ok(!Number.isNaN(Date.parse(snapshot.updated)));
   assert.ok(Number.isInteger(snapshot.localTests)&&snapshot.localTests>=0);
-  if(snapshot.coreCi)assert.match(snapshot.coreCi.runId,/^\d+$/);
+  if(snapshot.coreCi?.runId)assert.match(snapshot.coreCi.runId,/^\d+$/);
+  else if(snapshot.coreCi)assert.equal(snapshot.coreCi.status,'not_observed');
 });
 
 test('navigation targets exist and motion fallback is present',()=>{
@@ -51,7 +52,7 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
     setAttribute(k,v){this.attrs[k]=v}
     addEventListener(k,fn){this.events[k]=fn}
   }
-  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
+  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
   const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
   const positions=['downtown','west'].map(d=>Object.assign(new Element('button'),{dataset:{position:d}}));
@@ -60,13 +61,14 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
   const sdks=['preflight','lifecycle','runtime'].map(d=>Object.assign(new Element('button'),{dataset:{sdk:d}}));
   const diagnostics=['local','future'].map(d=>Object.assign(new Element('button'),{dataset:{diagnostics:d}}));
   const authorities=['intent','claim'].map(d=>Object.assign(new Element('button'),{dataset:{authority:d}}));
+  const entityFilters=['all','players','objects'].map(d=>Object.assign(new Element('button'),{dataset:{entityFilter:d}}));
   const versions=['match','conflict','future'].map(d=>Object.assign(new Element('button'),{dataset:{version:d}}));
   const versionValues=[new Element('span'),new Element('span')];
   const classes=new Set();
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
-  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
-  return {ids,buttons,interests,positions,syncs,meshes,sdks,diagnostics,authorities,versions,versionValues,classes};
+  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
+  return {ids,buttons,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,versions,versionValues,classes};
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -74,7 +76,8 @@ test('status render, evidence links and dimension toggle work on a synthetic DOM
   const {ids,buttons,classes}=simulate();await flush();
   assert.equal(ids['#status'].children.at(-1).children.length,15);
   assert.ok(ids['#status'].children[1].children.some(x=>x.href?.endsWith(snapshot.coreCommit)));
-  if(snapshot.coreCi)assert.ok(ids['#status'].children[1].children.some(x=>x.href?.endsWith(snapshot.coreCi.runId)));
+  if(snapshot.coreCi?.runId)assert.ok(ids['#status'].children[1].children.some(x=>x.href?.endsWith(snapshot.coreCi.runId)));
+  else if(snapshot.coreCi?.status==='not_observed')assert.ok(ids['#status'].children[1].children.some(x=>x.textContent==='CI: no exact-commit run observed'));
   buttons[1].events.click();
   assert.equal(ids['#dimension-demo'].dataset.active,'b');
   assert.equal(buttons[1].attrs['aria-pressed'],'true');
@@ -277,6 +280,17 @@ test('client diagnostic concept separates headless reports from the planned over
 test('diagnostic evidence renders exact local scope and rejects stale revisions',async()=>{
   const {ids}=simulate();await flush();const d=snapshot.diagnosticsEvidence,panel=ids['#status'].children.find(x=>x.className==='benchmark diagnostics-panel');assert.ok(panel);assert.equal(d.windowSamples,120);assert.equal(d.schemaVersion,1);const sample=panel.children.find(x=>x.className==='diagnostics-sample-grid');assert.deepEqual(sample.children.map(x=>Number(x.children[0].textContent)),[d.fixtureSample.appliedSnapshots,d.fixtureSample.blendedCorrections,d.fixtureSample.visiblePlaceholders]);assert.ok(panel.children.some(x=>x.textContent===d.limitations));assert.ok(panel.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/client-presentation.md')));
   const data={...snapshot,diagnosticsEvidence:{...snapshot.diagnosticsEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark diagnostics-panel'));
+});
+
+test('entity inspector concept filters only the documented accepted local view',async()=>{
+  const {ids,entityFilters}=simulate();await flush();entityFilters[1].events.click();assert.equal(ids['#entity-console'].dataset.filter,'players');assert.equal(entityFilters[1].attrs['aria-pressed'],'true');assert.match(ids['#entity-caption'].textContent,/single synthetic remote-player row/);entityFilters[2].events.click();assert.equal(ids['#entity-console'].dataset.filter,'objects');assert.match(ids['#entity-caption'].textContent,/no matching remote-object row/);
+  assert.match(html,/See what the client/);assert.match(html,/LOCAL VIEW · TICK 4/);assert.match(html,/MAX 64 ROWS \/ PAGE/);assert.match(html,/VIEW CAP 512/);assert.match(html,/NO REMOTE QUERY · NO WRITES · NO HISTORY/);
+  assert.match(css,/@keyframes entity-scan/);assert.match(css,/entity-console\[data-filter="objects"\] \.entity-empty/);assert.match(css,/\.pause-motion \.entity-console \*/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.entity-console \*/);
+});
+
+test('entity inspector evidence is revision-pinned, bounded and rejects stale data',async()=>{
+  const {ids}=simulate();await flush();const i=snapshot.entityInspectorEvidence,panel=ids['#status'].children.find(x=>x.className==='benchmark entity-inspector-panel');assert.ok(panel);assert.equal(i.viewCap,512);assert.equal(i.pageCap,64);assert.equal(i.tests,4);assert.equal(i.fixtureRemoteRows,1);assert.ok(panel.children.some(x=>x.textContent===i.limitations));assert.ok(panel.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/client-presentation.md')));
+  const data={...snapshot,entityInspectorEvidence:{...snapshot.entityInspectorEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark entity-inspector-panel'));
 });
 
 test('authority boundary separates bounded intent from rejected client claims',async()=>{
