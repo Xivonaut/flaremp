@@ -369,3 +369,7 @@ One local `node examples/asset-fixture/profile.ts` run (Node 24.22.3): eight ori
 ### 2026-11-25 — Optional signed catalog verification (Linux)
 
 With Node 24.22.3, the original eight-asset local profile used a 714-byte canonical catalog and an ephemeral Ed25519 key pair. 100 verification samples (signature check, parse, validate and canonical round trip) yielded P50/P95/P99 0.171/0.271/0.566 ms. The resulting catalog verified 4,194,304 content bytes, 24/24 warm hits, zero missing/unusable bytes; final audit 11.995 ms. Cold P50/P95/P99 8.257/27.968/27.968 ms (8 samples); warm 1.526/4.817/5.051 ms (24 samples). This is one local Node run, with shared-host variance, no real transport, native integration, renderer, disk-wide quota or server tick performance claim. No Rust profile rerun.
+
+### 2026-11-25 — Cooperative asset cancellation regression (Linux)
+
+Four deterministic tests cover cancellation before use, in flight, during a chunked source transfer, before cache commit and after publication; no cancellation latency target or OS interruption is asserted. An unchanged original local signed profile verified 4,194,304 bytes and 24/24 warm hits. Cold P50/P95/P99 15.552/17.207/17.207 ms; warm 1.377/3.401/4.008 ms; audit 24.355 ms; signed catalog P50/P95/P99 0.241/0.419/0.532 ms (100 samples). The variance does not establish a speedup or regression. No fresh Rust, transport or rendering benchmark.

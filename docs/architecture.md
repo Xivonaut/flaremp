@@ -167,6 +167,10 @@ flowchart TD
 
 **Decision:** use standard Node Ed25519 verification over a capped canonical ASCII catalog with a domain marker, exact independently pinned catalog identity/revision and sorted exact asset records. Accept a separately trusted public KeyObject only; validate the signature before parsing and reuse existing catalog limits and cache integrity checks. **Acceptance:** valid signed catalog reaches local cache, tampered bytes/signature and wrong key/pin are rejected, correctly signed malformed/noncanonical records fail, maximum catalog round trips, 100 local verification samples. **Consequences:** no native trust enforcement, key distribution, revocation, persistent anti-rollback, signed package installation or launcher update. Unsigned trusted local fixture path remains separate. See [asset fixture](asset-streaming.md).
 
+## ADR-037 — Cooperative cancellation of local asset jobs
+
+**Decision:** pass an optional trusted local AbortSignal through the async source loader and cache read/publication methods. Check at file-operation boundaries, chunk/finish boundaries, before exclusive hard-link publication and before result delivery. Always release the transfer reservation and exclusive cache slot; close the file and clean temporary stage. Once hard-link publication starts, complete it and retain any verified shared content; cancellation still suppresses loader delivery. **Acceptance:** pre-aborted and in-flight warm reads, first-chunk cancellation, reusable reservation/slot, pre-commit publication rejection, late cancellation after commit, original cache profile. **Consequences:** cooperative only; no synchronous filesystem preemption, automatic retry, deletion of committed content, native job-generation coupling or renderer. See [asset fixture](asset-streaming.md).
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

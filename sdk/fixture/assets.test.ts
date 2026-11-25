@@ -306,3 +306,68 @@ test("audit excludes concurrent work and revalidates rather than retaining a ver
     assert.equal((await cache.audit()).unusableBytes, bytes.length);
     await assert.rejects(cache.read(item.id), /integrity/);
 });
+
+test("pre-aborted and in-flight cache reads reject without poisoning existing entries or busy state", async (t) => {
+    const { bytes, item, catalog, cacheRoot, cache, receiver, source } = await setup(t);
+    await cache.put(item.id, new VerifiedAsset(item, bytes));
+    const cancelled = new AbortController();
+    cancelled.abort();
+    await assert.rejects(loadLocalAsset(catalog, cache, receiver, item.id, source, cancelled.signal), { name: "AbortError" });
+    await assert.rejects(cache.put(item.id, new VerifiedAsset(item, bytes), cancelled.signal), { name: "AbortError" });
+    const active = new AbortController();
+    const pending = cache.read(item.id, active.signal);
+    active.abort();
+    await assert.rejects(pending, { name: "AbortError" });
+    assert.deepEqual(await cache.read(item.id), bytes);
+    assert.deepEqual(await readdir(cacheRoot), [`sha256-${item.sha256}.bin`]);
+});
+
+test("cancel after first received chunk releases reservation and does not publish; fresh request succeeds", async (t) => {
+    const { bytes, item, catalog, cacheRoot, cache, source } = await setup(t);
+    const controller = new AbortController();
+    let accepted = 0;
+    class CancellingReceiver extends AssetReceiver {
+        override receive(ticket: Parameters<AssetReceiver["receive"]>[0], offset: number, chunk: Uint8Array): "accepted" | "duplicate" {
+            const result = super.receive(ticket, offset, chunk);
+            accepted++;
+            if (accepted === 1) controller.abort();
+            return result;
+        }
+    }
+    const receiver = new CancellingReceiver(catalog);
+    await assert.rejects(loadLocalAsset(catalog, cache, receiver, item.id, source, controller.signal), { name: "AbortError" });
+    assert.equal(accepted, 1);
+    assert.deepEqual(receiver.stats(), { active: 0, reservedBytes: 0 });
+    assert.deepEqual(await readdir(cacheRoot), []);
+    assert.deepEqual(await loadLocalAsset(catalog, cache, receiver, item.id, source), { source: "local", bytes });
+    assert.deepEqual(receiver.stats(), { active: 0, reservedBytes: 0 });
+});
+
+test("cancelled publication before commit leaves cache empty and allows subsequent publication", async (t) => {
+    const { bytes, item, cacheRoot, cache } = await setup(t);
+    const controller = new AbortController();
+    const verified = new VerifiedAsset(item, bytes);
+    const pending = cache.put(item.id, verified, controller.signal);
+    controller.abort();
+    await assert.rejects(pending, { name: "AbortError" });
+    assert.deepEqual(await readdir(cacheRoot), []);
+    assert.equal(await cache.put(item.id, verified), "stored");
+});
+
+test("late cancellation after verified publication suppresses delivery without deleting shared cache content", async (t) => {
+    const { bytes, item, catalog, cacheRoot, source, receiver } = await setup(t);
+    const controller = new AbortController();
+    class CancellingCache extends LocalAssetCache {
+        override async put(id: string, asset: VerifiedAsset, signal?: AbortSignal): Promise<"stored" | "hit"> {
+            const result = await super.put(id, asset, signal);
+            controller.abort();
+            return result;
+        }
+    }
+    const cache = new CancellingCache(cacheRoot, catalog);
+    await assert.rejects(loadLocalAsset(catalog, cache, receiver, item.id, source, controller.signal), { name: "AbortError" });
+    assert.deepEqual(receiver.stats(), { active: 0, reservedBytes: 0 });
+    assert.deepEqual(await cache.read(item.id), bytes);
+    assert.deepEqual(await readdir(cacheRoot), [`sha256-${item.sha256}.bin`]);
+    assert.deepEqual(await loadLocalAsset(catalog, cache, receiver, item.id, source), { source: "cache", bytes });
+});

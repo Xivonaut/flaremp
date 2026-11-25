@@ -169,18 +169,23 @@ export class LocalAssetCache {
         } finally { this.#busy = false; }
     }
     #path(spec: AssetSpec): string { return join(this.#root, `sha256-${spec.sha256}.bin`); }
-    async #read(spec: AssetSpec): Promise<Buffer | undefined> {
+    async #read(spec: AssetSpec, signal?: AbortSignal): Promise<Buffer | undefined> {
+        signal?.throwIfAborted();
         const path = this.#path(spec);
         try { await regular(path, spec.length); }
-        catch (error) { if (isMissing(error)) return undefined; throw error; }
+        catch (error) { signal?.throwIfAborted(); if (isMissing(error)) return undefined; throw error; }
+        signal?.throwIfAborted();
         const handle = await open(path, "r");
         try {
+            signal?.throwIfAborted();
             const stat = await handle.stat();
+            signal?.throwIfAborted();
             if (!stat.isFile() || stat.size !== spec.length) throw new Error("asset file type or length rejected");
             const bytes = Buffer.alloc(spec.length + 1);
             let used = 0;
             while (used < bytes.length) {
                 const { bytesRead } = await handle.read(bytes, used, bytes.length - used, used);
+                signal?.throwIfAborted();
                 if (bytesRead === 0) break;
                 used += bytesRead;
             }
@@ -189,9 +194,12 @@ export class LocalAssetCache {
             return Buffer.from(content);
         } finally { await handle.close(); }
     }
-    async read(id: string): Promise<Buffer | undefined> {
+    async read(id: string, signal?: AbortSignal): Promise<Buffer | undefined> {
+        signal?.throwIfAborted();
         const spec = this.#catalog.spec(id);
-        return this.#exclusive(() => this.#read(spec));
+        const result = await this.#exclusive(() => this.#read(spec, signal));
+        signal?.throwIfAborted();
+        return result;
     }
     /** Read-only, bounded inspection of known content; never scan or repair the directory. */
     async audit(): Promise<CacheAudit> {
@@ -219,17 +227,24 @@ export class LocalAssetCache {
         });
     }
     /** Exclusive atomic publication via hard link; a corrupt existing entry is never overwritten. */
-    async put(id: string, asset: VerifiedAsset): Promise<"stored" | "hit"> {
+    async put(id: string, asset: VerifiedAsset, signal?: AbortSignal): Promise<"stored" | "hit"> {
+        signal?.throwIfAborted();
         const spec = this.#catalog.spec(id);
         return this.#exclusive(async () => {
+            signal?.throwIfAborted();
             if (asset.spec.id !== id || asset.spec.sha256 !== spec.sha256 || asset.spec.length !== spec.length) throw new Error("asset catalog mismatch");
             const bytes = asset.bytes();
             verifyBytes(spec, bytes);
-            if (await this.#read(spec)) return "hit";
+            const existing = await this.#read(spec, signal);
+            signal?.throwIfAborted();
+            if (existing) return "hit";
             const stage = await mkdtemp(join(this.#root, "flare-asset-stage-"));
             try {
+                signal?.throwIfAborted();
                 const staged = join(stage, "content");
                 await writeFile(staged, bytes, { flag: "wx", mode: 0o600 });
+                signal?.throwIfAborted();
+                // Commit point: after starting the exclusive link, finish publication/cleanup even if cancelled.
                 try { await link(staged, this.#path(spec)); }
                 catch (error) {
                     if (!isExists(error)) throw error;
@@ -243,33 +258,44 @@ export class LocalAssetCache {
 }
 
 /** Sequential asynchronous source reads use the same bounded receiver, no executable paths from data. */
-export async function loadLocalAsset(catalog: AssetCatalog, cache: LocalAssetCache, receiver: AssetReceiver, id: string, trustedSourcePath: string): Promise<{ source: "cache" | "local"; bytes: Buffer }> {
+export async function loadLocalAsset(catalog: AssetCatalog, cache: LocalAssetCache, receiver: AssetReceiver, id: string, trustedSourcePath: string, signal?: AbortSignal): Promise<{ source: "cache" | "local"; bytes: Buffer }> {
+    signal?.throwIfAborted();
     const spec = catalog.spec(id);
-    const cached = await cache.read(id);
+    const cached = await cache.read(id, signal);
+    signal?.throwIfAborted();
     if (cached) { verifyBytes(spec, cached); return { source: "cache", bytes: cached }; }
     await regular(trustedSourcePath, spec.length);
+    signal?.throwIfAborted();
     const ticket = receiver.begin(id);
     try {
         const handle = await open(trustedSourcePath, "r");
         try {
+            signal?.throwIfAborted();
             const info = await handle.stat();
+            signal?.throwIfAborted();
             if (!info.isFile() || info.size !== spec.length) throw new Error("asset source type or length rejected");
             for (let offset = 0; offset < spec.length; offset += CHUNK_BYTES) {
+                signal?.throwIfAborted();
                 const chunk = Buffer.alloc(Math.min(CHUNK_BYTES, spec.length - offset));
                 let used = 0;
                 while (used < chunk.length) {
                     const { bytesRead } = await handle.read(chunk, used, chunk.length - used, offset + used);
+                    signal?.throwIfAborted();
                     if (bytesRead === 0) throw new Error("asset source interrupted");
                     used += bytesRead;
                 }
                 receiver.receive(ticket, offset, chunk);
+                signal?.throwIfAborted();
             }
             if ((await handle.stat()).size !== spec.length) throw new Error("asset source length changed");
         } finally { await handle.close(); }
+        signal?.throwIfAborted();
         const verified = receiver.finish(ticket);
         const bytes = verified.bytes();
         verifyBytes(spec, bytes);
-        await cache.put(id, verified);
+        await cache.put(id, verified, signal);
+        // A verified cache entry may have committed; stale callers must still not receive it.
+        signal?.throwIfAborted();
         return { source: "local", bytes };
     } catch (error) { receiver.cancel(ticket); throw error; }
 }
