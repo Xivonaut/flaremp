@@ -338,3 +338,9 @@ Unchanged unpaced server `resource_profile -- 300` repeat: distributed P50/P95/P
 ### 2026-11-25 — Local entity inspector precursor
 
 The release client fixture showed one synthetic remote player in the accepted tick-4 view; independent tests page all 511 remote entries at the 512-entry view cap. No renderer/inspector performance claim is made. Unchanged unpaced 300-tick server profile repeat (128/10,000): distributed P50/P95/P99/max 1.295/1.470/1.649/2.826 ms; clustered 6.116/8.192/9.409/13.790 ms. Encoded/resource counts unchanged and zero backpressure, not dedicated-hardware or sustained deadline acceptance.
+
+### 2026-11-25 — Replay explicit delivery outage (Linux)
+
+`cargo run --locked --release -p flare-sim --example replay_profile -- 120 outage`: both 128/10,000 layouts reproduced all recorded input outcomes, player states, one exact encoded frame and accepted observer receipt/visible membership. Six omitted snapshots (5% of 120), 34 other withheld acknowledgements, one explicit resync. All delivered snapshots applied; the final omitted snapshot left view tick 119. Distributed: 7,440 emitted observer bytes, 169.306/176.303 ms record/replay; clustered: 277,727 bytes, 33.505/35.895 ms record/replay. Whole-run elapsed, not tick or wire metrics, no delay/reordering in this replay mode. Three new tests cover omission, baseline expiry/resync and receipt divergence.
+
+Unchanged 300-tick unpaced server profile at 128/10,000: distributed P50/P95/P99/max 1.290/2.254/3.602/5.280 ms; clustered 5.886/8.051/9.927/48.619 ms. Zero backpressure, identical encoded/resource counts. Both P99s under target, but dense max exceeds 33.333 ms; no deadline/production acceptance.

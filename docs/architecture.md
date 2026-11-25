@@ -151,6 +151,10 @@ flowchart TD
 
 **Problem:** a developer needs bounded inspection of accepted client-visible state before graphical tooling. **Decision:** borrow a single reconstructed view, validate own entity/dimension/finite coordinates, expose exact ID lookup and deterministic filtered pages of max 64 copied rows. Cursor tied to tick, observer and filter; caller discards on reconnect. No server requests or mutations; machine-readable aggregate diagnostics remains unchanged. **Acceptance:** exact ordering and coverage at 512 visible entries, filter/radius, missing/invalid view, stale cursor/removal and fixture console smoke. **Consequences:** not a live world editor, role-scoped administration or actual graphical overlay. See [client presentation](client-presentation.md).
 
+## ADR-033 — Explicit local replay delivery decisions
+
+**Problem:** emitted-frame equality alone does not demonstrate client baseline recovery after omitted deliveries. **Decision:** record explicit bounded local delivery choices with movement inputs, decode and apply accepted observer frames, ACK only accepted deliveries when not omitted, use explicit reset/resync for a fresh reconstruction, record apply status/tick/full visible state. **Acceptance:** dropped snapshot retains view, ACK outage expires baseline, resync yields full then delta, first differing receipt detected even when sent frames match, 128/10,000 both-layout 120-tick outage evidence. **Consequences:** one observer only, synthetic direct decisions, no packet delays, sockets, live capture or production latency claim. See [replay](replay.md).
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

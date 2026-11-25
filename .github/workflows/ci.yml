@@ -86,6 +86,8 @@ jobs:
         run: cargo +stable run --locked --release -p flare-core --example checkpoint_profile
       - name: Local deterministic replay smoke test
         run: cargo +stable run --locked --release -p flare-sim --example replay_profile -- 5
+      - name: Local replay delivery outage smoke test
+        run: cargo +stable run --locked --release -p flare-sim --example replay_profile -- 120 outage
       - uses: actions/upload-artifact@v4
         with:
           name: flare-sim-${{ matrix.artifact }}
