@@ -363,6 +363,27 @@ function lifecyclePanel(data){
   }
   panel.append(el('p',l.limits,'notice'));const link=el('a','Read exact-revision fixture lifecycle contract');link.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/resources.md';panel.append(link);return panel;
 }
+// Render only a complete, uniquely identified and revision-pinned observed job matrix.
+function observedCiMatrix(data){
+  const ci=data.coreCi,m=ci?.matrix;
+  if(!m||ci.status!=='completed'||!(/^[a-f0-9]{40}$/).test(data.coreCommit||'')||m.sourceCommit!==data.coreCommit||m.runId!==ci.runId||typeof m.runId!=='string'||!/^\d+$/.test(m.runId)||!(/^[a-f0-9]{40}$/).test(m.docsBlob||'')||!Array.isArray(m.jobs)||m.jobs.length!==4||!Number.isSafeInteger(m.artifactsListed)||m.artifactsListed<0||!Number.isSafeInteger(m.expectedNativeArtifacts)||m.expectedNativeArtifacts<=0||typeof m.note!=='string'||!m.note)return null;
+  const ids=new Set(),pairs=new Set();
+  for(const j of m.jobs){if(!j||typeof j.id!=='string'||!/^\d+$/.test(j.id)||ids.has(j.id)||!['native','node'].includes(j.suite)||!['linux','windows'].includes(j.os)||pairs.has(j.suite+'/'+j.os)||j.status!=='completed'||!['success','failure','cancelled','skipped','timed_out','action_required','neutral','stale'].includes(j.conclusion)||!Number.isSafeInteger(j.stepsReturned)||j.stepsReturned<0||!['not_found','available','not_observed'].includes(j.logs))return null;ids.add(j.id);pairs.add(j.suite+'/'+j.os)}
+  if(ci.conclusion==='success'&&!m.jobs.every(j=>j.conclusion==='success'))return null;
+  return m;
+}
+function ciMatrixPanel(data){
+  const m=observedCiMatrix(data);if(!m)return null;
+  const panel=el('section',undefined,'ci-matrix');panel.setAttribute('aria-labelledby','ci-matrix-title');
+  const title=el('h4','Independent verification lanes');title.id='ci-matrix-title';panel.append(title,el('p','Saved exact-commit CI observations. Each lane must be reviewed independently; the local test count cannot substitute for a remote result.'));
+  const grid=el('div',undefined,'ci-matrix-grid');
+  for(const [suite,label,scope] of [['native','Native Rust','Build, native fixtures, strict activation and private headless artifacts.'],['node','Node fixtures','Independent TypeScript, bundle integrity and local asset checks.']]){
+    const lane=el('article',undefined,'ci-lane');lane.append(el('h5',label),el('p',scope));
+    for(const os of ['linux','windows']){const j=m.jobs.find(x=>x.suite===suite&&x.os===os),card=el('a',undefined,'ci-job');card.href='https://github.com/Xivonaut/flaremp/actions/runs/'+m.runId+'/job/'+j.id;card.dataset.result=j.conclusion;const platform=os==='linux'?'Linux':'Windows',result=j.conclusion.replace(/_/g,' '),steps=j.stepsReturned?(j.stepsReturned+' step summaries returned'):'No step summaries returned',logs=j.logs==='not_found'?'Logs unavailable (404)':j.logs==='available'?'Logs available':'Logs not observed';card.setAttribute('aria-label',label+' · '+platform+' · '+result+' · '+steps+' · '+logs);const heading=el('div',undefined,'ci-job-heading');heading.append(el('span',platform),el('strong',result.toUpperCase()));card.append(heading,el('small',steps),el('small',logs));lane.append(card)}grid.append(lane);
+  }
+  const artifacts=el('div',undefined,'ci-artifacts');artifacts.append(el('strong',m.artifactsListed+' artifacts listed'),el('span','Expected native artifacts: '+m.expectedNativeArtifacts+' · not a public download.'));
+  const link=el('a','Read exact-revision verification and merge gates');link.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/verification.md';panel.append(grid,artifacts,el('p',m.note,'notice'),link);return panel;
+}
 function evidenceJourney(data){
   const verified=data.milestones.filter(item=>item.status==='verified').length;
   const ci=data.coreCi||{};
@@ -381,13 +402,14 @@ function evidenceJourney(data){
     ['release','Verified gate',String(verified)+' milestones',verified?'Only roadmap entries explicitly marked verified count here.':'No milestone is promoted: downloads and live services remain unavailable.']
   ];
   for(const [state,label,value,detail] of states){const item=el('li',undefined,'evidence-stop evidence-'+state);item.dataset.state=state==='ci'?(ci.conclusion||ci.status||'unknown'):state;item.append(el('span',label),el('strong',value),el('small',detail));rail.append(item)}
-  section.append(head,rail,el('p','LOCAL FIXTURE ≠ VERIFIED RELEASE','evidence-equation'));
+  section.append(head,rail);const matrix=ciMatrixPanel(data);if(matrix)section.append(matrix);section.append(el('p','LOCAL FIXTURE ≠ VERIFIED RELEASE','evidence-equation'));
   return section;
 }
 function documentationPanel(data){
   if(!/^[a-f0-9]{40}$/.test(data.coreCommit||''))return null;
   const panel=el('section',undefined,'docs-panel');panel.append(el('h3','Developer reading room'),el('p','Private, revision-pinned source material. Local fixtures only; the production SDK and game integration are not available. These links require repository access.','intro'));
   const grid=el('div',undefined,'docs-grid');
+  if(observedCiMatrix(data)){const a=el('a',undefined,'docs-link');a.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/verification.md';a.append(el('strong','Verification and merge gates'),el('span','Independent native and Node CI, strict activation, artifact review and diagnosis'));grid.append(a)}
   for(const [name,description,path] of [['Engineering principles','Architecture rules and acceptance gates','AGENTS.md'],['Roadmap','Milestones, scope and remaining gates','ROADMAP.md'],['Security boundary','Local-only fixtures and trust boundaries','SECURITY.md'],['Performance report','Workload definitions and measured evidence','docs/performance.md'],['Checkpoint operations','Local file recovery and its limits','docs/checkpoints.md']]){
     const a=el('a',undefined,'docs-link');a.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/'+path;a.append(el('strong',name),el('span',description));grid.append(a);
   }if(data.transportEvidence?.sourceCommit===data.coreCommit&&/^[a-f0-9]{40}$/.test(data.transportEvidence.docsBlob||'')){const a=el('a',undefined,'docs-link');a.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/transport.md';a.append(el('strong','Transport design'),el('span','Pending authenticated adapter and acceptance gates'));grid.append(a)}if(data.resourceEvidence?.sourceCommit===data.coreCommit&&/^[a-f0-9]{40}$/.test(data.resourceEvidence.docsBlob||'')){const a=el('a',undefined,'docs-link');a.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/resources.md';a.append(el('strong','Resource preflight'),el('span','Local metadata, dependency planning and remaining runtime gates'));grid.append(a)}if(data.assetEvidence?.sourceCommit===data.coreCommit&&/^[a-f0-9]{40}$/.test(data.assetEvidence.docsBlob||'')){const a=el('a',undefined,'docs-link');a.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/asset-streaming.md';a.append(el('strong','Asset fixture'),el('span','Bounded local chunks, verified cache and remaining native gates'));grid.append(a)}if(data.replayEvidence?.sourceCommit===data.coreCommit&&/^[a-f0-9]{40}$/.test(data.replayEvidence.docsBlob||'')){const a=el('a',undefined,'docs-link');a.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/replay.md';a.append(el('strong','Replay precursor'),el('span','Bounded local trace, comparison and remaining debugger gates'));grid.append(a)}if((data.diagnosticsEvidence?.sourceCommit===data.coreCommit||data.entityInspectorEvidence?.sourceCommit===data.coreCommit||data.reconnectEvidence?.sourceCommit===data.coreCommit)&&/^[a-f0-9]{40}$/.test(data.diagnosticsEvidence?.docsBlob||data.entityInspectorEvidence?.docsBlob||data.reconnectEvidence?.docsBlob||'')){const a=el('a',undefined,'docs-link');a.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/client-presentation.md';a.append(el('strong','Client presentation'),el('span','Diagnostics, accepted-view inspection, local reconnect reset and remaining graphical gates'));grid.append(a)}if(data.securityEvidence?.sourceCommit===data.coreCommit&&/^[a-f0-9]{40}$/.test(data.securityEvidence.securityBlob||'')){const a=el('a',undefined,'docs-link');a.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/SECURITY.md';a.append(el('strong','Authority boundary'),el('span','Untrusted clients, server ownership and production security gates'));grid.append(a)}panel.append(grid);return panel;
