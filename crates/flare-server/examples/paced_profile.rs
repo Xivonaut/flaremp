@@ -4,7 +4,9 @@ use flare_core::{
 };
 use flare_protocol::{decode_snapshot, encode_client};
 use flare_server::{
-    checkpoint::PeriodicCheckpoints, Command, FrameError, Host, LocalClient, PacedProfile,
+    checkpoint::PeriodicCheckpoints,
+    soak::{Bound, Histogram, TimingSummary},
+    Command, FrameError, Host, LocalClient, PacedProfile, RunReport, MAX_SOAK_TICKS,
     OUTPUT_CAPACITY,
 };
 use flare_sync::{ApplyStatus, ClientView, ReplicationPolicy, MAX_FULL_FRAME_BYTES};
@@ -61,9 +63,12 @@ fn consume(
     ticks: usize,
     policy: Option<ReplicationPolicy>,
     mut observed: Observed,
+    retain_arrivals: bool,
 ) -> Observed {
     // One bounded observation for each successfully applied per-client snapshot.
-    observed.arrivals = Vec::with_capacity(clients.len() * ticks);
+    if retain_arrivals {
+        observed.arrivals = Vec::with_capacity(clients.len() * ticks);
+    }
     while !done.load(Ordering::Acquire) {
         let mut all_closed = true;
         for client in &mut clients {
@@ -94,8 +99,10 @@ fn consume(
                     ApplyStatus::Applied => {
                         assert!(client.view.entities().unwrap().contains_key(&client.own));
                         observed.applied += 1;
-                        assert!(observed.arrivals.len() < clients_capacity(ticks));
-                        observed.arrivals.push((snapshot.tick, Instant::now()));
+                        if retain_arrivals {
+                            assert!(observed.arrivals.len() < clients_capacity(ticks));
+                            observed.arrivals.push((snapshot.tick, Instant::now()));
+                        }
                         submit(
                             &client.endpoint,
                             Command::Acknowledge(snapshot.tick),
@@ -226,19 +233,51 @@ fn report(profile: PacedProfile, observed: Observed, ticks: usize, layout: &str)
             })
             .collect(),
     );
-    println!("encoded_bytes upstream={} downstream={} received={} applied={} full={} missing={} stale={} ingress_backpressure={} closed_submissions={}",
-        observed.upstream, observed.downstream, observed.received, observed.applied, observed.full,
-        observed.missing, observed.stale, observed.ingress_backpressure, observed.closed_submissions);
-    println!("observed_last_tick min={} max={} clients_with_view={} (shutdown closes local endpoints; last queued snapshots may be unobserved)",
-        observed.last_ticks.iter().min().unwrap(), observed.last_ticks.iter().max().unwrap(),
-        observed.last_ticks.iter().filter(|&&tick| tick > 0).count());
+    report_counts(&observed);
     if let Some(checkpoints) = profile.checkpoints {
         println!("checkpoints={checkpoints:?}");
         assert_eq!(checkpoints.submitted, checkpoints.written);
     }
 }
 
-fn run(clustered: bool, ticks: usize, policy: Option<ReplicationPolicy>, root: Option<&Path>) {
+fn report_counts(observed: &Observed) {
+    println!("encoded_bytes upstream={} downstream={} received={} applied={} full={} missing={} stale={} ingress_backpressure={} closed_submissions={}",
+        observed.upstream, observed.downstream, observed.received, observed.applied, observed.full,
+        observed.missing, observed.stale, observed.ingress_backpressure, observed.closed_submissions);
+    println!("observed_last_tick min={} max={} clients_with_view={} (shutdown closes local endpoints; last queued snapshots may be unobserved)",
+        observed.last_ticks.iter().min().unwrap(), observed.last_ticks.iter().max().unwrap(),
+        observed.last_ticks.iter().filter(|&&tick| tick > 0).count());
+}
+
+fn print_histogram(label: &str, histogram: &Histogram) {
+    let format = |p| match histogram.percentile(p) {
+        Some(Bound::AtMost(d)) => format!("<={}", d.as_micros()),
+        Some(Bound::Above(d)) => format!(">{}", d.as_micros()),
+        None => "unobserved".to_string(),
+    };
+    println!(
+        "metric={label} samples={} p50_us={} p95_us={} p99_us={} max_us={} overflow={}",
+        histogram.count(),
+        format(50),
+        format(95),
+        format(99),
+        histogram.max().map_or(0, |d| d.as_micros()),
+        histogram.overflow()
+    );
+}
+
+enum Profile {
+    Exact(PacedProfile),
+    Summary(RunReport, Box<TimingSummary>),
+}
+
+fn run(
+    clustered: bool,
+    ticks: usize,
+    policy: Option<ReplicationPolicy>,
+    root: Option<&Path>,
+    summary: bool,
+) {
     let layout = if clustered {
         "clustered"
     } else {
@@ -283,12 +322,33 @@ fn run(clustered: bool, ticks: usize, policy: Option<ReplicationPolicy>, root: O
     });
     let done = AtomicBool::new(false);
     let (profile, observed) = thread::scope(|scope| {
-        let consumer = scope.spawn(|| consume(clients, &done, ticks, policy, observed));
-        let result = host.run_profiled(&AtomicBool::new(false), ticks as u64, checkpoints);
+        let consumer = scope.spawn(|| consume(clients, &done, ticks, policy, observed, !summary));
+        let stop = AtomicBool::new(false);
+        let result = if summary {
+            host.run_summary(&stop, ticks as u64)
+                .map(|(run, timing)| Profile::Summary(run, Box::new(timing)))
+                .map_err(flare_server::checkpoint::CheckpointRunError::from)
+        } else {
+            host.run_profiled(&stop, ticks as u64, checkpoints)
+                .map(Profile::Exact)
+        };
         done.store(true, Ordering::Release);
         (result.unwrap(), consumer.join().unwrap())
     });
-    report(profile, observed, ticks, layout);
+    match profile {
+        Profile::Exact(profile) => report(profile, observed, ticks, layout),
+        Profile::Summary(run, timing) => {
+            assert_eq!(run.ticks, ticks as u64);
+            assert_eq!(timing.work.count(), run.ticks);
+            assert_eq!(timing.start_lateness.count(), run.ticks);
+            assert_eq!(timing.work.max(), Some(run.max_tick_time));
+            assert!(observed.arrivals.is_empty());
+            println!("layout={layout} players={MAX_PLAYERS} entities={MAX_ENTITIES} ticks={} elapsed_ms={} overruns={} host_backpressure={} (fixed-memory summary; no per-frame latency samples)", run.ticks, run.elapsed.as_millis(), run.overruns, run.backpressure);
+            print_histogram("tick_work", &timing.work);
+            print_histogram("start_lateness", &timing.start_lateness);
+            report_counts(&observed);
+        }
+    }
 }
 
 fn main() {
@@ -297,17 +357,30 @@ fn main() {
         .next()
         .map(|v| v.to_str().unwrap().parse::<usize>().unwrap())
         .unwrap_or(120);
-    assert!((1..=MAX_RUN_TICKS).contains(&ticks));
     let policy = match args.next().as_deref().and_then(|v| v.to_str()) {
         None | Some("eager") => None,
         Some(value) => Some(ReplicationPolicy::new(value.parse().unwrap()).unwrap()),
     };
-    let root = args.next().map(std::path::PathBuf::from);
+    let third = args.next();
+    let summary = third.as_deref().is_some_and(|v| v == "--summary");
+    let root = if summary {
+        None
+    } else {
+        third.map(std::path::PathBuf::from)
+    };
+    assert!(
+        ticks >= 1
+            && if summary {
+                ticks as u64 <= MAX_SOAK_TICKS
+            } else {
+                ticks <= MAX_RUN_TICKS
+            }
+    );
     assert!(args.next().is_none());
     if let Some(root) = &root {
         assert!(root.is_dir(), "existing private checkpoint root required");
     }
     println!("paced original fixture; one concurrent local consumer, no network; budget={:?}, checkpoints={}", policy.map(ReplicationPolicy::delta_bytes), root.is_some());
-    run(false, ticks, policy, root.as_deref());
-    run(true, ticks, policy, root.as_deref());
+    run(false, ticks, policy, root.as_deref(), summary);
+    run(true, ticks, policy, root.as_deref(), summary);
 }

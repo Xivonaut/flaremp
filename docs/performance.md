@@ -344,3 +344,20 @@ The release client fixture showed one synthetic remote player in the accepted ti
 `cargo run --locked --release -p flare-sim --example replay_profile -- 120 outage`: both 128/10,000 layouts reproduced all recorded input outcomes, player states, one exact encoded frame and accepted observer receipt/visible membership. Six omitted snapshots (5% of 120), 34 other withheld acknowledgements, one explicit resync. All delivered snapshots applied; the final omitted snapshot left view tick 119. Distributed: 7,440 emitted observer bytes, 169.306/176.303 ms record/replay; clustered: 277,727 bytes, 33.505/35.895 ms record/replay. Whole-run elapsed, not tick or wire metrics, no delay/reordering in this replay mode. Three new tests cover omission, baseline expiry/resync and receipt divergence.
 
 Unchanged 300-tick unpaced server profile at 128/10,000: distributed P50/P95/P99/max 1.290/2.254/3.602/5.280 ms; clustered 5.886/8.051/9.927/48.619 ms. Zero backpressure, identical encoded/resource counts. Both P99s under target, but dense max exceeds 33.333 ms; no deadline/production acceptance.
+
+### 2026-11-25 — Fixed-memory paced summary, 600 ticks per layout
+
+`cargo run --locked --release -p flare-server --example paced_profile -- 600 eager --summary` uses the existing concurrent local consumer and real fixed-rate scheduler at 128 players/10,000 entities. Two fixed 1,002-counter histograms retain 100 µs upper-bound buckets up to 100 ms, including zero and overflow, plus exact maxima. Aggregate counters and each client's latest accepted tick replace the per-client arrival history. Capacity 7,776,000 ticks per layout, not an achieved 72-hour run. No checkpoint worker, per-frame latency observation or real wire traffic in this mode.
+
+| Metric | Distributed | Clustered |
+|---|---:|---:|
+| Wall elapsed (ms) | 19,969 | 19,977 |
+| Tick work P50/P95/P99 upper bounds (ms) | ≤2.9 / ≤5.2 / ≤9.5 | ≤8.9 / ≤11.5 / ≤17.7 |
+| Max tick work (ms) | 23.891 | 28.091 |
+| Start lateness P50/P95/P99 upper bounds (ms) | ≤0.2 / ≤0.2 / ≤0.3 | ≤0.1 / ≤0.2 / ≤0.3 |
+| Deadline overruns / host backpressure | 0 / 0 | 0 / 0 |
+| Encoded upstream / downstream bytes | 3,069,952 / 4,794,083 | 3,074,592 / 147,472,357 |
+| Applied snapshots / missing / stale | 76,672 / 0 / 0 | 76,791 / 0 / 0 |
+| Latest observed ticks min–max | 599–599 | 599–600 |
+
+All 128 clients observed a view, no ingress pressure, six closed submissions during clustered shutdown. Final snapshots may remain unobserved because shutdown closes the channels. Peak Linux RSS across both sequential layouts in one process: 173,604 KiB (Python `getrusage(RUSAGE_CHILDREN)` wrapping the release executable directly), includes host + 128 client views; not server-only, no RSS trend or leak claim. Both P99 upper bounds below 25 ms for these samples, zero observed deadline overruns. Longer controlled/dedicated hardware runs, memory trends, real transport and full 72-hour acceptance still required.

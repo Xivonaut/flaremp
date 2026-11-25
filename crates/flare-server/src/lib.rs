@@ -2,6 +2,7 @@
 pub mod checkpoint;
 pub mod framed;
 pub mod resources;
+pub mod soak;
 use flare_core::{
     AccountId, CharacterId, ConnectionId, EntityId, EntityKind, OwnedInput, OwnershipGeneration,
     OwnershipLease, SessionId, Vec3, World, WorldError, TICK_HZ,
@@ -20,6 +21,7 @@ pub const OUTPUT_CAPACITY: usize = 2;
 pub const COMMANDS_PER_SESSION_TICK: usize = 8;
 pub const MAX_RECONNECT_GRACE_TICKS: u64 = 300;
 pub const MAX_PROFILE_TICKS: u64 = 108_000;
+pub const MAX_SOAK_TICKS: u64 = 72 * 60 * 60 * TICK_HZ as u64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameError {
@@ -578,6 +580,29 @@ impl Host {
             samples,
             checkpoints: persisted?,
         })
+    }
+
+    /// Same scheduler, fixed-size histograms instead of per-tick history. No
+    /// persistence or network activity. The explicit tick cap is 72 hours at 30 Hz.
+    pub fn run_summary(
+        &mut self,
+        stop: &AtomicBool,
+        tick_limit: u64,
+    ) -> Result<(RunReport, soak::TimingSummary), HostError> {
+        if !(1..=MAX_SOAK_TICKS).contains(&tick_limit) {
+            return Err(HostError::InvalidProfileLimit);
+        }
+        let mut summary = soak::TimingSummary::default();
+        let run = self.run_inner(
+            stop,
+            tick_limit,
+            |_| Ok::<_, HostError>(()),
+            |sample| {
+                summary.work.record(sample.work);
+                summary.start_lateness.record(sample.start_lateness);
+            },
+        )?;
+        Ok((run, summary))
     }
 
     fn run_inner<E: From<HostError>>(

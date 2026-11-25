@@ -72,6 +72,8 @@ jobs:
         run: cargo +stable run --locked --release -p flare-server --example host_profile -- 5 1024
       - name: Paced synthetic host profile
         run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5
+      - name: Fixed-memory paced summary smoke test
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5 eager --summary
       - name: Virtual impairment smoke test
         run: cargo +stable run --locked --release -p flare-sim --example impairment_profile -- 2 100 60
       - name: Budgeted impairment smoke test
