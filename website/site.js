@@ -101,6 +101,22 @@ if(assetStage){
   descriptions['cancel-after']='Local cooperative cancellation: once verified publication starts, shared verified content is retained while the cancelled loader result is not delivered. A fresh request can use the cache after rechecking content; no native engine activation is involved.';
   for(const button of buttons)button.addEventListener('click',()=>{const key=button.dataset.assetStage;if(!Object.prototype.hasOwnProperty.call(descriptions,key))return;assetStage.dataset.stage=key;for(const candidate of buttons)candidate.setAttribute('aria-pressed',String(candidate===button));document.querySelector('#asset-caption').textContent=descriptions[key]});
 }
+// Browser-local independent queue scenarios; no asset requests or filesystem work.
+const jobStage=document.querySelector('#job-stage');
+if(jobStage){
+  const buttons=[...document.querySelectorAll('[data-job-state]')];
+  const states={
+    batch:['ACTIVE · JOB 01','4 MiB / 8 MiB','1 active · 7 queued · 8 / 16 outstanding','BATCH ADMITTED · BOUNDED FIFO','Documented local batch: one active and seven queued jobs reserve 4 MiB of expected content. The queue is bounded to 16 outstanding jobs and 8 MiB, not process memory.'],
+    queued:['ACTIVE · JOB 01','3.5 MiB / 8 MiB','1 active · 6 queued · 7 / 16 outstanding','QUEUED JOB REMOVED · SLOT RELEASED','Illustrative cancellation of the last waiting 512 KiB job: it releases its reservation immediately. The active job and other waiting jobs remain.'],
+    active:['CANCEL REQUESTED · JOB 01','4 MiB / 8 MiB','1 active · 7 queued · 8 / 16 outstanding','ACTIVE RESERVATION RETAINED','Illustrative cancellation of the active job: the reservation stays occupied until cleanup settles. This is cooperative cancellation, not immediate I/O interruption.'],
+    closed:['NO ACTIVE JOB','0 MiB / 8 MiB','0 active · 0 queued · 0 / 16 outstanding','CLOSED · DRAINED','Illustrative final state after close and active cleanup: no new admissions, all reservations released. Close has no guaranteed deadline for stalled I/O.']
+  };
+  for(const button of buttons)button.addEventListener('click',()=>{
+    const key=button.dataset.jobState;if(!Object.prototype.hasOwnProperty.call(states,key))return;
+    const state=states[key];jobStage.dataset.state=key;for(const candidate of buttons)candidate.setAttribute('aria-pressed',String(candidate===button));
+    ['#job-worker-label','#job-reserved','#job-count','#job-result','#job-caption'].forEach((id,index)=>{document.querySelector(id).textContent=state[index]});
+  });
+}
 // Browser-local replay illustration; delivery omissions are deterministic fixture choices, not network injection.
 const replayStage=document.querySelector('#replay-stage');
 if(replayStage){
@@ -229,6 +245,10 @@ function assetPanel(data){
   const stages=el('div',undefined,'asset-evidence-grid');for(const [index,stage] of a.stages.entries()){const card=el('article');card.append(el('span','0'+(index+1)),el('strong',stage));stages.append(card)}
   const facts=el('div',undefined,'host-profile-grid');for(const [label,value] of [['Fixed chunk size',(a.chunkBytes/1024)+' KiB'],['Selected catalog bound',(a.catalogMaxBytes/1048576)+' MiB'],['Warm-cache fixture',a.warmHits+' / '+a.warmHits+' hits'],['Read-only audit',audit.verifiedAssets+' / '+audit.profileAssets+' verified'],['Signed catalog',signature.algorithm]]){const metric=el('div',undefined,'metric');metric.append(el('strong',value),el('span',label));facts.append(metric)}
   const cancel=el('div',undefined,'asset-cancel-evidence');cancel.append(el('h4',cancellation.tests+' local cancellation tests'),el('p',cancellation.beforeCommit),el('p',cancellation.afterCommit),el('p',cancellation.limitations,'notice'));
+  const jobs=a.jobs;
+  if(jobs&&[jobs.tests,jobs.maxOutstanding,jobs.maxReservedBytes,jobs.maxActive,jobs.batchJobs,jobs.batchReservedBytes].every(v=>Number.isInteger(v)&&v>0)&&jobs.maxActive===1&&jobs.batchQueued===jobs.batchJobs-1&&jobs.batchJobs<=jobs.maxOutstanding&&jobs.batchReservedBytes<=jobs.maxReservedBytes&&jobs.coldCompleted===jobs.batchJobs&&jobs.warmCompleted===jobs.batchJobs&&[jobs.finalActive,jobs.finalQueued,jobs.finalReservedBytes].every(v=>v===0)&&[jobs.scope,jobs.limitations].every(v=>typeof v==='string'&&v.length>0)){
+    const queue=el('div',undefined,'asset-job-evidence');queue.append(el('h4',jobs.tests+' local bounded queue tests'),el('p',jobs.maxActive+' active · '+jobs.maxOutstanding+' outstanding maximum · '+jobs.maxReservedBytes/1048576+' MiB expected content bound'),el('p',jobs.batchJobs+' cold / '+jobs.warmCompleted+' warm completions · '+jobs.batchQueued+' initially queued · '+jobs.batchReservedBytes/1048576+' MiB reserved · final drain: 0'),el('p',jobs.scope),el('p',jobs.limitations,'notice'));panel.append(queue);
+  }
   panel.append(stages,facts,el('p',a.local,'bench-note'),el('p',audit.scope,'bench-note'),el('p',signature.scope,'bench-note'),cancel,el('p','Planned: '+a.pending,'bench-note'),el('p',a.limitations,'notice'));const links=el('div',undefined,'proof-links'),contract=el('a','Read exact-revision asset fixture contract'),report=el('a','Read exact-revision local profile context');contract.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/asset-streaming.md';report.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/performance.md';links.append(contract,report);panel.append(links);return panel;
 }
 function replayPanel(data){

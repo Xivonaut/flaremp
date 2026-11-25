@@ -563,6 +563,17 @@
 <span class="asset-label" aria-hidden="true">ORIGINAL CONCEPT · NO SOCKET · NO DOWNLOAD · NO GAME ASSETS</span>
 </div>
 </article>
+<article class="job-story" id="job-concept" aria-labelledby="job-title">
+<div class="job-copy"><span class="badge">Local Node fixture · bounded queue</span><h3 id="job-title">Stay in control.<br><em>Even under pressure.</em></h3><p>One active job. A finite FIFO queue. The local job owner reserves expected content bytes before admission, rejecting duplicates or excess work instead of growing without bounds.</p><p class="bench-note">Explore independent illustrative states based on the documented eight-asset batch and cancellation rules. No live queue, downloads or native client integration.</p>
+<div class="switcher" role="group" aria-label="Asset job queue concept"><button class="control" type="button" data-job-state="batch" aria-pressed="true">Batch admission</button><button class="control" type="button" data-job-state="queued" aria-pressed="false">Cancel queued</button><button class="control" type="button" data-job-state="active" aria-pressed="false">Cancel active</button><button class="control" type="button" data-job-state="closed" aria-pressed="false">Close &amp; drain</button></div>
+<p id="job-caption" class="demo-caption" aria-live="polite">Documented local batch: one active and seven queued jobs reserve 4 MiB of expected content. The queue is bounded to 16 outstanding jobs and 8 MiB, not process memory.</p></div>
+<div class="job-stage" id="job-stage" data-state="batch" role="img" aria-label="Original conceptual illustration of eight local asset jobs and a bounded FIFO, including independent queued cancellation, active cancellation and draining close states.">
+<div class="job-scanner" aria-hidden="true"></div><div class="job-visual" aria-hidden="true"><div class="job-header"><span>FLARE / LOCAL JOB OWNER</span><b>CONCEPT</b></div>
+<div class="job-worker"><span class="job-orb"></span><div><small>EXCLUSIVE WORKER</small><strong id="job-worker-label">ACTIVE · JOB 01</strong></div></div>
+<div class="job-lanes"><span>FIFO WAITING SLOTS</span><div class="job-slots"><i>02</i><i>03</i><i>04</i><i>05</i><i>06</i><i>07</i><i>08</i></div></div>
+<div class="job-budget"><span>EXPECTED CONTENT RESERVED</span><strong id="job-reserved">4 MiB / 8 MiB</strong><div class="job-meter"><i></i></div><small id="job-count">1 active · 7 queued · 8 / 16 outstanding</small></div>
+<p class="job-footer" id="job-result">BATCH ADMITTED · BOUNDED FIFO</p></div></div>
+</article>
 <article class="inspector-story" id="inspector-concept" data-inspector-view="local" aria-labelledby="inspector-title">
 <div class="inspector-copy"><span class="badge">Local Studio precursor</span><h3 id="inspector-title">See every resource.<br><em>Know its pulse.</em></h3><p>An opt-in local fixture can report one bounded sample per selected resource: elapsed time, logical bytes, completed work and inert outputs.</p><div class="switcher" role="group" aria-label="Resource inspector concept view"><button type="button" class="control" data-inspector="local" aria-pressed="true">Local inspector</button><button type="button" class="control" data-inspector="future" aria-pressed="false">Planned profiler</button></div><p id="inspector-caption" class="demo-caption" aria-live="polite">Implemented local precursor: bounded per-resource fixture samples. No history, remote administration or live CPU/RAM/network profiler.</p></div>
 <div class="inspector-console" aria-hidden="true">
