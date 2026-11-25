@@ -147,6 +147,10 @@ flowchart TD
 
 **Problem:** reproduce divergence in authoritative movement and replication without attaching tools to a running server. **Decision:** independent original synthetic world setup, ordered typed input trace capped to 120 ticks/128 inputs per tick, record validated results, all player states and one exact encoded observer snapshot with immediate ACK. Replay in a fresh world and compare first differing tick and category; no import, live authority or storage. **Acceptance:** repeated exact local verification, stale and invalid input outcomes, first divergence and pre-mutation bounds, full/delta observer evidence and 128/10,000 both-layout fixture. **Consequences:** not a full-world/live replay debugger or cross-platform determinism guarantee. See [replay](replay.md).
 
+## ADR-032 — Read-only local entity inspection
+
+**Problem:** a developer needs bounded inspection of accepted client-visible state before graphical tooling. **Decision:** borrow a single reconstructed view, validate own entity/dimension/finite coordinates, expose exact ID lookup and deterministic filtered pages of max 64 copied rows. Cursor tied to tick, observer and filter; caller discards on reconnect. No server requests or mutations; machine-readable aggregate diagnostics remains unchanged. **Acceptance:** exact ordering and coverage at 512 visible entries, filter/radius, missing/invalid view, stale cursor/removal and fixture console smoke. **Consequences:** not a live world editor, role-scoped administration or actual graphical overlay. See [client presentation](client-presentation.md).
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

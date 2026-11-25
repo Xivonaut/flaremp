@@ -157,5 +157,23 @@ fn main() {
     } else {
         println!("FLAREMP local client fixture (no game or network): predicted_x={} display_before={} display_halfway={} display_settled={} remote_interpolated_x={}", predictor.predicted_position().x, before.x, midpoint.x, predictor.render_position().x, interpolated.x);
         print!("{}", FixtureReadout(&report));
+        let inspector = flare_client::entity_inspector::Inspector::new(&view, own).unwrap();
+        let page = inspector
+            .page(flare_client::entity_inspector::Filter::default(), 16, None)
+            .unwrap();
+        println!(
+            "LOCAL ENTITY INSPECTOR (accepted synthetic view, tick {})",
+            page.tick
+        );
+        for row in page.rows {
+            println!(
+                "  id={} kind={:?} dimension={} position={:?} distance_sq={:.3}",
+                row.entity.id.0,
+                row.entity.kind,
+                row.entity.dimension,
+                row.entity.position,
+                row.distance_squared
+            );
+        }
     }
 }

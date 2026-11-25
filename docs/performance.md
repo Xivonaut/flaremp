@@ -334,3 +334,7 @@ Elapsed samples include timer/evaluation/normal report work and scheduling varia
 `cargo run --locked --release -p flare-sim --example replay_profile -- 120` recorded and verified 120 ticks each at 128 players/10,000 total entities. Distributed: 7,440 observer frame bytes, 150.926 ms record/168.941 ms replay; clustered: 169,511 observer frame bytes, 37.426 ms record/46.993 ms replay. No divergent observations in either run. These are whole-run times (replay includes fresh setup), one observer and immediate ACKs; not a server tick or network benchmark. Three tests cover ordered validation, full/delta, first divergence and bounds. See [replay](replay.md).
 
 Unchanged unpaced server `resource_profile -- 300` repeat: distributed P50/P95/P99/max 1.423/1.932/2.245/3.116 ms; clustered 5.806/7.885/8.434/32.850 ms; encoded counts unchanged, zero backpressure. This is local regression evidence only, not sustained deadline/production acceptance.
+
+### 2026-11-25 — Local entity inspector precursor
+
+The release client fixture showed one synthetic remote player in the accepted tick-4 view; independent tests page all 511 remote entries at the 512-entry view cap. No renderer/inspector performance claim is made. Unchanged unpaced 300-tick server profile repeat (128/10,000): distributed P50/P95/P99/max 1.295/1.470/1.649/2.826 ms; clustered 6.116/8.192/9.409/13.790 ms. Encoded/resource counts unchanged and zero backpressure, not dedicated-hardware or sustained deadline acceptance.

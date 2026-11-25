@@ -50,6 +50,7 @@ fn actual_fixture_outputs_readable_report_and_single_json_document() {
     assert!(text.contains("FLAREMP // LOCAL CLIENT DIAGNOSTICS"));
     assert!(text.contains("Applied 4 | stale 0 | missing baseline 0 | invalid 0"));
     assert!(text.contains("Virtual frame interval: 3 samples"));
+    assert!(text.contains("LOCAL ENTITY INSPECTOR (accepted synthetic view, tick 4)"));
     let machine = invoke(&["--diagnostics-json"]);
     assert!(machine.status.success());
     let text = String::from_utf8(machine.stdout).unwrap();
@@ -58,6 +59,7 @@ fn actual_fixture_outputs_readable_report_and_single_json_document() {
     assert!(text.contains("\"applied\":4"));
     assert!(text.contains("\"blended\":1"));
     assert!(text.contains("\"visible\":1"));
+    assert!(!text.contains("LOCAL ENTITY INSPECTOR"));
     assert!(text.trim_end().ends_with('}'));
 }
 
