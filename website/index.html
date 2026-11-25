@@ -380,6 +380,30 @@
 <span class="diagnostics-label" aria-hidden="true">ORIGINAL CONCEPT · NOT GAMEPLAY · NOT CLIENT UI</span>
 </div>
 </section>
+<section class="authority-story" aria-labelledby="authority-story-title">
+<div class="authority-copy">
+<span class="badge">Server authority · security boundary</span>
+<h3 id="authority-story-title">Trust the world.<br><em>Not the input.</em></h3>
+<p>Players send intent. The authoritative server validates bounded, sequenced input before the synthetic world can change. Client claims about position, ownership, money, inventory or dimensions are never authority.</p>
+<p class="bench-note">This original browser-local illustration mirrors the documented security boundary. It is not an authentication service, external network server or production security proof.</p>
+<div class="switcher" role="group" aria-label="Security boundary illustration">
+<button type="button" class="control" data-authority="intent" aria-pressed="true">Bounded intent</button>
+<button type="button" class="control" data-authority="claim" aria-pressed="false">Authority claim</button>
+</div>
+<p id="authority-caption" class="demo-caption" aria-live="polite">Local fixture path: bounded sequenced movement intent passes validation before the server-owned world applies it.</p>
+</div>
+<div class="authority-stage" id="authority-stage" data-authority="intent" role="img" aria-label="Original animated concept showing client input crossing a validation gate before reaching a server-authoritative synthetic world.">
+<div class="authority-sun" aria-hidden="true"></div><div class="authority-grid" aria-hidden="true"></div>
+<div class="authority-node authority-client" aria-hidden="true"><small>UNTRUSTED INPUT</small><strong>CLIENT INTENT</strong><span class="authority-intent-value">AXES · SEQUENCE</span><span class="authority-claim-value">POSITION · MONEY</span></div>
+<div class="authority-wire authority-wire-in" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="authority-gate" aria-hidden="true"><span class="authority-gate-ring"></span><small>VALIDATE</small><strong class="authority-gate-result">PASS</strong><b>BOUNDS · FRESHNESS · PERMISSION</b></div>
+<div class="authority-wire authority-wire-out" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="authority-node authority-world" aria-hidden="true"><small>SINGLE WRITER</small><strong>SERVER WORLD</strong><span>AUTHORITATIVE STATE</span></div>
+<div class="authority-reject" aria-hidden="true"><i></i><strong>REJECTED</strong><span>BEFORE WORLD MUTATION</span></div>
+<div class="authority-rule" aria-hidden="true"><span>CLIENT</span><b>INTENT ONLY</b><i></i><span>SERVER</span><b>OWNS STATE</b></div>
+<span class="authority-label" aria-hidden="true">ORIGINAL CONCEPT · LOCAL FIXTURE BOUNDARY · NO LIVE NETWORK</span>
+</div>
+</section>
 <div class="concept-studio">
 <article class="studio">
 <span class="badge">Local dimensions / planned lifecycle</span>

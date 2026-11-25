@@ -51,7 +51,7 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
     setAttribute(k,v){this.attrs[k]=v}
     addEventListener(k,fn){this.events[k]=fn}
   }
-  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
+  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
   const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
   const positions=['downtown','west'].map(d=>Object.assign(new Element('button'),{dataset:{position:d}}));
@@ -59,13 +59,14 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
   const meshes=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{mesh:d}}));
   const sdks=['preflight','lifecycle','runtime'].map(d=>Object.assign(new Element('button'),{dataset:{sdk:d}}));
   const diagnostics=['local','future'].map(d=>Object.assign(new Element('button'),{dataset:{diagnostics:d}}));
+  const authorities=['intent','claim'].map(d=>Object.assign(new Element('button'),{dataset:{authority:d}}));
   const versions=['match','conflict','future'].map(d=>Object.assign(new Element('button'),{dataset:{version:d}}));
   const versionValues=[new Element('span'),new Element('span')];
   const classes=new Set();
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
-  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
-  return {ids,buttons,interests,positions,syncs,meshes,sdks,diagnostics,versions,versionValues,classes};
+  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
+  return {ids,buttons,interests,positions,syncs,meshes,sdks,diagnostics,authorities,versions,versionValues,classes};
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -136,7 +137,7 @@ test('mismatched paced data is hidden and roadmap filters are reversible',async(
   const data={...snapshot,pacedBenchmark:{...snapshot.pacedBenchmark,sourceCommit:'0'.repeat(40)}};const {ids}=simulate({data});await flush();const children=ids['#status'].children;assert.ok(!children.some(x=>x.className==='benchmark paced-panel'));const filters=children.find(x=>x.className==='road-filter'),rows=children.at(-1);assert.equal(rows.children.length,15);filters.children[1].events.click();const code=snapshot.milestones.filter(x=>x.status==='code').length;if(code)assert.equal(rows.children.length,code);else assert.match(rows.children[0].textContent,/No milestones/);filters.children[2].events.click();const verified=snapshot.milestones.filter(x=>x.status==='verified').length;if(verified)assert.equal(rows.children.length,verified);else assert.match(rows.children[0].textContent,/No milestones/);filters.children[0].events.click();assert.equal(rows.children.length,15);assert.equal(filters.children[0].attrs['aria-pressed'],'true');
 });
 test('developer reading room uses only exact-revision repository sources',async()=>{
-  const {ids}=simulate();await flush();const panel=ids['#status'].children.find(x=>x.className==='docs-panel');assert.ok(panel);const links=panel.children.find(x=>x.className==='docs-grid').children;assert.equal(links.length,5+Number(!!snapshot.transportEvidence)+Number(!!snapshot.resourceEvidence)+Number(!!snapshot.replayEvidence)+Number(!!snapshot.diagnosticsEvidence));for(const a of links)assert.ok(a.href.startsWith('https://github.com/Xivonaut/flaremp/blob/'+snapshot.coreCommit+'/'));
+  const {ids}=simulate();await flush();const panel=ids['#status'].children.find(x=>x.className==='docs-panel');assert.ok(panel);const links=panel.children.find(x=>x.className==='docs-grid').children;assert.equal(links.length,5+Number(!!snapshot.transportEvidence)+Number(!!snapshot.resourceEvidence)+Number(!!snapshot.replayEvidence)+Number(!!snapshot.diagnosticsEvidence)+Number(!!snapshot.securityEvidence));for(const a of links)assert.ok(a.href.startsWith('https://github.com/Xivonaut/flaremp/blob/'+snapshot.coreCommit+'/'));
 });
 test('retained paced evidence is visibly historical rather than a new measurement',async()=>{
   if(!snapshot.pacedBenchmark)return;
@@ -276,6 +277,17 @@ test('client diagnostic concept separates headless reports from the planned over
 test('diagnostic evidence renders exact local scope and rejects stale revisions',async()=>{
   const {ids}=simulate();await flush();const d=snapshot.diagnosticsEvidence,panel=ids['#status'].children.find(x=>x.className==='benchmark diagnostics-panel');assert.ok(panel);assert.equal(d.windowSamples,120);assert.equal(d.schemaVersion,1);const sample=panel.children.find(x=>x.className==='diagnostics-sample-grid');assert.deepEqual(sample.children.map(x=>Number(x.children[0].textContent)),[d.fixtureSample.appliedSnapshots,d.fixtureSample.blendedCorrections,d.fixtureSample.visiblePlaceholders]);assert.ok(panel.children.some(x=>x.textContent===d.limitations));assert.ok(panel.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/client-presentation.md')));
   const data={...snapshot,diagnosticsEvidence:{...snapshot.diagnosticsEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark diagnostics-panel'));
+});
+
+test('authority boundary separates bounded intent from rejected client claims',async()=>{
+  const {ids,authorities}=simulate();await flush();authorities[1].events.click();assert.equal(ids['#authority-stage'].dataset.authority,'claim');assert.equal(authorities[1].attrs['aria-pressed'],'true');assert.equal(authorities[0].attrs['aria-pressed'],'false');assert.match(ids['#authority-caption'].textContent,/Rejected by design/);authorities[0].events.click();assert.match(ids['#authority-caption'].textContent,/bounded sequenced movement intent/);
+  assert.match(html,/Trust the world/);assert.match(html,/Client claims about position, ownership, money, inventory or dimensions are never authority/);assert.match(html,/REJECTED/);assert.match(html,/BEFORE WORLD MUTATION/);assert.match(html,/NO LIVE NETWORK/);
+  assert.match(css,/@keyframes authority-packet/);assert.match(css,/authority-stage\[data-authority="claim"\] \.authority-reject/);assert.match(css,/\.pause-motion \.authority-stage \*/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.authority-stage \*/);
+});
+
+test('security evidence is revision-pinned and rejects stale boundary data',async()=>{
+  const {ids}=simulate();await flush();const s=snapshot.securityEvidence,panel=ids['#status'].children.find(x=>x.className==='benchmark security-panel');assert.ok(panel);assert.match(s.securityBlob,/^[a-f0-9]{40}$/);assert.equal(s.rejectedClaims.length,5);const grid=panel.children.find(x=>x.className==='security-evidence-grid');assert.deepEqual(grid.children.map(x=>x.children[1].textContent),s.rejectedClaims);assert.ok(panel.children.some(x=>x.textContent?.includes('Still pending:')));assert.ok(panel.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/SECURITY.md')));
+  const data={...snapshot,securityEvidence:{...snapshot.securityEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark security-panel'));
 });
 
 test('creator section distinguishes all three planned package targets from available fixtures',()=>{

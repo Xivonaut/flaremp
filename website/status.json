@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-25T04:27:50Z",
+  "updated": "2026-11-25T05:29:31Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 157,
   "verification": "The exact core-head summary reports 157 Rust and 23 Node SDK/runtime/integrity/asset tests. The new ReplayTape is a bounded local synthetic precursor: 120 ticks, typed movement outcomes, player state and one observer frame; live capture, persistence, import and timeline UI remain planned. Exact-commit Rust foundation CI failed; no production acceptance is verified.",
@@ -291,6 +291,20 @@
     "available": "The original headless fixture exposes a grouped terminal report and an opt-in single-line JSON document with explicit scope and timing sources. Missing observations remain distinct from measured zero.",
     "pending": "A native graphical client overlay, renderer/GPU measurement, native resource-cache attribution and production telemetry acceptance.",
     "limitations": "Frame intervals use synthetic caller timestamps; local presentation work is elapsed client-side fixture work; application bytes are codec-size estimates; snapshot age is not RTT. No actual FPS, network latency, wire bandwidth, telemetry upload, game engine or graphical client UI is measured or implemented."
+  },
+  "securityEvidence": {
+    "sourceCommit": "9b3041118232144c47b37bfe07e719ae6a1caa1c",
+    "securityBlob": "6e16c2f3faf7855e25bd24a8e78d16771c5bc68e",
+    "boundary": "The server is authoritative and clients are untrusted input sources. Message length, version, permissions, numeric values, freshness and rate must be validated before world mutation; queues, identities, entities and replay history remain bounded.",
+    "rejectedClaims": [
+      "Position",
+      "Ownership",
+      "Money",
+      "Inventory",
+      "Dimension"
+    ],
+    "localScope": "The current host is a trusted in-process synthetic fixture with no external listener, authorization tokens, database or third-party code execution. The local movement path accepts bounded intent and never gives clients authoritative state.",
+    "pending": "Vetted authenticated encrypted transport, per-session authorization, production rate limits, external-network load acceptance and durable security audit. The local fixture is not a public server or production security proof."
   },
   "lifecycleEvidence": {
     "sourceCommit": "9b3041118232144c47b37bfe07e719ae6a1caa1c",
