@@ -20,7 +20,7 @@ test('status snapshot has unique, explicit milestones and revision evidence',()=
   assert.ok(!Number.isNaN(Date.parse(snapshot.updated)));
   assert.ok(Number.isInteger(snapshot.localTests)&&snapshot.localTests>=0);
   assert.equal(snapshot.localTestsContext,'historical prior revision');
-  assert.deepEqual(snapshot.currentNodeTests,{passed:24,total:25,skipped:1,scope:snapshot.currentNodeTests.scope});
+  assert.deepEqual(snapshot.currentNodeTests,{passed:28,total:29,skipped:1,scope:snapshot.currentNodeTests.scope});
   assert.match(snapshot.currentNodeTests.scope,/native Rust staging activation was skipped/);
   if(snapshot.coreCi?.runId)assert.match(snapshot.coreCi.runId,/^\d+$/);
   else if(snapshot.coreCi)assert.equal(snapshot.coreCi.status,'not_observed');
@@ -80,7 +80,7 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
   const authorities=['intent','claim'].map(d=>Object.assign(new Element('button'),{dataset:{authority:d}}));
   const entityFilters=['all','players','objects'].map(d=>Object.assign(new Element('button'),{dataset:{entityFilter:d}}));
   const reconnects=['connected','suspended','resumed'].map(d=>Object.assign(new Element('button'),{dataset:{reconnect:d}}));
-  const assetStages=['transfer','verify','cache','audit'].map(d=>Object.assign(new Element('button'),{dataset:{assetStage:d}}));
+  const assetStages=['transfer','verify','cache','audit','signature'].map(d=>Object.assign(new Element('button'),{dataset:{assetStage:d}}));
   const replayModes=['immediate','outage'].map(d=>Object.assign(new Element('button'),{dataset:{replayMode:d}}));
   const soakLayouts=['distributed','clustered'].map(d=>Object.assign(new Element('button'),{dataset:{soakLayout:d}}));
   const versions=['match','conflict','future'].map(d=>Object.assign(new Element('button'),{dataset:{version:d}}));
@@ -269,16 +269,24 @@ test('asset flow concept changes stages without pretending to download game cont
   assetStages[1].events.click();assert.equal(ids['#asset-stage'].dataset.stage,'verify');assert.equal(assetStages[1].attrs['aria-pressed'],'true');assert.equal(assetStages[0].attrs['aria-pressed'],'false');assert.match(ids['#asset-caption'].textContent,/not publisher authentication or a signature/);
   assetStages[2].events.click();assert.equal(ids['#asset-stage'].dataset.stage,'cache');assert.match(ids['#asset-caption'].textContent,/24 of 24 warm-cache hits/);
   assetStages[3].events.click();assert.equal(ids['#asset-stage'].dataset.stage,'audit');assert.equal(assetStages[3].attrs['aria-pressed'],'true');assert.match(ids['#asset-caption'].textContent,/eight known unique entries were observed as verified/);assert.match(ids['#asset-caption'].textContent,/does not scan, repair or grant activation/);
-  assert.match(html,/Move the bytes\./);assert.match(html,/Verify the truth\./);assert.match(html,/16 KiB/);assert.match(html,/24 \/ 24 WARM HITS/);assert.match(html,/8 \/ 8 VERIFIED/);assert.match(html,/NO SOCKET · NO DOWNLOAD · NO GAME ASSETS/);
-  assert.match(css,/@keyframes asset-chunk/);assert.match(css,/\.asset-stage\[data-stage="verify"\]/);assert.match(css,/\.asset-stage\[data-stage="cache"\]/);assert.match(css,/\.asset-stage\[data-stage="audit"\]/);assert.match(css,/\.pause-motion \.asset-stage \*/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.asset-stage \*/);
+  assetStages[4].events.click();assert.equal(ids['#asset-stage'].dataset.stage,'signature');assert.equal(assetStages[4].attrs['aria-pressed'],'true');assert.equal(assetStages[3].attrs['aria-pressed'],'false');assert.match(ids['#asset-caption'].textContent,/exact 714-byte canonical catalog/);assert.match(ids['#asset-caption'].textContent,/fresh SHA-256 read/);assert.match(ids['#asset-caption'].textContent,/no execution or update authority/);
+  assert.match(html,/Move the bytes\./);assert.match(html,/Verify the truth\./);assert.match(html,/16 KiB/);assert.match(html,/24 \/ 24 WARM HITS/);assert.match(html,/8 \/ 8 VERIFIED/);assert.match(html,/CATALOG SIGNATURE VALID/);assert.match(html,/CONTENT REHASH STILL REQUIRED/);assert.match(html,/NO SOCKET · NO DOWNLOAD · NO GAME ASSETS/);
+  assert.match(css,/@keyframes asset-chunk/);assert.match(css,/@keyframes asset-sign/);assert.match(css,/\.asset-stage\[data-stage="verify"\]/);assert.match(css,/\.asset-stage\[data-stage="cache"\]/);assert.match(css,/\.asset-stage\[data-stage="audit"\]/);assert.match(css,/\.asset-stage\[data-stage="signature"\]/);assert.match(css,/\.pause-motion \.asset-stage \*/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.asset-stage \*/);
 });
 
 test('asset fixture evidence renders exact bounded facts and rejects stale revisions',async()=>{
   const {ids}=simulate();await flush();const a=snapshot.assetEvidence,panel=ids['#status'].children.find(x=>x.className==='benchmark asset-panel');assert.ok(panel);
   assert.equal(a.chunkBytes,16384);assert.equal(a.catalogMaxBytes,16777216);assert.equal(a.profileAssets,8);assert.equal(a.profileBytes,4194304);assert.equal(a.warmHits,24);assert.equal(a.warmPasses,3);
-  assert.deepEqual({profileAssets:a.audit.profileAssets,verifiedAssets:a.audit.verifiedAssets,verifiedBytes:a.audit.verifiedBytes,missingAssets:a.audit.missingAssets,unusableAssets:a.audit.unusableAssets,elapsedMs:a.audit.elapsedMs},{profileAssets:8,verifiedAssets:8,verifiedBytes:4194304,missingAssets:0,unusableAssets:0,elapsedMs:6.88});
+  assert.deepEqual({profileAssets:a.audit.profileAssets,verifiedAssets:a.audit.verifiedAssets,verifiedBytes:a.audit.verifiedBytes,missingAssets:a.audit.missingAssets,unusableAssets:a.audit.unusableAssets,elapsedMs:a.audit.elapsedMs},{profileAssets:8,verifiedAssets:8,verifiedBytes:4194304,missingAssets:0,unusableAssets:0,elapsedMs:11.995});
+  assert.deepEqual({algorithm:a.signature.algorithm,format:a.signature.format,canonicalBytes:a.signature.canonicalBytes,profileAssets:a.signature.profileAssets,verificationSamples:a.signature.verificationSamples,p99Ms:a.signature.p99Ms},{algorithm:'Ed25519',format:'FLARE-ASSET-CATALOG/1',canonicalBytes:714,profileAssets:8,verificationSamples:100,p99Ms:.566});
   const stages=panel.children.find(x=>x.className==='asset-evidence-grid');assert.deepEqual(stages.children.map(x=>x.children[1].textContent),a.stages);assert.ok(panel.children.some(x=>x.textContent===a.limitations));const links=panel.children.find(x=>x.className==='proof-links').children;assert.ok(links.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/asset-streaming.md')));assert.ok(links.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/performance.md')));
   const data={...snapshot,assetEvidence:{...snapshot.assetEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark asset-panel'));
+});
+
+test('signed catalog visualization keeps trust and activation gates separate',()=>{
+  assert.match(html,/Signed catalog/);assert.match(html,/EXACT ID \+ REVISION PIN/);assert.match(html,/CONTENT REHASH STILL REQUIRED/);
+  assert.match(script,/separately trusted key/);assert.match(script,/grants no execution or update authority/);
+  assert.match(css,/\.asset-stage\[data-stage="signature"\] \.asset-signature-result/);assert.match(css,/@keyframes asset-sign/);
 });
 
 test('resource inspector concept separates the local precursor from the planned profiler',()=>{
