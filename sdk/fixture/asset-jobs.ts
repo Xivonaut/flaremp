@@ -1,5 +1,5 @@
 /** Bounded local development asset-job queue; no network or native engine access. */
-import { AssetCatalog, AssetReceiver, LocalAssetCache, MAX_TRANSFER_BYTES, loadLocalAsset } from "./assets.ts";
+import { AssetCatalog, AssetReceiver, LocalAssetCache, MAX_TRANSFER_BYTES, loadLocalAsset, AssetBackpressureError } from "./assets.ts";
 
 export const MAX_ASSET_JOBS = 16;
 export interface AssetJobTicket { readonly id: string; readonly generation: number }
@@ -54,7 +54,7 @@ export class LocalAssetJobs {
         if (this.#closed) throw new Error("asset jobs closed");
         const spec = this.#catalog.spec(id);
         if (this.#jobs.has(id)) throw new Error("asset job already pending");
-        if (this.#jobs.size >= this.#maxJobs || this.#reserved + spec.length > this.#maxBytes) throw new Error("asset job backpressure");
+        if (this.#jobs.size >= this.#maxJobs || this.#reserved + spec.length > this.#maxBytes) throw new AssetBackpressureError("asset job backpressure");
         if (this.#generation === Number.MAX_SAFE_INTEGER) throw new Error("asset job generation exhausted");
         const ticket = Object.freeze({ id, generation: ++this.#generation });
         const controller = new AbortController();

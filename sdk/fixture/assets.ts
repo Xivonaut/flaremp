@@ -11,6 +11,9 @@ export const MAX_ASSETS = 64;
 export const MAX_TRANSFERS = 4;
 export const MAX_TRANSFER_BYTES = 8 * 1024 * 1024;
 
+/** Temporary admission pressure; callers may reconsider on a later explicit scheduling step. */
+export class AssetBackpressureError extends Error {}
+
 export interface AssetSpec { readonly id: string; readonly length: number; readonly sha256: string }
 export interface TransferTicket { readonly id: string; readonly generation: number }
 function sha256(bytes: Uint8Array): string { return createHash("sha256").update(bytes).digest("hex"); }

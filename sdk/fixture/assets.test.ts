@@ -9,6 +9,7 @@ import { encodeAssetCatalog, verifySignedAssetCatalog, MAX_SIGNED_CATALOG_BYTES 
 import { LocalAssetJobs, MAX_ASSET_JOBS } from "./asset-jobs.ts";
 import { LocalAssetDemand, MAX_ASSET_DEMANDS } from "./asset-demand.ts";
 import { LocalAssetScene } from "./asset-scene.ts";
+import { LocalAssetVisibility, MAX_VISIBILITY_STARTS } from "./asset-visibility.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -664,4 +665,105 @@ test("asset scene failure releases slot and budget, shutdown cancels pending and
     assert.throws(()=>scene.read(ready.ticket),/not resident/);
     assert.throws(()=>scene.request(1,"two"),/closed/);
     await scene.close();
+});
+
+test("visibility validates complete view atomically, prioritizes and bounds explicit starts", async (t) => {
+    const {cache,sources,catalog,bytes} = await jobSetup(t);
+    assert.throws(()=>new LocalAssetVisibility(cache,catalog,sources,MAX_VISIBILITY_STARTS+1),/budget/);
+    const visibility = new LocalAssetVisibility(cache,catalog,sources,1);
+    const view = [{slot:1,id:"one",priority:10},{slot:2,id:"two",priority:20},{slot:3,id:"three",priority:20}];
+    visibility.setDesired(1,view);
+    assert.throws(()=>visibility.setDesired(2,[view[0],{...view[1],id:"unknown"}]),/trusted catalog/);
+    assert.throws(()=>visibility.setDesired(2,[view[0],view[0]]),/entry/);
+    assert.throws(()=>visibility.setDesired(1,[]),/revision/);
+    assert.equal(visibility.stats().desired,3);
+    assert.equal(visibility.stats().revision,1);
+    let step = visibility.step();
+    assert.equal(step.started,1);
+    assert.equal(visibility.state(2),"pending");
+    assert.equal(visibility.state(3),"waiting");
+    await step.settled;
+    assert.deepEqual(visibility.read(2),bytes[1]);
+    step=visibility.step(); await step.settled;
+    assert.equal(visibility.state(3),"ready");
+    step=visibility.step(); await step.settled;
+    assert.equal(visibility.stats().ready,3);
+    assert.equal(visibility.setDesired(2,[]),3);
+    assert.equal(visibility.stats().scene.residentBytes,0);
+    await visibility.close();
+});
+
+test("visibility immediately retires obsolete pending/ready slots and fences replaced completions", async (t) => {
+    const {cache,sources,catalog,bytes} = await jobSetup(t);
+    const visibility = new LocalAssetVisibility(cache,catalog,sources,2);
+    visibility.setDesired(1,[{slot:1,id:"one",priority:0},{slot:2,id:"one",priority:0}]);
+    const old=visibility.step();
+    assert.equal(old.started,2);
+    assert.equal(visibility.setDesired(2,[{slot:1,id:"two",priority:1},{slot:2,id:"one",priority:2}]),1);
+    const fresh=visibility.step();
+    await Promise.all([old.settled,fresh.settled]);
+    assert.deepEqual(visibility.read(1),bytes[1]);
+    assert.deepEqual(visibility.read(2),bytes[0]);
+    assert.equal(visibility.setDesired(3,[{slot:2,id:"one",priority:0}]),1);
+    assert.throws(()=>visibility.read(1),/not ready/);
+    assert.equal(visibility.state(1),undefined);
+    assert.equal(visibility.state(2),"ready");
+    await visibility.close();
+});
+
+test("visibility defers pressure without evicting retained data and makes progress after removal", async (t) => {
+    const {cache,sources,catalog,bytes} = await jobSetup(t);
+    const visibility = new LocalAssetVisibility(cache,catalog,sources,3,100);
+    visibility.setDesired(1,[{slot:1,id:"one",priority:100}]);
+    await visibility.step().settled;
+    visibility.setDesired(2,[{slot:1,id:"one",priority:0},{slot:2,id:"two",priority:255},{slot:3,id:"one",priority:0}]);
+    const step=visibility.step();
+    assert.equal(step.deferred,1);
+    assert.equal(step.started,1); // pressure on a unique content cannot block an alias/retained content
+    await step.settled;
+    assert.equal(visibility.state(2),"waiting");
+    assert.equal(visibility.state(3),"ready");
+    visibility.setDesired(3,[{slot:2,id:"two",priority:0}]);
+    await visibility.step().settled;
+    assert.deepEqual(visibility.read(2),bytes[1]);
+    await visibility.close();
+});
+
+test("visibility failure remains until membership changes; no implicit retry", async (t) => {
+    const {root,cache,sources,catalog,bytes} = await jobSetup(t);
+    const path=join(root,"temporarily-missing");
+    sources.set("one",path);
+    const visibility = new LocalAssetVisibility(cache,catalog,sources);
+    const view=[{slot:1,id:"one",priority:0}];
+    visibility.setDesired(1,view);
+    await visibility.step().settled;
+    assert.equal(visibility.state(1),"failed");
+    await writeFile(path,bytes[0]);
+    visibility.setDesired(2,view);
+    assert.equal(visibility.step().started,0);
+    visibility.setDesired(3,[]);
+    visibility.setDesired(4,view);
+    await visibility.step().settled;
+    assert.deepEqual(visibility.read(1),bytes[0]);
+    await visibility.close();
+    assert.equal(visibility.stats().scene.reservedBytes,0);
+});
+
+test("visibility bounded wait age lets an older low priority slot outrank newly arrived demand", async (t) => {
+    const {cache,sources,catalog} = await jobSetup(t);
+    const visibility = new LocalAssetVisibility(cache,catalog,sources,1,100);
+    visibility.setDesired(1,[{slot:1,id:"one",priority:255},{slot:2,id:"two",priority:0}]);
+    await visibility.step().settled;
+    for(let i=0;i<256;i++) {
+        const step=visibility.step();
+        assert.equal(step.started,0);
+        assert.equal(step.deferred,1);
+    }
+    visibility.setDesired(2,[{slot:2,id:"two",priority:0},{slot:3,id:"three",priority:255}]);
+    const step=visibility.step();
+    assert.equal(step.started,1);
+    assert.equal(visibility.state(2),"pending");
+    assert.equal(visibility.state(3),"waiting");
+    await step.settled;
+    await visibility.close();
 });

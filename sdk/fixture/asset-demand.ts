@@ -1,5 +1,5 @@
 /** Local presentation demand fan-out. Synthetic slot IDs only; no native entity or world access. */
-import { AssetCatalog, MAX_TRANSFER_BYTES } from "./assets.ts";
+import { AssetCatalog, MAX_TRANSFER_BYTES, AssetBackpressureError } from "./assets.ts";
 import { LocalAssetJobs, MAX_ASSET_JOBS, type AssetJob, type AssetJobResult } from "./asset-jobs.ts";
 
 export const MAX_ASSET_DEMANDS = 64;
@@ -51,12 +51,12 @@ export class LocalAssetDemand {
         if (!Number.isSafeInteger(slot) || slot < 1 || slot > 0xffff_ffff) throw new Error("presentation slot rejected");
         const spec = this.#catalog.spec(id);
         if (this.#subscribers.has(slot)) throw new Error("presentation slot already pending");
-        if (this.#subscribers.size >= this.#maxSubscribers || this.#reserved + spec.length > this.#maxBytes) throw new Error("asset demand backpressure");
+        if (this.#subscribers.size >= this.#maxSubscribers || this.#reserved + spec.length > this.#maxBytes) throw new AssetBackpressureError("asset demand backpressure");
         if (this.#generation === Number.MAX_SAFE_INTEGER) throw new Error("asset demand generation exhausted");
         let group = this.#groups.get(spec.sha256);
-        if (group?.draining) throw new Error("asset demand draining");
+        if (group?.draining) throw new AssetBackpressureError("asset demand draining");
         if (!group) {
-            if (this.#groups.size >= MAX_ASSET_JOBS) throw new Error("asset demand group backpressure");
+            if (this.#groups.size >= MAX_ASSET_JOBS) throw new AssetBackpressureError("asset demand group backpressure");
             // The first admitted ID selects the trusted source; no alias fallback/retry.
             const job = this.#jobs.request(id);
             const created: Group = { job, subscribers:new Map(), draining:false, settled:Promise.resolve() };

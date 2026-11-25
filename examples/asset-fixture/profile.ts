@@ -9,6 +9,7 @@ import { encodeAssetCatalog, verifySignedAssetCatalog } from "../../sdk/fixture/
 import { LocalAssetJobs } from "../../sdk/fixture/asset-jobs.ts";
 import { LocalAssetDemand } from "../../sdk/fixture/asset-demand.ts";
 import { LocalAssetScene } from "../../sdk/fixture/asset-scene.ts";
+import { LocalAssetVisibility } from "../../sdk/fixture/asset-visibility.ts";
 
 const root = await mkdtemp(join(tmpdir(),"flare-asset-profile-"));
 const assetCount = 8;
@@ -147,4 +148,38 @@ try {
         assert.equal(scene.stats().residentBytes+scene.stats().reservedBytes,0);
         console.log(`asset_scene initial_slots=${requests.length} peak_slots=${resident.resident} unique_contents=${resident.uniqueContents} resident_bytes=${resident.residentBytes} initial_p50_ms=${percentile(readiness,50)} initial_p95_ms=${percentile(readiness,95)} initial_p99_ms=${percentile(readiness,99)} resident_attach_batch_ms=${attachMs.toFixed(3)} released_bytes=${scene.stats().residentBytes}`);
     } finally { await scene.close(); }
+
+    const visibilityRoot = join(root,"visibility-cache");
+    await mkdir(visibilityRoot);
+    const visibility = new LocalAssetVisibility(visibilityRoot,catalog,new Map(specs.map(s=>[s.id,join(source,`${s.id}.bin`)])),8);
+    try {
+        const stepSamples: number[] = [], viewSamples: number[] = [];
+        let starts=0,retired=0,peakBytes=0;
+        for(let revision=1;revision<=4;revision++) {
+            const start=performance.now();
+            const desired=Array.from({length:32},(_,i)=>{
+                const slot=(revision-1)*16+i+1;
+                return {slot,id:specs[(slot-1)%assetCount].id,priority:(slot%8)*32};
+            });
+            retired+=visibility.setDesired(revision,desired);
+            for(let i=0;i<4 && visibility.stats().waiting>0;i++) {
+                const before=performance.now();
+                const step=visibility.step();
+                stepSamples.push(performance.now()-before);
+                assert.ok(step.started>0 && step.started<=8);
+                assert.equal(step.deferred+step.failed,0);
+                starts+=step.started;
+                await step.settled;
+                peakBytes=Math.max(peakBytes,visibility.stats().scene.residentBytes);
+            }
+            viewSamples.push(performance.now()-start);
+            assert.equal(visibility.stats().ready,32);
+            for(const entry of desired) assert.equal(createHash("sha256").update(visibility.read(entry.slot)).digest("hex"),catalog.spec(entry.id).sha256);
+        }
+        retired+=visibility.setDesired(5,[]);
+        assert.equal(visibility.stats().scene.reservedBytes,0);
+        assert.equal(starts,80);
+        assert.equal(retired,80);
+        console.log(`asset_visibility views=4 slots_per_view=32 starts=${starts} retired=${retired} peak_resident_bytes=${peakBytes} steps=${stepSamples.length} step_p50_ms=${percentile(stepSamples,50)} step_p95_ms=${percentile(stepSamples,95)} step_p99_ms=${percentile(stepSamples,99)} convergence_p50_ms=${percentile(viewSamples,50)} convergence_p95_ms=${percentile(viewSamples,95)} convergence_p99_ms=${percentile(viewSamples,99)}`);
+    } finally { await visibility.close(); }
 } finally { await rm(root,{recursive:true,force:true}); }

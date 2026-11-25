@@ -1,5 +1,5 @@
 /** Synthetic local presentation residency; no native entity, renderer or world access. */
-import { AssetCatalog, MAX_TRANSFER_BYTES, VerifiedAsset } from "./assets.ts";
+import { AssetCatalog, MAX_TRANSFER_BYTES, VerifiedAsset, AssetBackpressureError } from "./assets.ts";
 import { LocalAssetDemand, MAX_ASSET_DEMANDS, type AssetDemandTicket } from "./asset-demand.ts";
 
 export interface ResidentTicket { readonly slot: number; readonly id: string; readonly generation: number }
@@ -54,7 +54,7 @@ export class LocalAssetScene {
         if (this.#slots.has(slot)) throw new Error("presentation slot occupied");
         const old = this.#content.get(spec.sha256);
         if (this.#slots.size >= this.#maxSlots || this.#reserved + (old ? 0 : spec.length) > this.#maxBytes) {
-            throw new Error("asset scene backpressure");
+            throw new AssetBackpressureError("asset scene backpressure");
         }
         if (this.#generation === Number.MAX_SAFE_INTEGER) throw new Error("asset scene generation exhausted");
         // Admission may fail in the lower queue; do not change scene state until it succeeds.
