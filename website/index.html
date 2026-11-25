@@ -348,6 +348,38 @@
 <p id="mesh-caption" class="demo-caption" aria-live="polite">Planned concept: shard A is the single authority. Cross-world handover is not implemented.</p>
 </article>
 </div>
+<section class="diagnostics-story" aria-labelledby="diagnostics-story-title">
+<div class="diagnostics-copy">
+<span class="badge">Local headless diagnostic precursor</span>
+<h3 id="diagnostics-story-title">See the signal.<br><em>Understand the client.</em></h3>
+<p>The local synthetic client aggregates bounded frame intervals, presentation work, snapshot outcomes, corrections and placeholder gauges. Today it exposes a terminal report and an opt-in schema-versioned JSON document.</p>
+<p class="bench-note">The graphical overlay below is an original website concept, not implemented client UI. Values are from the documented headless fixture sample, not real FPS, RTT, wire traffic or gameplay.</p>
+<div class="switcher" role="group" aria-label="Client diagnostics concept view">
+<button type="button" class="control" data-diagnostics="local" aria-pressed="true">Local readout</button>
+<button type="button" class="control" data-diagnostics="future" aria-pressed="false">Planned overlay</button>
+</div>
+<p id="diagnostics-caption" class="demo-caption" aria-live="polite">Implemented locally: a grouped terminal report and an opt-in single-line schema 1 JSON report. No graphical client overlay exists.</p>
+</div>
+<div class="diagnostics-concept" id="diagnostics-concept" data-view="local" role="img" aria-label="Original animated website concept contrasting the implemented local headless diagnostic readout with a planned graphical client overlay.">
+<div class="diagnostics-horizon" aria-hidden="true"></div><div class="diagnostics-grid" aria-hidden="true"></div>
+<div class="diagnostics-scene diagnostics-local" aria-hidden="true">
+<div class="diagnostics-topline"><span>FLARE // LOCAL CLIENT DIAGNOSTICS</span><strong>SCHEMA 1</strong></div>
+<div class="diagnostics-terminal">
+<div class="diagnostics-trace"><small>VIRTUAL FRAME INTERVAL</small><span><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><b>120 SAMPLE WINDOW</b></div>
+<div class="diagnostics-sample"><small>DOCUMENTED FIXTURE SAMPLE</small><strong>4</strong><span>APPLIED SNAPSHOTS</span></div>
+<div class="diagnostics-sample"><small>CORRECTION</small><strong>1</strong><span>BLENDED · SYNTHETIC</span></div>
+<div class="diagnostics-sample"><small>PLACEHOLDER</small><strong>1</strong><span>VISIBLE · LOCAL</span></div>
+</div>
+<div class="diagnostics-boundary"><span>NO ENGINE</span><span>NO NETWORK</span><span>NO UPLOAD</span></div>
+</div>
+<div class="diagnostics-scene diagnostics-future" aria-hidden="true">
+<div class="diagnostics-lock"><i></i><span></span></div>
+<div class="diagnostics-future-copy"><small>GRAPHICAL CLIENT OVERLAY</small><strong>PLANNED</strong><span>Requires native client, renderer and production acceptance.</span></div>
+<div class="diagnostics-orbit"><i></i><i></i><i></i></div>
+</div>
+<span class="diagnostics-label" aria-hidden="true">ORIGINAL CONCEPT · NOT GAMEPLAY · NOT CLIENT UI</span>
+</div>
+</section>
 <div class="concept-studio">
 <article class="studio">
 <span class="badge">Local dimensions / planned lifecycle</span>
