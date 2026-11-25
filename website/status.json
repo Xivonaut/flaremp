@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-25T07:40:34Z",
+  "updated": "2026-11-25T08:36:52Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 161,
   "verification": "The exact core-head summary reports 161 Rust and 23 Node SDK/runtime/integrity/asset tests. Trusted in-process reconnect grace is a bounded local fixture: suspension fails closed and resume begins on a fresh endpoint with a full snapshot. It is not network authentication, a public resume protocol or crash recovery. Exact-commit workflow run 45557708782 failed; no production acceptance or milestone is verified.",
@@ -241,6 +241,26 @@
     "local": "One explicit gamemode, exact package and dependency version pins, deterministic dependency ordering, per-resource grants and aggregate budget validation are implemented locally. Legacy unpinned metadata format 1 is rejected.",
     "pending": "Public TypeScript runtime SDK for gamemodes and server/client plugins, isolated execution, signed packages, in-process content enforcement, real resource budgets and third-party activation remain planned.",
     "limits": "Declared budgets are not measured consumption or OS quotas. Preflight executes nothing. Numeric versions are not artifact identity or signatures. Default host activates original compiled-in 1.0.0; separate explicit local data-only fixture activation and reviewed exact-byte staging exist."
+  },
+  "assetEvidence": {
+    "sourceCommit": "7a926e5d81ae5330229cf8fe18efb9501a337238",
+    "docsBlob": "78016abd72e4df739457f99ce4f4aea970166193",
+    "sourceBlob": "1c0d074fd79682d6dd429ece140f12cf6a5ea188",
+    "scope": "Internal Node 24 client-side development fixture over original synthetic local files. It uses reviewed length/SHA-256 catalog pins, bounded chunks and a dedicated local filesystem cache; it opens no socket and downloads or executes nothing.",
+    "chunkBytes": 16384,
+    "catalogMaxBytes": 16777216,
+    "profileAssets": 8,
+    "profileBytes": 4194304,
+    "warmHits": 24,
+    "warmPasses": 3,
+    "stages": [
+      "Bounded local chunk receiver",
+      "Exact length and SHA-256 check",
+      "Exclusive verified cache publication"
+    ],
+    "local": "The documented local profile generated eight original 512 KiB patterns and then completed three warm passes: 24 of 24 verified cache hits with a nonexistent source path. This is functional fixture evidence, not production-cache throughput.",
+    "pending": "Vetted native Rust digest verification, native cache/worker and resource association, authenticated transport requests with pacing and cancellation, signed provenance, rollback and global eviction/recovery limits.",
+    "limitations": "A digest pin proves content integrity only against its separately trusted expected value; it is not publisher authentication or a signature. No real download, native client integration, engine asset loading, GPU work, game asset, production cache rate or network bandwidth is implemented or measured."
   },
   "resourceInspectorEvidence": {
     "sourceCommit": "7a926e5d81ae5330229cf8fe18efb9501a337238",

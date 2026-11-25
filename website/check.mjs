@@ -52,7 +52,7 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
     setAttribute(k,v){this.attrs[k]=v}
     addEventListener(k,fn){this.events[k]=fn}
   }
-  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
+  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
   const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
   const positions=['downtown','west'].map(d=>Object.assign(new Element('button'),{dataset:{position:d}}));
@@ -63,13 +63,14 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
   const authorities=['intent','claim'].map(d=>Object.assign(new Element('button'),{dataset:{authority:d}}));
   const entityFilters=['all','players','objects'].map(d=>Object.assign(new Element('button'),{dataset:{entityFilter:d}}));
   const reconnects=['connected','suspended','resumed'].map(d=>Object.assign(new Element('button'),{dataset:{reconnect:d}}));
+  const assetStages=['transfer','verify','cache'].map(d=>Object.assign(new Element('button'),{dataset:{assetStage:d}}));
   const versions=['match','conflict','future'].map(d=>Object.assign(new Element('button'),{dataset:{version:d}}));
   const versionValues=[new Element('span'),new Element('span')];
   const classes=new Set();
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
-  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
-  return {ids,buttons,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,versions,versionValues,classes};
+  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-asset-stage]'?assetStages:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
+  return {ids,buttons,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,assetStages,versions,versionValues,classes};
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -141,7 +142,7 @@ test('mismatched paced data is hidden and roadmap filters are reversible',async(
   const data={...snapshot,pacedBenchmark:{...snapshot.pacedBenchmark,sourceCommit:'0'.repeat(40)}};const {ids}=simulate({data});await flush();const children=ids['#status'].children;assert.ok(!children.some(x=>x.className==='benchmark paced-panel'));const filters=children.find(x=>x.className==='road-filter'),rows=children.at(-1);assert.equal(rows.children.length,15);filters.children[1].events.click();const code=snapshot.milestones.filter(x=>x.status==='code').length;if(code)assert.equal(rows.children.length,code);else assert.match(rows.children[0].textContent,/No milestones/);filters.children[2].events.click();const verified=snapshot.milestones.filter(x=>x.status==='verified').length;if(verified)assert.equal(rows.children.length,verified);else assert.match(rows.children[0].textContent,/No milestones/);filters.children[0].events.click();assert.equal(rows.children.length,15);assert.equal(filters.children[0].attrs['aria-pressed'],'true');
 });
 test('developer reading room uses only exact-revision repository sources',async()=>{
-  const {ids}=simulate();await flush();const panel=ids['#status'].children.find(x=>x.className==='docs-panel');assert.ok(panel);const links=panel.children.find(x=>x.className==='docs-grid').children;assert.equal(links.length,5+Number(!!snapshot.transportEvidence)+Number(!!snapshot.resourceEvidence)+Number(!!snapshot.replayEvidence)+Number(!!snapshot.diagnosticsEvidence)+Number(!!snapshot.securityEvidence));for(const a of links)assert.ok(a.href.startsWith('https://github.com/Xivonaut/flaremp/blob/'+snapshot.coreCommit+'/'));
+  const {ids}=simulate();await flush();const panel=ids['#status'].children.find(x=>x.className==='docs-panel');assert.ok(panel);const links=panel.children.find(x=>x.className==='docs-grid').children;assert.equal(links.length,5+Number(!!snapshot.transportEvidence)+Number(!!snapshot.resourceEvidence)+Number(!!snapshot.assetEvidence)+Number(!!snapshot.replayEvidence)+Number(!!snapshot.diagnosticsEvidence)+Number(!!snapshot.securityEvidence));for(const a of links)assert.ok(a.href.startsWith('https://github.com/Xivonaut/flaremp/blob/'+snapshot.coreCommit+'/'));
 });
 test('retained paced evidence is visibly historical rather than a new measurement',async()=>{
   if(!snapshot.pacedBenchmark)return;
@@ -242,6 +243,21 @@ test('placeholder lifecycle distinguishes local preparation from production asse
   assert.match(html,/ONLY CURRENT WORK ACTIVATES/);
   assert.match(html,/not asset downloading, engine integration or an FPS measurement/);
   assert.match(html,/Actual asset files and renderer are not involved/);
+});
+
+test('asset flow concept changes stages without pretending to download game content',async()=>{
+  const {ids,assetStages}=simulate();await flush();
+  assetStages[1].events.click();assert.equal(ids['#asset-stage'].dataset.stage,'verify');assert.equal(assetStages[1].attrs['aria-pressed'],'true');assert.equal(assetStages[0].attrs['aria-pressed'],'false');assert.match(ids['#asset-caption'].textContent,/not publisher authentication or a signature/);
+  assetStages[2].events.click();assert.equal(ids['#asset-stage'].dataset.stage,'cache');assert.match(ids['#asset-caption'].textContent,/24 of 24 warm-cache hits/);
+  assert.match(html,/Move the bytes\./);assert.match(html,/Verify the truth\./);assert.match(html,/16 KiB/);assert.match(html,/24 \/ 24 WARM HITS/);assert.match(html,/NO SOCKET · NO DOWNLOAD · NO GAME ASSETS/);
+  assert.match(css,/@keyframes asset-chunk/);assert.match(css,/\.asset-stage\[data-stage="verify"\]/);assert.match(css,/\.asset-stage\[data-stage="cache"\]/);assert.match(css,/\.pause-motion \.asset-stage \*/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.asset-stage \*/);
+});
+
+test('asset fixture evidence renders exact bounded facts and rejects stale revisions',async()=>{
+  const {ids}=simulate();await flush();const a=snapshot.assetEvidence,panel=ids['#status'].children.find(x=>x.className==='benchmark asset-panel');assert.ok(panel);
+  assert.equal(a.chunkBytes,16384);assert.equal(a.catalogMaxBytes,16777216);assert.equal(a.profileAssets,8);assert.equal(a.profileBytes,4194304);assert.equal(a.warmHits,24);assert.equal(a.warmPasses,3);
+  const stages=panel.children.find(x=>x.className==='asset-evidence-grid');assert.deepEqual(stages.children.map(x=>x.children[1].textContent),a.stages);assert.ok(panel.children.some(x=>x.textContent===a.limitations));const links=panel.children.find(x=>x.className==='proof-links').children;assert.ok(links.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/asset-streaming.md')));assert.ok(links.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/performance.md')));
+  const data={...snapshot,assetEvidence:{...snapshot.assetEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark asset-panel'));
 });
 
 test('resource inspector concept separates the local precursor from the planned profiler',()=>{
