@@ -6,7 +6,7 @@ Status key: **code** = implementation present, verification still required; **pl
 
 | ID | Milestone | Status | Acceptance gate |
 |---|---|---|---|
-| M01 | Foundation | code | Monorepo, ADRs, tests, Linux/Windows CI and native simulator artifacts; exact commit verified |
+| M01 | Foundation | code | Monorepo, ADRs, tests, independent Linux/Windows native and Node fixture CI matrices configured; native simulator artifacts configured, exact-commit green checks and artifact verification pending |
 | M02 | Core | code | Dedicated Linux x86_64 host, fixed 30 Hz, single-writer simulation, bounded commands, entity and session identities, graceful shutdown |
 | M03 | Net | code | Original local v1 codec, version/capability negotiation, bounded ordered-record assembly, local framed endpoint adapter and opt-in local reconnect grace tested; vetted encrypted/authenticated transport, independent networked headless clients, transport rate limits, idle timeouts, datagram/keyframe delivery and network reconnect pending |
 | M04 | Sync | code | Confirmed delta baselines, expiration/resync, sequenced inputs, backpressure, deterministic virtual impairment, local prediction/reconciliation/interpolation, bounded render-only correction smoothing, adaptive remote clock and generation-fenced local ownership leases tested; ownership wire metadata, broader loss coverage, real transport and rendered presentation acceptance pending |
@@ -49,6 +49,10 @@ The local Node scene now reserves unique content across pending/ready slots (64 
 ### Latest synthetic visibility increment (M05/M07)
 
 The local Node visibility owner now validates complete increasing revisions, retires obsolete resource membership, starts bounded priority/age-ordered work, defers typed capacity pressure and keeps other failures sticky until membership changes. Five new tests pass; Linux Node 24.22.3: 50 passed, 1 native activation skipped, 0 failed. Four 32-slot views converged, with 80 starts/retirements, eight starts maximum per step and 4 MiB peak logical resident payload. Native Rust interest/asset integration, actual network/renderer measurements and exact-commit CI remain pending. No fresh Rust or sync benchmark.
+
+### Latest independent verification increment (M01)
+
+Native `verify` and independent `node-fixtures` CI matrices now run on Linux and Windows. Native activation explicitly requires the matrix's newly built release binary; missing binary fails, not skips. Native smoke/build/artifact checks retained. Local Linux Node 24.22.3 suite: 50 passed, 1 intentionally native-only skipped, no failures, original asset profile passes. Strict missing-binary negative test fails as intended; workflow YAML and both target matrices parsed locally. The preceding exact-commit workflow and its single retry failed without step metadata; no current Rust compiler. Remote CI acceptance remains open (see [verification](docs/verification.md)); no milestone promoted to verified.
 
 ## Performance acceptance
 

@@ -119,11 +119,14 @@ test("staging uses only captured verified bytes, preserves source and never repl
     assert.equal(readdirSync(out).length, 2);
 });
 
-test("verified stage starts the original local Rust fixture", { skip: !process.env.FLARE_SERVER_FIXTURE_BIN }, (t) => {
+const nativeFixtureBin = process.env.FLARE_SERVER_FIXTURE_BIN;
+const requireNativeFixture = process.env.FLARE_REQUIRE_NATIVE === "1";
+test("verified stage starts the original local Rust fixture", { skip: !nativeFixtureBin && !requireNativeFixture }, (t) => {
+    assert.ok(nativeFixtureBin, "FLARE_SERVER_FIXTURE_BIN is required in native verification");
     const { source, lock, out } = setup(t);
     const stage = stageVerifiedFixture(source, lock, out);
     // Test-only explicit path to the repo's own built release binary; no shell.
-    const result = spawnSync(resolve(process.env.FLARE_SERVER_FIXTURE_BIN!), ["--fixture-config", join(stage, "server.flare"), "--resource-dir", join(stage, "resources"), "--program-dir", join(stage, "programs"), "--ticks", "3"], { encoding: "utf8", timeout: 10000, maxBuffer: 65536 });
+    const result = spawnSync(resolve(nativeFixtureBin), ["--fixture-config", join(stage, "server.flare"), "--resource-dir", join(stage, "resources"), "--program-dir", join(stage, "programs"), "--ticks", "3"], { encoding: "utf8", timeout: 10000, maxBuffer: 65536 });
     assert.equal(result.status, 0, result.error?.message ?? result.stderr);
     assert.match(result.stdout, /local data-only fixture gamemode=sdk-demo/);
     assert.match(result.stdout, /work_units=12 resource_outputs=6 resource_faults=0 stop_faults=0/);

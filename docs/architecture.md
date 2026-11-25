@@ -187,6 +187,10 @@ flowchart TD
 
 **Decision:** a local scene owner validates each complete increasing revision (64 known slot/asset/priority records) before mutation; retire changed/removed members immediately and keep unchanged state. Explicit step scans one bounded view, starts at most 16 requests, sorts by priority plus saturated wait age, then age/slot; typed admission pressure defers without evicting existing desired residents. Other errors remain failed until membership changes. Exact current record fences asynchronous completion. **Acceptance:** atomic/stale-view checks, priority/tie/age and start bounds, pending/ready retirement, pressure and recovery, sticky failures, four 32-slot changing views with verified content and final drain. **Consequences:** no real interest calculation, automatic retries, native renderer, guaranteed admission under persistent pressure, or network/source authority. See [asset fixture](asset-streaming.md).
 
+## ADR-042 — Independent native and local fixture verification
+
+**Decision:** keep the native Linux/Windows matrix and all Rust tests/smoke/artifact requirements, separate the Node-only fixture suite/profile into an independent Linux/Windows matrix, and explicitly require a freshly built binary for native verified-stage activation. Both jobs must pass; no conditional success or test bypass. **Acceptance:** workflow YAML/matrix and artifacts preserved, local Node fixture suite/profile passes, missing-binary strict mode demonstrably fails rather than skips, exact-commit native and Node jobs green before merge. **Consequences:** independent evidence when one toolchain fails; no claim this fixes unreported runner failures, native deployment or production support. See [verification](verification.md).
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

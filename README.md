@@ -132,3 +132,5 @@ The profiles run 128 synthetic players and 10,000 total entities in distributed 
 ## Development
 
 Use Rust stable (edition 2021). Run `cargo fmt --all`, `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings` before submitting changes.
+
+See [verification and merge gates](docs/verification.md) for the independent Linux/Windows native and Node fixture checks, strict native activation and local reproduction commands. No merge without successful exact-commit verification.

@@ -5,6 +5,24 @@ on:
 permissions:
   contents: read
 jobs:
+  node-fixtures:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Node environment
+        run: node --version
+      - name: Local TypeScript authoring and asset fixture tests
+        run: node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/assets.test.ts
+      - name: Original asset cache profile smoke test
+        run: node examples/asset-fixture/profile.ts
   verify:
     strategy:
       fail-fast: false
@@ -21,10 +39,15 @@ jobs:
             server_binary: target/release/flare-server.exe
             client_binary: target/release/flare-client-fixture.exe
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install stable Rust tools
         run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Rust environment
+        run: |
+          rustc +stable --version
+          cargo +stable --version
       - name: Format
         run: cargo +stable fmt --all -- --check
       - name: Test
@@ -46,8 +69,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: TypeScript authoring runtime and cross-language fixture contract
-        run: node --test sdk/fixture/index.test.ts
       - name: Lint
         run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
       - name: Build native workspace
@@ -55,11 +76,8 @@ jobs:
       - name: SHA-256 fixture integrity and verified-stage activation
         env:
           FLARE_SERVER_FIXTURE_BIN: ${{ matrix.server_binary }}
+          FLARE_REQUIRE_NATIVE: '1'
         run: node --test sdk/fixture/bundle.test.ts
-      - name: Bounded local asset transfer and verified cache
-        run: node --test sdk/fixture/assets.test.ts
-      - name: Original asset cache profile smoke test
-        run: node examples/asset-fixture/profile.ts
       - name: Synthetic load-profile smoke test
         run: cargo +stable run --locked --release -p flare-sim --example load_profile -- 5
       - name: Synthetic bounded-host load-profile smoke test
