@@ -52,7 +52,7 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
     setAttribute(k,v){this.attrs[k]=v}
     addEventListener(k,fn){this.events[k]=fn}
   }
-  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
+  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#soak-concept','#soak-stage','#soak-caption','#soak-p99','#soak-max','#soak-overruns','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
   const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
   const positions=['downtown','west'].map(d=>Object.assign(new Element('button'),{dataset:{position:d}}));
@@ -65,13 +65,14 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
   const reconnects=['connected','suspended','resumed'].map(d=>Object.assign(new Element('button'),{dataset:{reconnect:d}}));
   const assetStages=['transfer','verify','cache'].map(d=>Object.assign(new Element('button'),{dataset:{assetStage:d}}));
   const replayModes=['immediate','outage'].map(d=>Object.assign(new Element('button'),{dataset:{replayMode:d}}));
+  const soakLayouts=['distributed','clustered'].map(d=>Object.assign(new Element('button'),{dataset:{soakLayout:d}}));
   const versions=['match','conflict','future'].map(d=>Object.assign(new Element('button'),{dataset:{version:d}}));
   const versionValues=[new Element('span'),new Element('span')];
   const classes=new Set();
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
-  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-asset-stage]'?assetStages:s==='[data-replay-mode]'?replayModes:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
-  return {ids,buttons,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,assetStages,replayModes,versions,versionValues,classes};
+  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-asset-stage]'?assetStages:s==='[data-replay-mode]'?replayModes:s==='[data-soak-layout]'?soakLayouts:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
+  return {ids,buttons,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,assetStages,replayModes,soakLayouts,versions,versionValues,classes};
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -405,4 +406,15 @@ test('creator blueprint selects one gamemode and toggles independent server and 
   plugins[1].click();assert.match(summary.textContent,/server: None selected/);
   assert.match(html,/Illustration, not configuration syntax/);assert.match(html,/does not load or execute resources/);
   assert.match(css,/\.pause-motion \.blueprint-stack/);
+});
+
+test('fixed-memory paced concept switches layouts and keeps the 72-hour gate unverified',async()=>{
+  assert.match(html,/id="soak-concept" data-layout="distributed"/);assert.match(html,/72 HOUR SOAK/);assert.match(html,/NOT VERIFIED/);assert.match(html,/without presenting a 600-tick sample as a completed soak/i);
+  const {ids,soakLayouts}=simulate();await flush();soakLayouts[1].events.click();assert.equal(ids['#soak-concept'].dataset.layout,'clustered');assert.equal(ids['#soak-stage'].dataset.layout,'clustered');assert.equal(ids['#soak-p99'].textContent,'17.7 ms');assert.equal(ids['#soak-max'].textContent,'28.091 ms');assert.equal(ids['#soak-overruns'].textContent,'0');assert.equal(soakLayouts[1].attrs['aria-pressed'],'true');assert.match(ids['#soak-caption'].textContent,/zero deadline overruns/);assert.match(ids['#soak-caption'].textContent,/72-hour gate remains open/);
+  assert.match(css,/@keyframes soak-orbit/);assert.match(css,/\.pause-motion \.soak-orbit/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.soak-orbit/);
+});
+
+test('fixed-memory paced evidence is revision-pinned and distinguishes capacity from execution',async()=>{
+  const {ids}=simulate();await flush();const s=snapshot.soakEvidence,panel=ids['#status'].children.find(x=>x.className==='benchmark soak-panel');assert.ok(panel);assert.equal(s.ticks,600);assert.equal(s.maxTicks,7776000);assert.equal(s.histogramBuckets,1002);assert.deepEqual(s.layouts.map(x=>[x.layout,x.p99UpperMs,x.overruns]),[['Distributed',9.5,0],['Clustered',17.7,0]]);const cards=panel.children.find(x=>x.className==='soak-evidence-grid');assert.equal(cards.children.length,2);assert.ok(panel.children.some(x=>x.textContent===s.limitations));assert.ok(panel.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/performance.md')));
+  const data={...snapshot,soakEvidence:{...snapshot.soakEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark soak-panel'));
 });
