@@ -1,0 +1,118 @@
+/** Bounded local development asset-job queue; no network or native engine access. */
+import { AssetCatalog, AssetReceiver, LocalAssetCache, MAX_TRANSFER_BYTES, loadLocalAsset } from "./assets.ts";
+
+export const MAX_ASSET_JOBS = 16;
+export interface AssetJobTicket { readonly id: string; readonly generation: number }
+export type AssetJobResult = Awaited<ReturnType<typeof loadLocalAsset>>;
+export interface AssetJob { readonly ticket: AssetJobTicket; readonly result: Promise<AssetJobResult> }
+interface Pending {
+    readonly ticket: AssetJobTicket;
+    readonly length: number;
+    readonly controller: AbortController;
+    readonly result: Promise<AssetJobResult>;
+    readonly resolve: (value: AssetJobResult) => void;
+    readonly reject: (error: unknown) => void;
+}
+
+/** Owns one private cache/receiver. A cancelled active job retains its reservation until settlement. */
+export class LocalAssetJobs {
+    #catalog: AssetCatalog;
+    #cache: LocalAssetCache;
+    #receiver: AssetReceiver;
+    #sources = new Map<string, string>();
+    #jobs = new Map<string, Pending>();
+    #queue: Pending[] = [];
+    #active: Pending | undefined;
+    #generation = 0;
+    #reserved = 0;
+    #closed = false;
+    #maxJobs: number;
+    #maxBytes: number;
+
+    constructor(root: string, catalog: AssetCatalog, sources: ReadonlyMap<string, string>, maxJobs = MAX_ASSET_JOBS, maxBytes = MAX_TRANSFER_BYTES) {
+        if (!Number.isSafeInteger(maxJobs) || maxJobs < 1 || maxJobs > MAX_ASSET_JOBS ||
+            !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_TRANSFER_BYTES) throw new Error("asset job policy rejected");
+        const specs = catalog.entries();
+        if (sources.size !== specs.length) throw new Error("asset source map must match catalog");
+        for (const { id } of specs) {
+            const path = sources.get(id);
+            if (typeof path !== "string" || path.length < 1 || path.length > 4096 || path.includes("\0")) throw new Error("asset source path rejected");
+            this.#sources.set(id, path);
+        }
+        this.#catalog = catalog;
+        this.#cache = new LocalAssetCache(root, catalog);
+        this.#receiver = new AssetReceiver(catalog);
+        this.#maxJobs = maxJobs;
+        this.#maxBytes = maxBytes;
+    }
+
+    stats(): { active: number; queued: number; reservedBytes: number; closed: boolean } {
+        return { active: this.#active ? 1 : 0, queued: this.#queue.length, reservedBytes: this.#reserved, closed: this.#closed };
+    }
+
+    request(id: string): AssetJob {
+        if (this.#closed) throw new Error("asset jobs closed");
+        const spec = this.#catalog.spec(id);
+        if (this.#jobs.has(id)) throw new Error("asset job already pending");
+        if (this.#jobs.size >= this.#maxJobs || this.#reserved + spec.length > this.#maxBytes) throw new Error("asset job backpressure");
+        if (this.#generation === Number.MAX_SAFE_INTEGER) throw new Error("asset job generation exhausted");
+        const ticket = Object.freeze({ id, generation: ++this.#generation });
+        const controller = new AbortController();
+        const { promise, resolve, reject } = Promise.withResolvers<AssetJobResult>();
+        const job: Pending = { ticket, controller, length: spec.length, result: promise, resolve, reject };
+        this.#jobs.set(id, job);
+        this.#queue.push(job);
+        this.#reserved += spec.length;
+        this.#dispatch();
+        return Object.freeze({ ticket, result: promise });
+    }
+
+    cancel(ticket: AssetJobTicket): boolean {
+        const job = this.#jobs.get(ticket.id);
+        if (!job || job.ticket !== ticket || job.controller.signal.aborted) return false;
+        job.controller.abort();
+        if (this.#active !== job) {
+            this.#queue.splice(this.#queue.indexOf(job), 1);
+            this.#release(job);
+            job.reject(job.controller.signal.reason);
+        }
+        return true;
+    }
+
+    /** Stop admission immediately, cancel queued/active work and wait for active cleanup. */
+    async close(): Promise<void> {
+        this.#closed = true;
+        const active = this.#active;
+        for (const job of [...this.#queue]) this.cancel(job.ticket);
+        if (active) {
+            this.cancel(active.ticket);
+            await active.result.then(() => undefined, () => undefined);
+        }
+    }
+
+    #release(job: Pending): void {
+        this.#jobs.delete(job.ticket.id);
+        this.#reserved -= job.length;
+    }
+
+    #dispatch(): void {
+        if (this.#closed || this.#active || this.#queue.length === 0) return;
+        const job = this.#queue.shift()!;
+        this.#active = job;
+        void this.#run(job);
+    }
+
+    async #run(job: Pending): Promise<void> {
+        try {
+            const result = await loadLocalAsset(this.#catalog, this.#cache, this.#receiver,
+                job.ticket.id, this.#sources.get(job.ticket.id)!, job.controller.signal);
+            job.controller.signal.throwIfAborted();
+            job.resolve(result);
+        } catch (error) { job.reject(error); }
+        finally {
+            this.#release(job);
+            this.#active = undefined;
+            this.#dispatch();
+        }
+    }
+}

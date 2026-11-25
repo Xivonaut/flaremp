@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { AssetCatalog, AssetReceiver, LocalAssetCache, VerifiedAsset, loadLocalAsset, CHUNK_BYTES, MAX_ASSET_BYTES, MAX_ASSETS, MAX_CATALOG_BYTES, MAX_TRANSFERS } from "./assets.ts";
 import { encodeAssetCatalog, verifySignedAssetCatalog, MAX_SIGNED_CATALOG_BYTES } from "./signed-assets.ts";
+import { LocalAssetJobs, MAX_ASSET_JOBS } from "./asset-jobs.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -370,4 +371,102 @@ test("late cancellation after verified publication suppresses delivery without d
     assert.deepEqual(await cache.read(item.id), bytes);
     assert.deepEqual(await readdir(cacheRoot), [`sha256-${item.sha256}.bin`]);
     assert.deepEqual(await loadLocalAsset(catalog, cache, receiver, item.id, source), { source: "cache", bytes });
+});
+
+async function jobSetup(t: TestContext) {
+    const root = await mkdtemp(join(tmpdir(), "flare-asset-jobs-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const cache = join(root, "cache");
+    await mkdir(cache);
+    const bytes = [data(100, 1), data(100, 2), data(100, 3)];
+    const ids = ["one", "two", "three"];
+    const sources = new Map<string, string>();
+    for (let i = 0; i < ids.length; i++) {
+        const path = join(root, ids[i]);
+        await writeFile(path, bytes[i]);
+        sources.set(ids[i], path);
+    }
+    return { root, cache, bytes, ids, sources, catalog: new AssetCatalog(ids.map((id, i) => spec(id, bytes[i]))) };
+}
+
+test("bounded asset jobs serialize FIFO publication using a copied trusted source map", async (t) => {
+    const { root, cache, bytes, sources, catalog } = await jobSetup(t);
+    const jobs = new LocalAssetJobs(cache, catalog, sources);
+    sources.set("one", join(root, "missing")); // caller changes cannot redirect admitted jobs
+    const order: string[] = [];
+    const tasks = ["one", "two", "three"].map(id => {
+        const request = jobs.request(id);
+        return request.result.then(result => { order.push(id); return result; });
+    });
+    assert.deepEqual(jobs.stats(), { active:1, queued:2, reservedBytes:300, closed:false });
+    assert.deepEqual(await Promise.all(tasks), bytes.map(value => ({ source:"local", bytes:value })));
+    assert.deepEqual(order, ["one", "two", "three"]);
+    assert.deepEqual(jobs.stats(), { active:0, queued:0, reservedBytes:0, closed:false });
+    assert.deepEqual(await jobs.request("one").result, { source:"cache", bytes:bytes[0] });
+    await jobs.close();
+});
+
+test("asset job count and byte limits, cancellation reservation and stale ticket identity", async (t) => {
+    const { cache, sources, catalog } = await jobSetup(t);
+    const jobs = new LocalAssetJobs(cache, catalog, sources, 2, 300);
+    const first = jobs.request("one"), second = jobs.request("two");
+    assert.throws(() => jobs.request("one"), /already pending/);
+    assert.throws(() => jobs.request("three"), /backpressure/);
+    assert.equal(jobs.cancel({ ...second.ticket }), false);
+    const secondRejected = assert.rejects(second.result, { name:"AbortError" });
+    assert.equal(jobs.cancel(second.ticket), true);
+    await secondRejected;
+    assert.deepEqual(jobs.stats(), { active:1, queued:0, reservedBytes:100, closed:false });
+    const cancelled = assert.rejects(first.result, { name:"AbortError" });
+    assert.equal(jobs.cancel(first.ticket), true);
+    assert.equal(jobs.cancel(first.ticket), false);
+    assert.throws(() => jobs.request("one"), /already pending/);
+    assert.equal(jobs.stats().reservedBytes, 100);
+    await cancelled;
+    const fresh = jobs.request("one");
+    assert.notEqual(fresh.ticket.generation, first.ticket.generation);
+    assert.equal(jobs.cancel(first.ticket), false);
+    await fresh.result;
+    await jobs.close();
+
+    const byteBound = new LocalAssetJobs(cache, catalog, sources, 3, 199);
+    const pending = byteBound.request("one");
+    assert.throws(() => byteBound.request("two"), /backpressure/);
+    await pending.result;
+    await byteBound.close();
+});
+
+test("asset jobs reject untrusted selections and a failed job does not block the next", async (t) => {
+    const { root, cache, sources, catalog, bytes } = await jobSetup(t);
+    assert.throws(() => new LocalAssetJobs(cache,catalog,sources,MAX_ASSET_JOBS+1), /policy/);
+    assert.throws(() => new LocalAssetJobs(cache,catalog,new Map()), /source map/);
+    const invalid = new Map(sources); invalid.set("one", "");
+    assert.throws(() => new LocalAssetJobs(cache,catalog,invalid), /path/);
+    sources.set("one", join(root, "missing"));
+    const jobs = new LocalAssetJobs(cache, catalog, sources);
+    assert.throws(() => jobs.request("unknown"), /trusted catalog/);
+    const failed = jobs.request("one"), next = jobs.request("two");
+    await assert.rejects(failed.result, {code:"ENOENT"});
+    assert.deepEqual(await next.result, { source:"local", bytes:bytes[1] });
+    assert.equal(jobs.stats().reservedBytes,0);
+    await jobs.close();
+});
+
+test("asset job close cancels pending and active work, drains slots, and rejects new work", async (t) => {
+    const { cache, sources, catalog } = await jobSetup(t);
+    const jobs = new LocalAssetJobs(cache,catalog,sources);
+    const a = jobs.request("one"), b = jobs.request("two"), c = jobs.request("three");
+    const outcomes = Promise.allSettled([a.result,b.result,c.result]);
+    const draining = jobs.close();
+    assert.equal(jobs.stats().closed,true);
+    assert.equal(jobs.stats().queued,0);
+    assert.throws(() => jobs.request("three"), /closed/);
+    await draining;
+    for (const result of await outcomes) {
+        assert.equal(result.status,"rejected");
+        if (result.status === "rejected") assert.equal(result.reason.name,"AbortError");
+    }
+    assert.deepEqual(jobs.stats(), { active:0, queued:0, reservedBytes:0, closed:true });
+    assert.deepEqual(await readdir(cache), []);
+    await jobs.close();
 });

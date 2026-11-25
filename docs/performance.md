@@ -373,3 +373,7 @@ With Node 24.22.3, the original eight-asset local profile used a 714-byte canoni
 ### 2026-11-25 — Cooperative asset cancellation regression (Linux)
 
 Four deterministic tests cover cancellation before use, in flight, during a chunked source transfer, before cache commit and after publication; no cancellation latency target or OS interruption is asserted. An unchanged original local signed profile verified 4,194,304 bytes and 24/24 warm hits. Cold P50/P95/P99 15.552/17.207/17.207 ms; warm 1.377/3.401/4.008 ms; audit 24.355 ms; signed catalog P50/P95/P99 0.241/0.419/0.532 ms (100 samples). The variance does not establish a speedup or regression. No fresh Rust, transport or rendering benchmark.
+
+### 2026-11-25 — Bounded local asset-job batches (Linux)
+
+Node 24.22.3, eight simultaneous original 512 KiB asset requests, one active/7 queued at admission, 4,194,304 expected bytes reserved. All eight cold and all eight warm jobs completed; final active/queued/reservations zero. From batch start, cold completion P50/P95/P99 34.994/70.474/70.474 ms; warm 5.802/11.248/11.248 ms (8 samples each, including queue wait). The ordinary sequential profile in the same run also had 24/24 warm cache hits and verified 4 MiB. This is local asynchronous filesystem, hashing and FIFO wait, not server tick, replication or rendering performance. Reservation totals are expected content, not RSS. No fresh Rust profile.

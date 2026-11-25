@@ -6,6 +6,7 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 import { AssetCatalog, AssetReceiver, LocalAssetCache, loadLocalAsset, CHUNK_BYTES, type AssetSpec } from "../../sdk/fixture/assets.ts";
 import { encodeAssetCatalog, verifySignedAssetCatalog } from "../../sdk/fixture/signed-assets.ts";
+import { LocalAssetJobs } from "../../sdk/fixture/asset-jobs.ts";
 
 const root = await mkdtemp(join(tmpdir(),"flare-asset-profile-"));
 const assetCount = 8;
@@ -72,4 +73,24 @@ try {
     console.log(`cache_hits=${warm.length}/${warm.length} skips_source=true; local filesystem/verification only; no network or engine`);
     console.log(`cache_audit entries=${audit.entries.length} verified_bytes=${audit.verifiedBytes} missing_bytes=${audit.missingBytes} unusable_bytes=${audit.unusableBytes} elapsed_ms=${auditMs.toFixed(3)}`);
     console.log(`signed_catalog bytes=${manifest.length} samples=${signatureSamples.length} p50_ms=${percentile(signatureSamples,50)} p95_ms=${percentile(signatureSamples,95)} p99_ms=${percentile(signatureSamples,99)}`);
+
+    const jobsRoot = join(root,"jobs-cache");
+    await mkdir(jobsRoot);
+    const jobs = new LocalAssetJobs(jobsRoot,catalog,new Map(specs.map(s=>[s.id,join(source,`${s.id}.bin`)])));
+    try {
+        for (const mode of ["local","cache"] as const) {
+            const start = performance.now();
+            const completion: number[] = [];
+            const batch = specs.map(s=>jobs.request(s.id).result.then(result=>{
+                completion.push(performance.now()-start);
+                assert.equal(result.source,mode);
+                assert.equal(result.bytes.length,s.length);
+            }));
+            const peak = jobs.stats();
+            assert.deepEqual(peak,{active:1,queued:assetCount-1,reservedBytes:catalog.declaredBytes,closed:false});
+            await Promise.all(batch);
+            assert.deepEqual(jobs.stats(),{active:0,queued:0,reservedBytes:0,closed:false});
+            console.log(`asset_job_batch mode=${mode} jobs=${completion.length} peak_reserved_bytes=${peak.reservedBytes} peak_queued=${peak.queued} p50_completion_ms=${percentile(completion,50)} p95_completion_ms=${percentile(completion,95)} p99_completion_ms=${percentile(completion,99)}`);
+        }
+    } finally { await jobs.close(); }
 } finally { await rm(root,{recursive:true,force:true}); }

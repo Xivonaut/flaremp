@@ -34,6 +34,10 @@ Optional local Ed25519 catalog verification now authenticates exact bounded cano
 
 The optional local Node asset loader/cache now accepts an AbortSignal, releases work on cancellation before publication, and suppresses cancelled delivery even after a verified shared entry commits. Four additional deterministic cancellation tests pass. Linux Node 24.22.3: 32 passed, 1 native activation skipped, 0 failed. The original signed 4 MiB local cache profile also passed. No Rust compiler is available in this environment; no native test or new sync benchmark claim. Native entity/resource job generation coupling, real transport, engine integration and exact-commit CI remain open.
 
+### Latest bounded asset-job increment (M05/M07)
+
+The local Node asset-job owner now serializes one active job, with up to 16 outstanding/8 MiB of expected-content reservations, copied trusted source mappings, FIFO order, duplicate/pressure rejection, identity-fenced cancellation, failure recovery and draining close. Four new tests pass; Linux Node 24.22.3: 36 passed, 1 native activation skipped, 0 failed. The eight-asset profile verifies cold and warm batches, peak 4 MiB reservation/7 queued, full drain. Native Rust integration, global memory enforcement, real transport and exact-commit checks remain pending. No new Rust or server sync benchmark.
+
 ## Performance acceptance
 
 Measure server simulation plus replication tick duration (P50/P95/P99), encoded bytes per client, replication latency and process memory on declared hardware. Distinguish protocol estimates from actual wire bandwidth. Separate crowded and geographically distributed original synthetic worlds. Targets (unverified): 128 concurrent players, 10,000 entities, 30 Hz, P99 <25 ms, 5% packet loss and up to 250 ms latency, 1,000 synthetic clients across test deployments, and 72-hour soak without unbounded growth. Include deterministic jitter, duplicates, reordering, reconnect, baseline expiry and ownership handover. Do not advance infrastructure acceptance until evidence exists.
