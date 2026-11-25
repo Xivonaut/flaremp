@@ -1,5 +1,5 @@
 /** Local operator-only integrity tooling. No downloads or executable package loader. */
-import { createHash } from "node:crypto";
+import { createHash, KeyObject, verify } from "node:crypto";
 import { closeSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateResourceId } from "./index.ts";
@@ -21,6 +21,10 @@ interface Capture {
 export interface VerificationSummary {
     readonly files: number;
     readonly bytes: number;
+}
+export interface FixtureBundlePin {
+    readonly id: string;
+    readonly revision: number;
 }
 
 function directory(path: string): void {
@@ -98,24 +102,64 @@ export function createFixtureLock(root: string): string {
     return capture(root).lock;
 }
 
-function verifiedCapture(root: string, lockPath: string): Capture {
-    const expected = readBounded(lockPath, MAX_LOCK_BYTES);
+function captureMatching(root: string, expected: Uint8Array): Capture {
     const captured = capture(root);
     // Exact canonical lock equality rejects missing, duplicate, extra or reordered
     // entries, malformed digests and any changed input bytes. No paths from the lock.
-    if (!expected.equals(Buffer.from(captured.lock, "ascii"))) throw new Error("fixture SHA-256 lock mismatch");
+    if (!Buffer.from(captured.lock, "ascii").equals(expected)) throw new Error("fixture SHA-256 lock mismatch");
     return captured;
 }
 
+function verifiedCapture(root: string, lockPath: string): Capture {
+    return captureMatching(root,readBounded(lockPath,MAX_LOCK_BYTES));
+}
+
+/** Exact detached-signature payload, separate domain from asset catalogs and other formats. */
+export function encodeSignedFixtureLock(pin: FixtureBundlePin, lock: Uint8Array): Buffer {
+    validateResourceId(pin.id);
+    if (!Number.isSafeInteger(pin.revision) || pin.revision < 1 || pin.revision > 0xffff_ffff) throw new Error("fixture bundle revision rejected");
+    if (!(lock instanceof Uint8Array) || lock.byteLength < 1 || lock.byteLength > MAX_LOCK_BYTES) throw new Error("fixture lock byte limit rejected");
+    return Buffer.concat([Buffer.from(`FLARE-FIXTURE-LOCK/1\n${pin.id}\n${pin.revision}\n`,"ascii"),Buffer.from(lock)]);
+}
+
+function signedCapture(root: string, lockPath: string, signature: Uint8Array, trustedKey: KeyObject, pin: FixtureBundlePin): Capture {
+    if (!(trustedKey instanceof KeyObject) || trustedKey.type !== "public" || trustedKey.asymmetricKeyType !== "ed25519") {
+        throw new Error("expected trusted Ed25519 public key");
+    }
+    if (!(signature instanceof Uint8Array) || signature.byteLength !== 64) throw new Error("fixture signature bounds rejected");
+    const expected = readBounded(lockPath,MAX_LOCK_BYTES);
+    if (!verify(null,encodeSignedFixtureLock(pin,expected),trustedKey,Buffer.from(signature))) throw new Error("fixture signature rejected");
+    // Use the same captured lock bytes, not another read after verification.
+    return captureMatching(root,expected);
+}
+
+function summarize(capture: Capture): VerificationSummary {
+    return {files:capture.files.length,bytes:capture.files.reduce((sum,file)=>sum+file.bytes.length,0)};
+}
+
 export function verifyFixture(root: string, lockPath: string): VerificationSummary {
-    const { files } = verifiedCapture(root, lockPath);
-    return { files: files.length, bytes: files.reduce((sum, file) => sum + file.bytes.length, 0) };
+    return summarize(verifiedCapture(root,lockPath));
+}
+
+/** Optional local signature gate: expected exact identity/revision and public key are operator-provided. */
+export function verifySignedFixture(root: string, lockPath: string, signature: Uint8Array, trustedKey: KeyObject, pin: FixtureBundlePin): VerificationSummary {
+    return summarize(signedCapture(root,lockPath,signature,trustedKey,pin));
 }
 
 /** Copy exactly the verified in-memory bytes, never reopen the input files after checking. */
 export function stageVerifiedFixture(root: string, lockPath: string, destinationParent: string): string {
     directory(destinationParent);
-    const { files, lock } = verifiedCapture(root, lockPath);
+    return stageCapture(verifiedCapture(root,lockPath),destinationParent);
+}
+
+/** Stage only after the detached signature and captured exact-byte lock both match. */
+export function stageSignedFixture(root: string, lockPath: string, destinationParent: string,
+    signature: Uint8Array, trustedKey: KeyObject, pin: FixtureBundlePin): string {
+    directory(destinationParent);
+    return stageCapture(signedCapture(root,lockPath,signature,trustedKey,pin),destinationParent);
+}
+
+function stageCapture({files,lock}: Capture,destinationParent: string): string {
     const destination = mkdtempSync(join(destinationParent, "flare-verified-"));
     try {
         mkdirSync(join(destination, "resources"), { mode: 0o700 });

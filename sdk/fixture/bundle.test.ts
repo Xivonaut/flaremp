@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { test, type TestContext } from "node:test";
-import { createFixtureLock, stageVerifiedFixture, verifyFixture } from "./bundle.ts";
+import { createFixtureLock, stageVerifiedFixture, verifyFixture, encodeSignedFixtureLock, verifySignedFixture, stageSignedFixture } from "./bundle.ts";
 
 const example = fileURLToPath(new URL("../../examples/sdk-fixture/", import.meta.url));
 const inputs = ["server.flare", "resources/sdk-demo.flare", "programs/sdk-demo.flp", "fixture.fll"] as const;
@@ -119,12 +120,88 @@ test("staging uses only captured verified bytes, preserves source and never repl
     assert.equal(readdirSync(out).length, 2);
 });
 
+test("signed fixture stages exact reviewed bytes and preserves previous stages", (t) => {
+    const {source,lock,out}=setup(t);
+    const pin={id:"sdk-fixture",revision:1};
+    const {publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const signature=sign(null,encodeSignedFixtureLock(pin,readFileSync(lock)),privateKey);
+    assert.deepEqual(verifySignedFixture(source,lock,signature,publicKey,pin),verifyFixture(source,lock));
+    const stage=stageSignedFixture(source,lock,out,signature,publicKey,pin);
+    for(const path of inputs) assert.deepEqual(readFileSync(join(stage,path)),readFileSync(join(source,path)));
+    const second=stageSignedFixture(source,lock,out,signature,publicKey,pin);
+    assert.notEqual(stage,second);
+    writeFileSync(join(source,"programs/sdk-demo.flp"),"changed");
+    assert.equal(verifySignedFixture(stage,join(stage,"fixture.fll"),signature,publicKey,pin).files,3);
+    assert.throws(()=>stageSignedFixture(source,lock,out,signature,publicKey,pin),/lock mismatch/);
+    assert.equal(readdirSync(out).length,2);
+});
+
+test("signed fixture rejects altered content even with regenerated unsigned lock", (t) => {
+    const {source,lock,out}=setup(t);
+    const pin={id:"sdk-fixture",revision:1};
+    const {publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const signature=sign(null,encodeSignedFixtureLock(pin,readFileSync(lock)),privateKey);
+    const program=join(source,"programs/sdk-demo.flp");
+    writeFileSync(program,Buffer.concat([readFileSync(program),Buffer.from("# changed\n")]));
+    assert.throws(()=>verifySignedFixture(source,lock,signature,publicKey,pin),/lock mismatch/);
+    writeFileSync(lock,createFixtureLock(source));
+    assert.equal(verifyFixture(source,lock).files,3); // digest equality is not publisher authenticity
+    assert.throws(()=>stageSignedFixture(source,lock,out,signature,publicKey,pin),/signature/);
+    assert.deepEqual(readdirSync(out),[]);
+});
+
+test("signed fixture requires exact pin, trusted public key and detached signature bounds", (t) => {
+    const {source,lock,out}=setup(t);
+    const pin={id:"sdk-fixture",revision:2};
+    const {publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const signature=sign(null,encodeSignedFixtureLock(pin,readFileSync(lock)),privateKey);
+    const damaged=Buffer.from(signature); damaged[0]^=1;
+    for(const invalid of [
+        ()=>stageSignedFixture(source,lock,out,signature,publicKey,{...pin,revision:1}),
+        ()=>stageSignedFixture(source,lock,out,signature,publicKey,{...pin,id:"other"}),
+        ()=>stageSignedFixture(source,lock,out,signature,generateKeyPairSync("ed25519").publicKey,pin),
+        ()=>stageSignedFixture(source,lock,out,damaged,publicKey,pin),
+    ]) assert.throws(invalid,/signature/);
+    assert.throws(()=>verifySignedFixture(source,lock,signature,privateKey,pin),/public key/);
+    assert.throws(()=>verifySignedFixture(source,lock,signature,generateKeyPairSync("x25519").publicKey,pin),/public key/);
+    assert.throws(()=>verifySignedFixture(source,lock,signature.subarray(1),publicKey,pin),/bounds/);
+    assert.throws(()=>encodeSignedFixtureLock({...pin,revision:0},readFileSync(lock)),/revision/);
+    assert.throws(()=>encodeSignedFixtureLock(pin,Buffer.alloc(24577)),/byte limit/);
+    assert.deepEqual(readdirSync(out),[]);
+});
+
+test("correctly signed noncanonical lock cannot stage; exact revision updates require new approval", (t) => {
+    const {source,lock,out}=setup(t);
+    const pin={id:"sdk-fixture",revision:1};
+    const {publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const original=readFileSync(lock);
+    const oldSignature=sign(null,encodeSignedFixtureLock(pin,original),privateKey);
+    const oldStage=stageSignedFixture(source,lock,out,oldSignature,publicKey,pin);
+    const noncanonical=Buffer.concat([original,Buffer.from("\n")]);
+    writeFileSync(lock,noncanonical);
+    assert.throws(()=>stageSignedFixture(source,lock,out,sign(null,encodeSignedFixtureLock(pin,noncanonical),privateKey),publicKey,pin),/lock mismatch/);
+    const program=join(source,"programs/sdk-demo.flp");
+    writeFileSync(program,Buffer.concat([readFileSync(program),Buffer.from("# reviewed revision\n")]));
+    writeFileSync(lock,createFixtureLock(source));
+    const next={...pin,revision:2};
+    const nextSignature=sign(null,encodeSignedFixtureLock(next,readFileSync(lock)),privateKey);
+    assert.throws(()=>stageSignedFixture(source,lock,out,nextSignature,publicKey,pin),/signature/);
+    const nextStage=stageSignedFixture(source,lock,out,nextSignature,publicKey,next);
+    assert.throws(()=>verifySignedFixture(oldStage,join(oldStage,"fixture.fll"),oldSignature,publicKey,next),/signature/);
+    assert.equal(verifySignedFixture(oldStage,join(oldStage,"fixture.fll"),oldSignature,publicKey,pin).files,3);
+    assert.equal(verifySignedFixture(nextStage,join(nextStage,"fixture.fll"),nextSignature,publicKey,next).files,3);
+    assert.equal(readdirSync(out).length,2);
+});
+
 const nativeFixtureBin = process.env.FLARE_SERVER_FIXTURE_BIN;
 const requireNativeFixture = process.env.FLARE_REQUIRE_NATIVE === "1";
 test("verified stage starts the original local Rust fixture", { skip: !nativeFixtureBin && !requireNativeFixture }, (t) => {
     assert.ok(nativeFixtureBin, "FLARE_SERVER_FIXTURE_BIN is required in native verification");
     const { source, lock, out } = setup(t);
-    const stage = stageVerifiedFixture(source, lock, out);
+    const pin = {id:"sdk-fixture",revision:1};
+    const {publicKey,privateKey} = generateKeyPairSync("ed25519");
+    const signature = sign(null,encodeSignedFixtureLock(pin,readFileSync(lock)),privateKey);
+    const stage = stageSignedFixture(source, lock, out, signature, publicKey, pin);
     // Test-only explicit path to the repo's own built release binary; no shell.
     const result = spawnSync(resolve(nativeFixtureBin), ["--fixture-config", join(stage, "server.flare"), "--resource-dir", join(stage, "resources"), "--program-dir", join(stage, "programs"), "--ticks", "3"], { encoding: "utf8", timeout: 10000, maxBuffer: 65536 });
     assert.equal(result.status, 0, result.error?.message ?? result.stderr);

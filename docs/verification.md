@@ -16,6 +16,7 @@ From the repository root, Node 24:
 ```sh
 node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/assets.test.ts
 node examples/asset-fixture/profile.ts
+node examples/sdk-fixture/signed-profile.ts
 ```
 
 On a machine with stable Rust and a native target toolchain:

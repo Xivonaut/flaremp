@@ -191,6 +191,10 @@ flowchart TD
 
 **Decision:** keep the native Linux/Windows matrix and all Rust tests/smoke/artifact requirements, separate the Node-only fixture suite/profile into an independent Linux/Windows matrix, and explicitly require a freshly built binary for native verified-stage activation. Both jobs must pass; no conditional success or test bypass. **Acceptance:** workflow YAML/matrix and artifacts preserved, local Node fixture suite/profile passes, missing-binary strict mode demonstrably fails rather than skips, exact-commit native and Node jobs green before merge. **Consequences:** independent evidence when one toolchain fails; no claim this fixes unreported runner failures, native deployment or production support. See [verification](verification.md).
 
+## ADR-043 — Optional signed local fixture bundles
+
+**Decision:** use standard Node Ed25519 over a domain-separated exact-byte lock with independently pinned portable bundle identity and positive uint32 revision. Verify detached signature against the captured lock before source capture; still require canonical SHA-256 lock equality, stage the captured bytes without overwriting prior stages. **Acceptance:** preserve reviewed stage, reject tampered content/regenerated unsigned lock, wrong identity/revision/key/signature, correctly signed noncanonical lock and oversize; original 100-sample profile and strict native signed-stage smoke configured. **Consequences:** exact pin selection only, no durable anti-rollback, key lifecycle, production launcher, marketplace or Rust in-process signature enforcement. See [SDK](sdk.md).
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

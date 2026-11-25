@@ -23,6 +23,8 @@ jobs:
         run: node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/assets.test.ts
       - name: Original asset cache profile smoke test
         run: node examples/asset-fixture/profile.ts
+      - name: Original signed fixture profile smoke test
+        run: node examples/sdk-fixture/signed-profile.ts
   verify:
     strategy:
       fail-fast: false

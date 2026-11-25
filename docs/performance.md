@@ -389,3 +389,7 @@ Node 24.22.3, 16 initial synthetic slots requesting four unique 512 KiB assets i
 ### 2026-11-25 — Changing synthetic resource visibility (Linux)
 
 Node 24.22.3, four successive complete 32-slot views over eight original 512 KiB assets, sliding by 16 slots per revision. 80 starts and 80 retirements including final empty view, ten explicit scheduling steps with up to eight starts each, 4,194,304 peak logical resident bytes and zero final reservations. Every ready slot's content digest verified. Synchronous step P50/P95/P99 0.034/0.309/0.309 ms (10 samples); set-desired plus convergence P50/P95/P99 0.158/101.653/101.653 ms (4 samples including cold filesystem and warm in-memory transitions). These small local samples are not Rust simulation tick, network, rendering, RSS or capacity acceptance. No fresh native benchmark.
+
+### 2026-11-25 — Signed local fixture bundle (Linux)
+
+`node examples/sdk-fixture/signed-profile.ts`, Node 24.22.3: 100 verifications of a 298-byte signature payload and three original files (548 source bytes). P50/P95/P99 0.308/1.016/1.727 ms, including signature verification, bounded local file capture, canonical lock comparison and summary; key generation/signing excluded. All 100 checks matched the unsigned exact-byte reference. These are tiny local fixture verification samples, not a production package throughput, native runtime or server tick benchmark.
