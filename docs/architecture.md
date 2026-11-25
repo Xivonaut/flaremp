@@ -199,6 +199,10 @@ flowchart TD
 
 **Decision:** one trusted local owner retains a pending candidate and current/previous signed stage; prepare a strictly higher approved revision without changing selection, promote only exact candidate after revalidation, abort without deleting stage. Explicit rollback checks expected current revision and revalidates previous; consume previous and preserve highest promoted revision. Limit 16 staged directories including aborted, and bounded successful-operation audit. **Acceptance:** correct prepare/promote/rollback and high-water, stale ticket, corrupted candidate/previous/current, failure atomicity, stage budget and original two-revision profile. **Consequences:** no process activation, persistent journal, crash-safe anti-rollback, global disk limit, launcher or live server recovery. See [SDK](sdk.md).
 
+## ADR-045 — Explicit bounded revision checkpoint and restore
+
+**Decision:** permit settled revision selection to publish a canonical ≤8 KiB JSON checkpoint to a new trusted path, flushed then linked without replacement; retain its exact digest independently. Decode only digest-pinned bounded regular files; replay the successful event sequence to recover selection/high-water/stage limit; strict canonical equality and reverify referenced signed local stages under trusted parent. **Acceptance:** save/restore current/previous and audit, post-restore high-water/rollback/stage budget, no replacement, pending/modified/oversize and malformed event/path rejection, corrupt referenced stage rejection, original signed profile. **Consequences:** manual checkpoint, external digest freshness, single owner and trusted storage needed; no auto-journal, crash-safe filesystem durability, global disk quota, native runtime activation or production updater. See [SDK](sdk.md).
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

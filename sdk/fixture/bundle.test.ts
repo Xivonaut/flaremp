@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { test, type TestContext } from "node:test";
 import { createFixtureLock, stageVerifiedFixture, verifyFixture, encodeSignedFixtureLock, verifySignedFixture, stageSignedFixture } from "./bundle.ts";
-import { LocalFixtureRevisions, MAX_STAGED_REVISIONS } from "./bundle-revisions.ts";
+import { LocalFixtureRevisions, MAX_STAGED_REVISIONS, MAX_REVISION_CHECKPOINT_BYTES } from "./bundle-revisions.ts";
 
 const example = fileURLToPath(new URL("../../examples/sdk-fixture/", import.meta.url));
 const inputs = ["server.flare", "resources/sdk-demo.flare", "programs/sdk-demo.flp", "fixture.fll"] as const;
@@ -280,6 +280,84 @@ test("failed prepare leaves selection unchanged and bounded aborts never overwri
     assert.equal(revisions.history().length,4);
     assert.ok(Object.isFrozen(revisions.history()) && Object.isFrozen(revisions.history()[0]));
     assert.equal(readdirSync(out).length,2);
+});
+
+test("revision checkpoint restores current, previous, high-water, budget and audit without overwriting", (t) => {
+    const {root,source,lock,out}=setup(t);
+    const id="sdk-fixture";
+    const {publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const signature=(revision:number)=>sign(null,encodeSignedFixtureLock({id,revision},readFileSync(lock)),privateKey);
+    const revisions=new LocalFixtureRevisions(out,id,publicKey,3);
+    const one=revisions.prepare(source,lock,signature(1),1); revisions.promote(one);
+    const two=revisions.prepare(source,lock,signature(2),2); revisions.promote(two);
+    const path=join(root,"revision-checkpoint.json");
+    const pin=revisions.saveCheckpoint(path);
+    const bytes=readFileSync(path);
+    assert.equal(pin,createHash("sha256").update(bytes).digest("hex"));
+    assert.throws(()=>revisions.saveCheckpoint(path),{code:"EEXIST"});
+    assert.deepEqual(readFileSync(path),bytes);
+    const restored=LocalFixtureRevisions.restoreCheckpoint(path,pin,out,id,publicKey);
+    assert.deepEqual(restored.stats(),revisions.stats());
+    assert.deepEqual(restored.history(),revisions.history());
+    assert.deepEqual(restored.selection(),two);
+    assert.deepEqual(restored.rollback(2),one);
+    assert.equal(restored.stats().highestPromoted,2);
+    assert.throws(()=>restored.prepare(source,lock,signature(2),2),/newer/);
+    const three=restored.prepare(source,lock,signature(3),3); restored.promote(three);
+    assert.throws(()=>restored.prepare(source,lock,signature(4),4),/budget exhausted/);
+    const nextPath=join(root,"revision-next.json");
+    const nextPin=restored.saveCheckpoint(nextPath);
+    assert.throws(()=>LocalFixtureRevisions.restoreCheckpoint(path,nextPin,out,id,publicKey),/digest mismatch/);
+    assert.equal(LocalFixtureRevisions.restoreCheckpoint(nextPath,nextPin,out,id,publicKey).stats().highestPromoted,3);
+});
+
+test("revision checkpoint rejects pending capture and modified or oversized journal bytes", (t) => {
+    const {root,source,lock,out}=setup(t);
+    const id="sdk-fixture";
+    const {publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const signature=sign(null,encodeSignedFixtureLock({id,revision:1},readFileSync(lock)),privateKey);
+    const revisions=new LocalFixtureRevisions(out,id,publicKey);
+    const one=revisions.prepare(source,lock,signature,1);
+    const path=join(root,"revision.json");
+    assert.throws(()=>revisions.saveCheckpoint(path),/settle pending/);
+    revisions.promote(one);
+    const pin=revisions.saveCheckpoint(path);
+    const original=readFileSync(path);
+    writeFileSync(path,Buffer.concat([original,Buffer.from(" ")]));
+    assert.throws(()=>LocalFixtureRevisions.restoreCheckpoint(path,pin,out,id,publicKey),/digest mismatch/);
+    writeFileSync(path,Buffer.alloc(MAX_REVISION_CHECKPOINT_BYTES+1));
+    assert.throws(()=>LocalFixtureRevisions.restoreCheckpoint(path,pin,out,id,publicKey),/byte limit/);
+    writeFileSync(path,original);
+    assert.throws(()=>LocalFixtureRevisions.restoreCheckpoint(path,pin,out,"other",publicKey),/metadata/);
+    assert.throws(()=>LocalFixtureRevisions.restoreCheckpoint(path,pin,out,id,generateKeyPairSync("ed25519").publicKey),/signature/);
+});
+
+test("revision checkpoint validates canonical audit, stage names and signed contents even when digest pinned", (t) => {
+    const {root,source,lock,out}=setup(t);
+    const id="sdk-fixture";
+    const {publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const signature=(revision:number)=>sign(null,encodeSignedFixtureLock({id,revision},readFileSync(lock)),privateKey);
+    const revisions=new LocalFixtureRevisions(out,id,publicKey);
+    const one=revisions.prepare(source,lock,signature(1),1); revisions.promote(one);
+    const two=revisions.prepare(source,lock,signature(2),2); revisions.promote(two);
+    const path=join(root,"revision.json");
+    const pin=revisions.saveCheckpoint(path);
+    const original=readFileSync(path);
+    const check=(transform:(obj:Record<string,any>)=>void,pattern:RegExp)=>{
+        const obj=JSON.parse(original.toString("utf8"));
+        transform(obj);
+        const changed=Buffer.from(JSON.stringify(obj)+"\n");
+        writeFileSync(path,changed);
+        assert.throws(()=>LocalFixtureRevisions.restoreCheckpoint(path,createHash("sha256").update(changed).digest("hex"),out,id,publicKey),pattern);
+    };
+    check(obj=>{obj.current.stage="../outside";},/stage rejected/);
+    check(obj=>{obj.events[1].revision=2;},/promotion rejected/);
+    check(obj=>{obj.events.push({action:"prepare",revision:3});},/pending candidate/);
+    check(obj=>{obj.extra=true;},/noncanonical/);
+    writeFileSync(path,original);
+    writeFileSync(join(one.directory,"programs/sdk-demo.flp"),"damaged previous");
+    assert.throws(()=>LocalFixtureRevisions.restoreCheckpoint(path,pin,out,id,publicKey),/lock mismatch/);
+    assert.equal(revisions.selection(),two);
 });
 
 const nativeFixtureBin = process.env.FLARE_SERVER_FIXTURE_BIN;

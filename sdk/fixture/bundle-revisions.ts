@@ -1,15 +1,52 @@
-/** Local signed data-only fixture selection. No runtime activation or persistent update service. */
-import { KeyObject } from "node:crypto";
-import { join } from "node:path";
+/** Local signed data-only fixture selection. No runtime activation or automatic update service. */
+import { createHash, KeyObject } from "node:crypto";
+import { closeSync, fstatSync, linkSync, lstatSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { stageSignedFixture, verifySignedFixture, type FixtureBundlePin } from "./bundle.ts";
 import { validateResourceId } from "./index.ts";
 
 export const MAX_STAGED_REVISIONS = 16;
+export const MAX_REVISION_CHECKPOINT_BYTES = 8192;
 export interface FixtureSelection { readonly revision: number; readonly directory: string }
 export interface FixtureRevisionEvent { readonly action: "prepare"|"promote"|"abort"|"rollback"; readonly revision: number }
 interface Stage {
     readonly selection: FixtureSelection;
     readonly signature: Buffer;
+}
+interface CheckpointStage { readonly revision:number; readonly stage:string; readonly signature:string }
+interface Checkpoint {
+    readonly format:1; readonly id:string; readonly limit:number;
+    readonly current:CheckpointStage|null; readonly previous:CheckpointStage|null;
+    readonly events:readonly FixtureRevisionEvent[];
+}
+function revision(value:unknown): value is number {
+    return typeof value==="number" && Number.isSafeInteger(value) && value>=1 && value<=0xffff_ffff;
+}
+function stageName(value:unknown): value is string {
+    return typeof value==="string" && /^flare-verified-[A-Za-z0-9]{6,32}$/u.test(value) && !/[^A-Za-z0-9-]/u.test(value);
+}
+function digest(bytes:Uint8Array): string { return createHash("sha256").update(bytes).digest("hex"); }
+function encodeCheckpoint(checkpoint:Checkpoint): Buffer {
+    const bytes=Buffer.from(JSON.stringify(checkpoint)+"\n","utf8");
+    if(bytes.length>MAX_REVISION_CHECKPOINT_BYTES) throw new Error("revision checkpoint byte limit");
+    return bytes;
+}
+function readCheckpoint(path:string): Buffer {
+    if(!lstatSync(path).isFile()) throw new Error("expected regular revision checkpoint");
+    const handle=openSync(path,"r");
+    try {
+        const stat=fstatSync(handle);
+        if(!stat.isFile() || stat.size>MAX_REVISION_CHECKPOINT_BYTES) throw new Error("revision checkpoint byte limit or type");
+        const bytes=Buffer.alloc(MAX_REVISION_CHECKPOINT_BYTES+1);
+        let offset=0;
+        while(offset<bytes.length) {
+            const read=readSync(handle,bytes,offset,bytes.length-offset,null);
+            if(read===0) break;
+            offset+=read;
+        }
+        if(offset>MAX_REVISION_CHECKPOINT_BYTES) throw new Error("revision checkpoint byte limit");
+        return bytes.subarray(0,offset);
+    } finally { closeSync(handle); }
 }
 
 /** One trusted operator bundle, one candidate, current and one previous selection. */
@@ -99,6 +136,90 @@ export class LocalFixtureRevisions {
         if (!this.#current) return undefined;
         this.#verify(this.#current);
         return this.#current.selection;
+    }
+
+    /** Explicitly publish a settled checkpoint to a new path; return its independently retainable digest. */
+    saveCheckpoint(path:string): string {
+        if(this.#pending) throw new Error("settle pending fixture candidate before checkpoint");
+        const capture=(stage:Stage|undefined): CheckpointStage|null=>{
+            if(!stage) return null;
+            this.#verify(stage);
+            const name=basename(stage.selection.directory);
+            if(!stageName(name)) throw new Error("revision stage name rejected");
+            return {revision:stage.selection.revision,stage:name,signature:stage.signature.toString("hex")};
+        };
+        const bytes=encodeCheckpoint({format:1,id:this.#id,limit:this.#limit,current:capture(this.#current),
+            previous:capture(this.#previous),events:this.#events});
+        const parent=dirname(path);
+        if(!lstatSync(parent).isDirectory()) throw new Error("expected trusted checkpoint parent");
+        const temp=mkdtempSync(join(parent,"flare-revision-checkpoint-"));
+        try {
+            const staged=join(temp,"checkpoint");
+            writeFileSync(staged,bytes,{flag:"wx",mode:0o600,flush:true});
+            linkSync(staged,path); // exclusive publication, never replace a prior checkpoint
+            return digest(bytes);
+        } finally { rmSync(temp,{recursive:true,force:true}); }
+    }
+
+    /** Restore only an explicitly digest-pinned checkpoint and reverify referenced signed stages. */
+    static restoreCheckpoint(path:string, expectedDigest:string, destinationParent:string, id:string, trustedKey:KeyObject): LocalFixtureRevisions {
+        if(typeof expectedDigest!=="string" || !/^[0-9a-f]{64}$/u.test(expectedDigest)) throw new Error("checkpoint digest pin rejected");
+        const bytes=readCheckpoint(path);
+        if(digest(bytes)!==expectedDigest) throw new Error("revision checkpoint digest mismatch");
+        const parsed=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes)) as Checkpoint;
+        if(!parsed || parsed.format!==1 || parsed.id!==id || !Array.isArray(parsed.events) ||
+            parsed.events.length>MAX_STAGED_REVISIONS*3) throw new Error("revision checkpoint metadata rejected");
+        const owner=new LocalFixtureRevisions(destinationParent,id,trustedKey,parsed.limit);
+        // Derive selection, stage count and high-water from the complete bounded audit, not redundant untrusted counters.
+        let pending:number|null=null,current:number|null=null,previous:number|null=null,highest=0,staged=0;
+        const events: FixtureRevisionEvent[]=[];
+        for(const event of parsed.events) {
+            if(!event || !revision(event.revision)) throw new Error("revision checkpoint event rejected");
+            const r=event.revision;
+            switch(event.action) {
+                case "prepare":
+                    if(pending!==null || r<=highest || staged>=parsed.limit) throw new Error("revision checkpoint prepare rejected");
+                    pending=r; staged++; break;
+                case "promote":
+                    if(pending!==r) throw new Error("revision checkpoint promotion rejected");
+                    previous=current; current=r; highest=r; pending=null; break;
+                case "abort":
+                    if(pending!==r) throw new Error("revision checkpoint abort rejected");
+                    pending=null; break;
+                case "rollback":
+                    if(pending!==null || previous!==r || current===null) throw new Error("revision checkpoint rollback rejected");
+                    current=previous; previous=null; break;
+                default: throw new Error("revision checkpoint action rejected");
+            }
+            events.push(Object.freeze({action:event.action,revision:r}));
+        }
+        if(pending!==null) throw new Error("revision checkpoint has pending candidate");
+        const recover=(entry:CheckpointStage|null,wanted:number|null): Stage|undefined=>{
+            if(wanted===null) {
+                if(entry!==null) throw new Error("revision checkpoint selection rejected");
+                return undefined;
+            }
+            if(!entry || entry.revision!==wanted || !stageName(entry.stage) ||
+                typeof entry.signature!=="string" || !/^[0-9a-f]{128}$/u.test(entry.signature)) throw new Error("revision checkpoint stage rejected");
+            const stage={selection:Object.freeze({revision:wanted,directory:join(destinationParent,entry.stage)}),
+                signature:Buffer.from(entry.signature,"hex")};
+            owner.#verify(stage);
+            return stage;
+        };
+        if(!lstatSync(destinationParent).isDirectory()) throw new Error("expected trusted stage parent");
+        const loadedCurrent=recover(parsed.current,current),loadedPrevious=recover(parsed.previous,previous);
+        const canonicalStage=(stage:Stage|undefined): CheckpointStage|null=>stage?{
+            revision:stage.selection.revision,stage:basename(stage.selection.directory),signature:stage.signature.toString("hex")
+        }:null;
+        const canonical=encodeCheckpoint({format:1,id,limit:parsed.limit,current:canonicalStage(loadedCurrent),
+            previous:canonicalStage(loadedPrevious),events});
+        if(!canonical.equals(bytes)) throw new Error("noncanonical revision checkpoint rejected");
+        owner.#current=loadedCurrent;
+        owner.#previous=loadedPrevious;
+        owner.#highest=highest;
+        owner.#staged=staged;
+        owner.#events=events;
+        return owner;
     }
 
     #pin(revision: number): FixtureBundlePin { return {id:this.#id,revision}; }

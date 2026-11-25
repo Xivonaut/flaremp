@@ -37,10 +37,19 @@ try {
     const second=revisions.prepare(root,lock,secondSignature,2);
     revisions.promote(second);
     assert.equal(revisions.selection(),second);
+    const checkpoint=join(stageRoot,"revision-checkpoint.json");
+    const checkpointStart=performance.now();
+    const checkpointPin=revisions.saveCheckpoint(checkpoint);
+    const saveMs=performance.now()-checkpointStart;
+    const restoreStart=performance.now();
+    const restored=LocalFixtureRevisions.restoreCheckpoint(checkpoint,checkpointPin,stageRoot,pin.id,publicKey);
+    const restoreMs=performance.now()-restoreStart;
+    assert.deepEqual(restored.selection(),second);
     const start=performance.now();
-    assert.equal(revisions.rollback(2),first);
+    assert.deepEqual(restored.rollback(2),first);
     const rollbackMs=performance.now()-start;
-    assert.equal(revisions.selection(),first);
-    assert.deepEqual(revisions.stats(),{current:1,previous:null,pending:null,highestPromoted:2,staged:2});
-    console.log(JSON.stringify({localRevisionSelection:revisions.stats(),events:revisions.history().length,rollbackMs:Number(rollbackMs.toFixed(3))}));
+    assert.deepEqual(restored.selection(),first);
+    assert.deepEqual(restored.stats(),{current:1,previous:null,pending:null,highestPromoted:2,staged:2});
+    console.log(JSON.stringify({localRevisionSelection:restored.stats(),events:restored.history().length,
+        checkpointBytes:readFileSync(checkpoint).length,saveMs:Number(saveMs.toFixed(3)),restoreMs:Number(restoreMs.toFixed(3)),rollbackMs:Number(rollbackMs.toFixed(3))}));
 } finally { rmSync(stageRoot,{recursive:true,force:true}); }

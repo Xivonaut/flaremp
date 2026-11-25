@@ -397,3 +397,7 @@ Node 24.22.3, four successive complete 32-slot views over eight original 512 KiB
 ### 2026-11-25 — Local signed revision selection (Linux)
 
 Node 24.22.3, original three-file fixture: 100 repeated signature verifications P50/P95/P99 0.358/0.706/1.504 ms. Two signed stages prepared/promoted; explicit selection rollback from revision 2 to revision 1 retained high-water 2, two stages and five audit events. Single rollback revalidation/selection observation 0.538 ms. These are small local data-only observations, not runtime restart/downtime, crash recovery, durable anti-rollback, native or production benchmark evidence.
+
+### 2026-11-25 — Manual signed revision checkpoint (Linux)
+
+Node 24.22.3, original signed profile: 100 verifications P50/P95/P99 0.288/0.540/1.156 ms; two stages with a 590-byte settled checkpoint. Single sample save/restore/selection rollback 1.426/1.191/0.344 ms; restored high-water 2, selected revision 1 after explicit rollback, five audit events. These are local small-fixture filesystem/signature/replay observations, not real launcher restart, crash-durability, process RSS or server-tick measurements.
