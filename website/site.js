@@ -133,6 +133,17 @@ if(demandStage){
     ['#demand-group','#demand-count','#demand-delivery','#demand-result','#demand-caption'].forEach((id,index)=>{document.querySelector(id).textContent=state[index]});
   });
 }
+// Browser-local scene residency: documented reference counts, not live resource telemetry.
+const residencyStage=document.querySelector('#residency-stage');
+if(residencyStage){
+  const buttons=[...document.querySelectorAll('[data-residency-state]')];
+  const states={initial:['16 / 64','2 MiB / 8 MiB','Documented local fixture: 16 ready synthetic slots reference four verified contents. The private backing payload totals 2 MiB.'],reuse:['32 / 64','2 MiB / 8 MiB','An additional 16 slots reference the same four resident contents without disk access. Exact current tickets and defensive reads still apply.'],partial:['16 / 64','2 MiB / 8 MiB','Releasing the first 16 slots retains all four contents because other references remain. No referenced content is evicted.'],released:['0 / 64','0 MiB / 8 MiB','The final releases drop the private backing copies and reservations to zero. Disk cache data is not deleted; a later load revalidates it.']};
+  for(const button of buttons)button.addEventListener('click',()=>{
+    const key=button.dataset.residencyState;if(!Object.prototype.hasOwnProperty.call(states,key))return;
+    residencyStage.dataset.state=key;for(const candidate of buttons)candidate.setAttribute('aria-pressed',String(candidate===button));
+    ['#residency-count','#residency-bytes','#residency-caption'].forEach((id,index)=>{document.querySelector(id).textContent=states[key][index]});
+  });
+}
 // Browser-local replay illustration; delivery omissions are deterministic fixture choices, not network injection.
 const replayStage=document.querySelector('#replay-stage');
 if(replayStage){
@@ -268,6 +279,10 @@ function assetPanel(data){
   const demand=a.demand;
   if(demand&&[demand.tests,demand.maxConsumers,demand.maxGroups,demand.maxDeliveryBytes,demand.batchConsumers,demand.batchGroups,demand.assetBytes,demand.batchDeliveryBytes,demand.batchJobBytes].every(v=>Number.isInteger(v)&&v>0)&&demand.batchConsumers<=demand.maxConsumers&&demand.batchGroups<=demand.maxGroups&&demand.batchGroups<=demand.batchConsumers&&demand.batchDeliveryBytes===demand.batchConsumers*demand.assetBytes&&demand.batchJobBytes===demand.batchGroups*demand.assetBytes&&demand.batchDeliveryBytes<=demand.maxDeliveryBytes&&demand.coldCompleted===demand.batchConsumers&&demand.warmCompleted===demand.batchConsumers&&[demand.finalConsumers,demand.finalGroups,demand.finalReservedBytes].every(v=>v===0)&&[demand.scope,demand.limitations].every(v=>typeof v==='string'&&v.length>0)){
     const block=el('div',undefined,'asset-job-evidence demand-evidence');block.append(el('h4',demand.tests+' local shared-demand tests'),el('p',demand.batchConsumers+' consumers · '+demand.batchGroups+' physical job groups · '+demand.coldCompleted+' cold / '+demand.warmCompleted+' warm verified copies'),el('p',demand.batchDeliveryBytes/1048576+' MiB expected delivery copies · '+demand.batchJobBytes/1048576+' MiB expected job content · final reservations: 0'),el('p','Bounds: '+demand.maxConsumers+' consumers · '+demand.maxGroups+' groups · '+demand.maxDeliveryBytes/1048576+' MiB delivery copies'),el('p',demand.scope),el('p',demand.limitations,'notice'));panel.append(block);
+  }
+  const r=a.residency;
+  if(r&&[r.tests,r.maxSlots,r.maxUniqueBytes,r.initialSlots,r.additionalSlots,r.readySlots,r.uniqueContents,r.assetBytes,r.retainedBytes].every(v=>Number.isSafeInteger(v)&&v>0)&&r.readySlots===r.initialSlots+r.additionalSlots&&r.readySlots<=r.maxSlots&&r.uniqueContents<=r.initialSlots&&r.retainedBytes===r.uniqueContents*r.assetBytes&&r.retainedBytes<=r.maxUniqueBytes&&r.afterPartialReleaseBytes===r.retainedBytes&&r.finalBytes===0&&[r.scope,r.limitations].every(v=>typeof v==='string'&&v.length>0)){
+    const block=el('div',undefined,'asset-job-evidence residency-evidence');block.append(el('h4',r.tests+' local residency tests'),el('p',r.readySlots+' ready synthetic slots · '+r.uniqueContents+' unique contents · '+r.retainedBytes/1048576+' MiB retained logical payload'),el('p','After partial release: '+r.afterPartialReleaseBytes/1048576+' MiB · final release: 0 MiB'),el('p','Bounds: '+r.maxSlots+' slots · '+r.maxUniqueBytes/1048576+' MiB unique content'),el('p',r.scope),el('p',r.limitations,'notice'));panel.append(block);
   }
   panel.append(stages,facts,el('p',a.local,'bench-note'),el('p',audit.scope,'bench-note'),el('p',signature.scope,'bench-note'),cancel,el('p','Planned: '+a.pending,'bench-note'),el('p',a.limitations,'notice'));const links=el('div',undefined,'proof-links'),contract=el('a','Read exact-revision asset fixture contract'),report=el('a','Read exact-revision local profile context');contract.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/asset-streaming.md';report.href='https://github.com/Xivonaut/flaremp/blob/'+data.coreCommit+'/docs/performance.md';links.append(contract,report);panel.append(links);return panel;
 }

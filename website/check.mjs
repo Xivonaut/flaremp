@@ -20,7 +20,7 @@ test('status snapshot has unique, explicit milestones and revision evidence',()=
   assert.ok(!Number.isNaN(Date.parse(snapshot.updated)));
   assert.ok(Number.isInteger(snapshot.localTests)&&snapshot.localTests>=0);
   assert.equal(snapshot.localTestsContext,'historical prior revision');
-  assert.deepEqual(snapshot.currentNodeTests,{passed:41,total:42,skipped:1,scope:snapshot.currentNodeTests.scope});
+  assert.deepEqual(snapshot.currentNodeTests,{passed:45,total:46,skipped:1,scope:snapshot.currentNodeTests.scope});
   assert.match(snapshot.currentNodeTests.scope,/native Rust staging activation was skipped/);
   if(snapshot.coreCi?.runId)assert.match(snapshot.coreCi.runId,/^\d+$/);
   else if(snapshot.coreCi)assert.equal(snapshot.coreCi.status,'not_observed');
@@ -68,7 +68,7 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
     setAttribute(k,v){this.attrs[k]=v}
     addEventListener(k,fn){this.events[k]=fn}
   }
-  const ids=Object.fromEntries(['#motion-toggle','#tick-journey','#tick-caption','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#job-stage','#job-caption','#job-worker-label','#job-reserved','#job-count','#job-result','#demand-stage','#demand-group','#demand-count','#demand-delivery','#demand-result','#demand-caption','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#soak-concept','#soak-stage','#soak-caption','#soak-p99','#soak-max','#soak-overruns','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
+  const ids=Object.fromEntries(['#motion-toggle','#tick-journey','#tick-caption','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#job-stage','#job-caption','#job-worker-label','#job-reserved','#job-count','#job-result','#demand-stage','#demand-group','#demand-count','#demand-delivery','#demand-result','#demand-caption','#residency-stage','#residency-count','#residency-bytes','#residency-caption','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#soak-concept','#soak-stage','#soak-caption','#soak-p99','#soak-max','#soak-overruns','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
   const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
   const tickSteps=['intent','validate','replicate','present'].map(d=>Object.assign(new Element('button'),{dataset:{tickStep:d}}));
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
@@ -83,6 +83,7 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
   const assetStages=['transfer','verify','cache','audit','signature','cancel-before','cancel-after'].map(d=>Object.assign(new Element('button'),{dataset:{assetStage:d}}));
   const jobStates=['batch','queued','active','closed'].map(d=>Object.assign(new Element('button'),{dataset:{jobState:d}}));
   const demandStates=['shared','one','last','settled'].map(d=>Object.assign(new Element('button'),{dataset:{demandState:d}}));
+  const residencyStates=['initial','reuse','partial','released'].map(d=>Object.assign(new Element('button'),{dataset:{residencyState:d}}));
   const replayModes=['immediate','outage'].map(d=>Object.assign(new Element('button'),{dataset:{replayMode:d}}));
   const soakLayouts=['distributed','clustered'].map(d=>Object.assign(new Element('button'),{dataset:{soakLayout:d}}));
   const versions=['match','conflict','future'].map(d=>Object.assign(new Element('button'),{dataset:{version:d}}));
@@ -90,8 +91,8 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
   const classes=new Set();
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
-  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-tick-step]'?tickSteps:s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-asset-stage]'?assetStages:s==='[data-job-state]'?jobStates:s==='[data-demand-state]'?demandStates:s==='[data-replay-mode]'?replayModes:s==='[data-soak-layout]'?soakLayouts:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
-  return {ids,buttons,tickSteps,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,assetStages,jobStates,demandStates,replayModes,soakLayouts,versions,versionValues,classes};
+  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-tick-step]'?tickSteps:s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-asset-stage]'?assetStages:s==='[data-job-state]'?jobStates:s==='[data-demand-state]'?demandStates:s==='[data-residency-state]'?residencyStates:s==='[data-replay-mode]'?replayModes:s==='[data-soak-layout]'?soakLayouts:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
+  return {ids,buttons,tickSteps,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,assetStages,jobStates,demandStates,residencyStates,replayModes,soakLayouts,versions,versionValues,classes};
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -313,6 +314,17 @@ test('shared content demand distinguishes single cancellation, last consumer dra
   const d=snapshot.assetEvidence.demand;assert.deepEqual([d.tests,d.maxConsumers,d.maxGroups,d.maxDeliveryBytes,d.batchConsumers,d.batchGroups,d.batchDeliveryBytes,d.batchJobBytes,d.coldCompleted,d.warmCompleted,d.finalConsumers,d.finalGroups,d.finalReservedBytes],[5,64,16,8388608,16,4,8388608,2097152,16,16,0,0,0]);
   const panel=ids['#status'].children.find(x=>x.className==='benchmark asset-panel');const block=panel.children.find(x=>x.className==='asset-job-evidence demand-evidence');assert.ok(block);assert.match(block.children[2].textContent,/8 MiB expected delivery copies · 2 MiB expected job content/);
   const data={...snapshot,assetEvidence:{...snapshot.assetEvidence,demand:{...d,batchJobBytes:1}}};const {ids:invalid}=simulate({data});await flush();assert.ok(!invalid['#status'].children.find(x=>x.className==='benchmark asset-panel').children.some(x=>x.className==='asset-job-evidence demand-evidence'));
+});
+
+test('presentation residency shares verified contents and releases only the last reference',async()=>{
+  const {ids,residencyStates}=simulate();await flush();
+  residencyStates[1].events.click();assert.equal(ids['#residency-count'].textContent,'32 / 64');assert.equal(ids['#residency-bytes'].textContent,'2 MiB / 8 MiB');assert.match(ids['#residency-caption'].textContent,/without disk access/);assert.equal(residencyStates[1].attrs['aria-pressed'],'true');
+  residencyStates[2].events.click();assert.equal(ids['#residency-count'].textContent,'16 / 64');assert.equal(ids['#residency-bytes'].textContent,'2 MiB / 8 MiB');assert.equal(residencyStates[1].attrs['aria-pressed'],'false');
+  residencyStates[3].events.click();assert.equal(ids['#residency-bytes'].textContent,'0 MiB / 8 MiB');assert.match(ids['#residency-caption'].textContent,/Disk cache data is not deleted/);
+  residencyStates[0].events.click();assert.equal(ids['#residency-stage'].dataset.state,'initial');assert.match(html,/Presentation residency concept/);assert.match(css,/@keyframes residency-glow/);assert.match(css,/\.pause-motion \.residency-stage \*/);
+  const r=snapshot.assetEvidence.residency;assert.deepEqual([r.tests,r.maxSlots,r.maxUniqueBytes,r.initialSlots,r.additionalSlots,r.readySlots,r.uniqueContents,r.retainedBytes,r.afterPartialReleaseBytes,r.finalBytes],[4,64,8388608,16,16,32,4,2097152,2097152,0]);
+  const panel=ids['#status'].children.find(x=>x.className==='benchmark asset-panel');const block=panel.children.find(x=>x.className==='asset-job-evidence residency-evidence');assert.ok(block);assert.match(block.children[1].textContent,/32 ready synthetic slots · 4 unique contents · 2 MiB retained logical payload/);
+  for(const residency of [{...r,retainedBytes:1},{...r,finalBytes:1},{...r,readySlots:65}]){const {ids:invalid}=simulate({data:{...snapshot,assetEvidence:{...snapshot.assetEvidence,residency}}});await flush();assert.ok(!invalid['#status'].children.find(x=>x.className==='benchmark asset-panel').children.some(x=>x.className==='asset-job-evidence residency-evidence'));}
 });
 
 test('cooperative asset cancellation separates pre-commit cleanup from retained verified content',async()=>{
