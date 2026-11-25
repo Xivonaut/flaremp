@@ -546,8 +546,8 @@
 </div>
 </article>
 <article class="replay-story" aria-labelledby="replay-story-title">
-<div class="replay-copy"><span class="badge">Local deterministic replay precursor</span><h3 id="replay-story-title">Rewind the fixture.<br><em>Find the first difference.</em></h3><p>The bounded local ReplayTape records typed synthetic movement outcomes, player state and one observer frame, then verifies the trace in a fresh generated world.</p><p class="bench-note">Local regression evidence only. No live capture, external replay import, persistent file, personal data, game footage or timeline debugger.</p></div>
-<div class="replay-stage" role="img" aria-label="Original animated concept of two bounded synthetic replay traces being compared tick by tick. It is not a live replay debugger.">
+<div class="replay-copy"><span class="badge">Local deterministic replay precursor</span><h3 id="replay-story-title">Rewind the fixture.<br><em>Recover the truth.</em></h3><p>The bounded local ReplayTape records typed synthetic movement outcomes, player state, one observer frame and explicit delivery choices, then verifies the trace in a fresh generated world.</p><p class="bench-note">Local regression evidence only. No live capture, packet injection, external replay import, persistent file, personal data, game footage or timeline debugger.</p><div class="switcher" role="group" aria-label="Local replay delivery pattern"><button type="button" class="control" data-replay-mode="immediate" aria-pressed="true">Immediate delivery</button><button type="button" class="control" data-replay-mode="outage" aria-pressed="false">Outage + resync</button></div><p id="replay-caption" class="demo-caption" aria-live="polite">Baseline fixture: each accepted observer snapshot is applied and acknowledged immediately before fresh-world verification.</p></div>
+<div class="replay-stage" id="replay-stage" data-mode="immediate" role="img" aria-label="Original animated concept comparing a bounded synthetic recorded trace with its fresh-world replay, including a selectable local delivery-outage pattern. It is not live network tooling.">
 <div class="replay-sun" aria-hidden="true"></div><div class="replay-grid" aria-hidden="true"></div>
 <div class="replay-head"><span>FLARE / REPLAY TRACE</span><strong>LOCAL FIXTURE</strong><small>120 TICKS MAX</small></div>
 <div class="replay-tracks" aria-hidden="true">
@@ -555,7 +555,8 @@
 <div class="replay-track"><span>FRESH WORLD</span><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 </div>
 <div class="replay-cursor" aria-hidden="true"><i></i><span>TICK COMPARE</span></div>
-<div class="replay-result"><small>FIRST DIVERGENCE</small><strong>NONE IN DOCUMENTED RUN</strong><span>ORIGINAL CONCEPT · NOT LIVE TOOLING</span></div>
+<div class="replay-outage-note" aria-hidden="true"><span>6 SNAPSHOTS OMITTED</span><span>34 ACKS HELD</span><strong>FULL RESYNC · TICK 90</strong></div>
+<div class="replay-result"><small>FIRST DIVERGENCE</small><strong id="replay-result-text">NONE IN DOCUMENTED BASELINE</strong><span id="replay-result-detail">IMMEDIATE ACK · LOCAL FIXTURE</span></div>
 </div>
 </article>
 <article class="persistence-story">

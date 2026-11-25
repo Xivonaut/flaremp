@@ -52,7 +52,7 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
     setAttribute(k,v){this.attrs[k]=v}
     addEventListener(k,fn){this.events[k]=fn}
   }
-  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
+  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
   const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
   const positions=['downtown','west'].map(d=>Object.assign(new Element('button'),{dataset:{position:d}}));
@@ -64,13 +64,14 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
   const entityFilters=['all','players','objects'].map(d=>Object.assign(new Element('button'),{dataset:{entityFilter:d}}));
   const reconnects=['connected','suspended','resumed'].map(d=>Object.assign(new Element('button'),{dataset:{reconnect:d}}));
   const assetStages=['transfer','verify','cache'].map(d=>Object.assign(new Element('button'),{dataset:{assetStage:d}}));
+  const replayModes=['immediate','outage'].map(d=>Object.assign(new Element('button'),{dataset:{replayMode:d}}));
   const versions=['match','conflict','future'].map(d=>Object.assign(new Element('button'),{dataset:{version:d}}));
   const versionValues=[new Element('span'),new Element('span')];
   const classes=new Set();
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
-  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-asset-stage]'?assetStages:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
-  return {ids,buttons,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,assetStages,versions,versionValues,classes};
+  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-asset-stage]'?assetStages:s==='[data-replay-mode]'?replayModes:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
+  return {ids,buttons,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,assetStages,replayModes,versions,versionValues,classes};
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -279,12 +280,16 @@ test('resource inspector evidence renders exact local samples and rejects stale 
 });
 
 test('replay timeline stays a bounded original concept instead of live tooling',()=>{
-  assert.match(html,/class="replay-story"/);assert.match(html,/Local deterministic replay precursor/);assert.match(html,/120 TICKS MAX/);assert.match(html,/NONE IN DOCUMENTED RUN/);assert.match(html,/No live capture, external replay import, persistent file, personal data, game footage or timeline debugger/);
+  assert.match(html,/class="replay-story"/);assert.match(html,/Local deterministic replay precursor/);assert.match(html,/120 TICKS MAX/);assert.match(html,/NONE IN DOCUMENTED BASELINE/);assert.match(html,/No live capture, packet injection, external replay import, persistent file, personal data, game footage or timeline debugger/);
   assert.match(css,/@keyframes replay-scan/);assert.match(css,/\.pause-motion \.replay-cursor/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.replay-cursor/);
 });
 
+test('replay delivery concept exposes documented outage and resync without claiming a network',async()=>{
+  const {ids,replayModes}=simulate();await flush();replayModes[1].events.click();assert.equal(ids['#replay-stage'].dataset.mode,'outage');assert.equal(replayModes[1].attrs['aria-pressed'],'true');assert.equal(replayModes[0].attrs['aria-pressed'],'false');assert.match(ids['#replay-caption'].textContent,/6 snapshots are omitted, 34 other ACKs are withheld/);assert.equal(ids['#replay-result-text'].textContent,'NONE IN OUTAGE REPLAY');assert.equal(ids['#replay-result-detail'].textContent,'VIEW RECOVERED · FULL RESYNC');assert.match(css,/\.replay-stage\[data-mode="outage"\] \.replay-outage-note/);
+});
+
 test('replay evidence renders exact bounded samples and rejects stale revisions',async()=>{
-  const {ids}=simulate();await flush();const r=snapshot.replayEvidence,panel=ids['#status'].children.find(x=>x.className==='benchmark replay-panel');assert.ok(panel);const cards=panel.children.find(x=>x.className==='replay-evidence-grid');assert.equal(cards.children.length,r.layouts.length);assert.ok(panel.children.some(x=>x.textContent===r.outcome));assert.ok(panel.children.some(x=>x.textContent===r.limitations));const links=panel.children.find(x=>x.className==='proof-links').children;assert.ok(links.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/replay.md')));
+  const {ids}=simulate();await flush();const r=snapshot.replayEvidence,panel=ids['#status'].children.find(x=>x.className==='benchmark replay-panel');assert.ok(panel);const cards=panel.children.find(x=>x.className==='replay-evidence-grid');assert.equal(cards.children.length,r.layouts.length);assert.deepEqual([r.omittedSnapshots,r.withheldAcks,r.resyncs,r.resyncTick,r.finalViewTick],[6,34,1,90,119]);const delivery=panel.children.find(x=>x.className==='replay-delivery-grid');assert.deepEqual(delivery.children.map(x=>x.children[0].textContent),['6 / 120',34,'Tick 90']);assert.ok(panel.children.some(x=>x.textContent===r.outcome));assert.ok(panel.children.some(x=>x.textContent===r.limitations));const links=panel.children.find(x=>x.className==='proof-links').children;assert.ok(links.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/replay.md')));
   const data={...snapshot,replayEvidence:{...snapshot.replayEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark replay-panel'));
 });
 
