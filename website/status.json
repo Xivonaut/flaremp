@@ -1,8 +1,8 @@
 {
-  "updated": "2026-11-25T06:35:24Z",
+  "updated": "2026-11-25T07:40:34Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 161,
-  "verification": "The exact core-head summary reports 161 Rust and 23 Node SDK/runtime/integrity/asset tests. The bounded read-only entity inspector is a local synthetic client precursor: one accepted view, exact visible-ID lookup and copied filtered pages of at most 64 rows. No exact-commit workflow run was observed; no production acceptance or milestone is verified.",
+  "verification": "The exact core-head summary reports 161 Rust and 23 Node SDK/runtime/integrity/asset tests. Trusted in-process reconnect grace is a bounded local fixture: suspension fails closed and resume begins on a fresh endpoint with a full snapshot. It is not network authentication, a public resume protocol or crash recovery. Exact-commit workflow run 45557708782 failed; no production acceptance or milestone is verified.",
   "milestones": [
     {
       "id": "M01",
@@ -98,10 +98,11 @@
   "coreCommit": "7a926e5d81ae5330229cf8fe18efb9501a337238",
   "roadmapBlob": "bbed44af66c35532026d5d084b2fc3b7cc57554a",
   "coreCi": {
-    "status": "not_observed",
-    "conclusion": null,
+    "status": "completed",
+    "conclusion": "failure",
+    "runId": "45557708782",
     "workflow": "Rust foundation",
-    "note": "No workflow run was returned for exact core commit 7a926e5d81ae5330229cf8fe18efb9501a337238 at 2026-11-25T06:35:24Z. This is not a successful check."
+    "note": "Exact-commit Rust foundation run 45557708782 completed with failure. This is not a successful check or milestone verification."
   },
   "localBenchmark": {
     "sourceCommit": "7a926e5d81ae5330229cf8fe18efb9501a337238",
@@ -304,6 +305,21 @@
     "available": "The human-readable local fixture output includes one synthetic remote player row. Cursors are tied to the accepted tick, own entity and filter and must be discarded when the view or connection changes.",
     "pending": "A graphical entity inspector and authorized role-scoped live server tooling.",
     "limitations": "No remote query, write path, hidden server entity access, history, engine visibility guarantee, real-game data or performance result. Aggregate JSON diagnostics remain unchanged and contain no entity rows."
+  },
+  "reconnectEvidence": {
+    "sourceCommit": "7a926e5d81ae5330229cf8fe18efb9501a337238",
+    "securityBlob": "7242e3e81b7ffd6848a67d1a150780bec0ca0b65",
+    "docsBlob": "28b38d85a1f4dfc7f596ecc22db56691db6f8f59",
+    "scope": "Trusted in-process local reconnect grace for one synthetic session. The server-owned world remains authoritative while the endpoint lifecycle changes.",
+    "maxGraceTicks": 300,
+    "states": [
+      "Active bounded endpoint",
+      "Suspended fail closed",
+      "Fresh full-snapshot resume"
+    ],
+    "resume": "The old mailbox stays closed, the sequence frontier is preserved and a fresh local endpoint starts from a full synthetic snapshot with reset presentation history.",
+    "pending": "Authenticated network resume requests and tokens, vetted encrypted transport, independent network reconnect and crash recovery.",
+    "limitations": "No socket, external identity proof, public protocol, authorization token, live network, crash recovery or production acceptance. The optional grace is at most 300 local ticks and is not an authentication window."
   },
   "securityEvidence": {
     "sourceCommit": "7a926e5d81ae5330229cf8fe18efb9501a337238",

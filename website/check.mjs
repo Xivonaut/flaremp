@@ -52,7 +52,7 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
     setAttribute(k,v){this.attrs[k]=v}
     addEventListener(k,fn){this.events[k]=fn}
   }
-  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
+  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
   const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
   const positions=['downtown','west'].map(d=>Object.assign(new Element('button'),{dataset:{position:d}}));
@@ -62,13 +62,14 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
   const diagnostics=['local','future'].map(d=>Object.assign(new Element('button'),{dataset:{diagnostics:d}}));
   const authorities=['intent','claim'].map(d=>Object.assign(new Element('button'),{dataset:{authority:d}}));
   const entityFilters=['all','players','objects'].map(d=>Object.assign(new Element('button'),{dataset:{entityFilter:d}}));
+  const reconnects=['connected','suspended','resumed'].map(d=>Object.assign(new Element('button'),{dataset:{reconnect:d}}));
   const versions=['match','conflict','future'].map(d=>Object.assign(new Element('button'),{dataset:{version:d}}));
   const versionValues=[new Element('span'),new Element('span')];
   const classes=new Set();
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
-  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
-  return {ids,buttons,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,versions,versionValues,classes};
+  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
+  return {ids,buttons,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,versions,versionValues,classes};
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -291,6 +292,17 @@ test('entity inspector concept filters only the documented accepted local view',
 test('entity inspector evidence is revision-pinned, bounded and rejects stale data',async()=>{
   const {ids}=simulate();await flush();const i=snapshot.entityInspectorEvidence,panel=ids['#status'].children.find(x=>x.className==='benchmark entity-inspector-panel');assert.ok(panel);assert.equal(i.viewCap,512);assert.equal(i.pageCap,64);assert.equal(i.tests,4);assert.equal(i.fixtureRemoteRows,1);assert.ok(panel.children.some(x=>x.textContent===i.limitations));assert.ok(panel.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/client-presentation.md')));
   const data={...snapshot,entityInspectorEvidence:{...snapshot.entityInspectorEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark entity-inspector-panel'));
+});
+
+test('local reconnect concept moves through fail-closed suspension and fresh resume',async()=>{
+  const {ids,reconnects}=simulate();await flush();reconnects[1].events.click();assert.equal(ids['#reconnect-stage'].dataset.state,'suspended');assert.equal(reconnects[1].attrs['aria-pressed'],'true');assert.equal(reconnects[0].attrs['aria-pressed'],'false');assert.match(ids['#reconnect-caption'].textContent,/cannot submit movement or receive replicas/);reconnects[2].events.click();assert.equal(ids['#reconnect-stage'].dataset.state,'resumed');assert.match(ids['#reconnect-caption'].textContent,/fresh endpoint begins with a full snapshot/);
+  assert.match(html,/Lose the signal/);assert.match(html,/OPTIONAL LOCAL GRACE/);assert.match(html,/≤ 300 TICKS/);assert.match(html,/NOT AN AUTH TOKEN/);assert.match(html,/ORIGINAL CONCEPT · TRUSTED IN-PROCESS FIXTURE · NO LIVE NETWORK/);
+  assert.match(css,/@keyframes reconnect-packet/);assert.match(css,/reconnect-stage\[data-state="suspended"\] \.reconnect-hold/);assert.match(css,/reconnect-stage\[data-state="resumed"\] \.reconnect-fresh/);assert.match(css,/\.pause-motion \.reconnect-stage \*/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.reconnect-stage \*/);
+});
+
+test('reconnect evidence is revision-pinned, bounded and rejects stale data',async()=>{
+  const {ids}=simulate();await flush();const r=snapshot.reconnectEvidence,panel=ids['#status'].children.find(x=>x.className==='benchmark reconnect-panel');assert.ok(panel);assert.equal(r.maxGraceTicks,300);assert.equal(r.states.length,3);assert.match(r.securityBlob,/^[a-f0-9]{40}$/);const states=panel.children.find(x=>x.className==='reconnect-evidence-grid');assert.deepEqual(states.children.map(x=>x.children[1].textContent),r.states);const links=panel.children.find(x=>x.className==='proof-links').children;assert.ok(links.some(x=>x.href?.endsWith(snapshot.coreCommit+'/SECURITY.md')));assert.ok(links.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/client-presentation.md')));assert.ok(panel.children.some(x=>x.textContent===r.limitations));
+  const data={...snapshot,reconnectEvidence:{...snapshot.reconnectEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark reconnect-panel'));
 });
 
 test('authority boundary separates bounded intent from rejected client claims',async()=>{

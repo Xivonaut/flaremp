@@ -404,6 +404,31 @@
 <span class="authority-label" aria-hidden="true">ORIGINAL CONCEPT · LOCAL FIXTURE BOUNDARY · NO LIVE NETWORK</span>
 </div>
 </section>
+<section class="reconnect-story" aria-labelledby="reconnect-story-title">
+<div class="reconnect-copy">
+<span class="badge">Local reconnect grace · trusted fixture</span>
+<h3 id="reconnect-story-title">Lose the signal.<br><em>Keep the truth.</em></h3>
+<p>The bounded local fixture can suspend a session, close the old mailbox and resume through a fresh endpoint. During suspension it accepts no movement, sends no replicas and releases dynamic leases.</p>
+<p class="bench-note">Resume starts with a full synthetic snapshot and fresh presentation state. This is not network authentication, a public reconnect protocol or crash recovery.</p>
+<div class="switcher" role="group" aria-label="Local reconnect concept state">
+<button type="button" class="control" data-reconnect="connected" aria-pressed="true">Connected</button>
+<button type="button" class="control" data-reconnect="suspended" aria-pressed="false">Suspended</button>
+<button type="button" class="control" data-reconnect="resumed" aria-pressed="false">Resumed</button>
+</div>
+<p id="reconnect-caption" class="demo-caption" aria-live="polite">Local fixture: one trusted in-process endpoint is active and bound to its synthetic session.</p>
+</div>
+<div class="reconnect-stage" id="reconnect-stage" data-state="connected" role="img" aria-label="Original animated website concept of a bounded trusted local reconnect moving from an active endpoint through fail-closed suspension to a fresh full-snapshot resume.">
+<div class="reconnect-sun" aria-hidden="true"></div><div class="reconnect-grid" aria-hidden="true"></div>
+<div class="reconnect-client" aria-hidden="true"><small>LOCAL CLIENT</small><strong>ENDPOINT</strong><span class="reconnect-epoch">EPOCH 01</span></div>
+<div class="reconnect-link" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
+<div class="reconnect-world" aria-hidden="true"><span class="reconnect-orbit"></span><small>AUTHORITATIVE WORLD</small><strong>SESSION BOUND</strong></div>
+<div class="reconnect-state reconnect-live" aria-hidden="true"><strong>ACTIVE</strong><span>BOUNDED QUEUES</span></div>
+<div class="reconnect-state reconnect-hold" aria-hidden="true"><strong>FAIL CLOSED</strong><span>NO INPUT · NO REPLICAS · LEASES RELEASED</span></div>
+<div class="reconnect-state reconnect-fresh" aria-hidden="true"><strong>FULL SNAPSHOT</strong><span>FRESH ENDPOINT · PRESENTATION RESET</span></div>
+<div class="reconnect-limit" aria-hidden="true"><span>OPTIONAL LOCAL GRACE</span><strong>≤ 300 TICKS</strong><b>NOT AN AUTH TOKEN</b></div>
+<span class="reconnect-label" aria-hidden="true">ORIGINAL CONCEPT · TRUSTED IN-PROCESS FIXTURE · NO LIVE NETWORK</span>
+</div>
+</section>
 <section class="entity-story" aria-labelledby="entity-story-title">
 <div class="entity-copy">
 <span class="badge">Local client inspector · read only</span>
