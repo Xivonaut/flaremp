@@ -266,6 +266,12 @@ test('creator section distinguishes all three planned package targets from avail
   assert.match(css,/creator-targets/);
 });
 
+test('release gates remain disabled placeholders without fictional downloads or server data',()=>{
+  assert.match(html,/class="release-gates"/);assert.match(html,/AWAITING VERIFICATION/);assert.match(html,/NO ARTIFACT PUBLISHED/);assert.match(html,/REGISTRY OFFLINE/);assert.match(html,/NO LIVE DATA/);assert.match(html,/no installer, launcher or production server package today/i);assert.match(html,/No listings, locations, ping values or player counts are connected yet/);
+  assert.equal((html.match(/class="release-disabled" disabled/g)||[]).length,2);assert.match(html,/Original browser-local concepts · no game integration · no live service · no public deployment/);
+  assert.match(css,/@keyframes release-orbit/);assert.match(css,/@keyframes radar-sweep/);assert.match(css,/\.pause-motion \.release-orbits/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.release-orbits/);
+});
+
 test('hero camera follows native scroll, coalesces frames, clamps and resets on motion pause',()=>{
   const code=script.slice(script.indexOf('// Natural-scroll'),script.indexOf('const dimension='));
   let top=0,paused=false;const frames=[],events={},vars={};const stage={offsetHeight:1600,getBoundingClientRect:()=>({top})},hero={offsetHeight:800,style:{setProperty:(k,v)=>vars[k]=Number(v)}};
