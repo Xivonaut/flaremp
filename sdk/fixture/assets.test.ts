@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { AssetCatalog, AssetReceiver, LocalAssetCache, VerifiedAsset, loadLocalAsset, CHUNK_BYTES, MAX_ASSET_BYTES, MAX_ASSETS, MAX_CATALOG_BYTES, MAX_TRANSFERS } from "./assets.ts";
+import { encodeAssetCatalog, verifySignedAssetCatalog, MAX_SIGNED_CATALOG_BYTES } from "./signed-assets.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -25,6 +26,81 @@ async function setup(t: TestContext) {
     await writeFile(source, bytes);
     return { root, cacheRoot, bytes, item, catalog, source, cache: new LocalAssetCache(cacheRoot, catalog), receiver: new AssetReceiver(catalog) };
 }
+
+test("signed local catalog authenticates exact canonical asset pins and supports verified cache", async (t) => {
+    const { item, bytes, cacheRoot, source } = await setup(t);
+    const alias = { ...item, id: "alias" };
+    const pin = { id: "original-fixture", revision: 2 };
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    const canonical = encodeAssetCatalog(pin, new AssetCatalog([item, alias]));
+    assert.deepEqual(canonical, encodeAssetCatalog(pin, new AssetCatalog([alias, item])));
+    const signature = sign(null, canonical, privateKey);
+    const catalog = verifySignedAssetCatalog(canonical, signature, publicKey, pin);
+    assert.deepEqual(catalog.entries(), [alias, item]);
+    canonical.fill(0);
+    signature.fill(0);
+    const cache = new LocalAssetCache(cacheRoot, catalog);
+    assert.deepEqual(await loadLocalAsset(catalog, cache, new AssetReceiver(catalog), item.id, source), { source: "local", bytes });
+    assert.deepEqual(await cache.read(alias.id), bytes);
+    assert.equal((await cache.audit()).verifiedBytes, bytes.length);
+});
+
+test("signed catalog rejects tampering, wrong trust anchor, identity and revision", () => {
+    const pin = { id: "original-fixture", revision: 2 };
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    const wrong = generateKeyPairSync("ed25519").publicKey;
+    const item = spec("asset", data(8));
+    const canonical = encodeAssetCatalog(pin, new AssetCatalog([item]));
+    const signature = sign(null, canonical, privateKey);
+    const mutation = Buffer.from(canonical);
+    mutation[mutation.length - 2] ^= 1;
+    assert.throws(() => verifySignedAssetCatalog(mutation, signature, publicKey, pin), /signature/);
+    const badSignature = Buffer.from(signature); badSignature[0] ^= 1;
+    assert.throws(() => verifySignedAssetCatalog(canonical, badSignature, publicKey, pin), /signature/);
+    assert.throws(() => verifySignedAssetCatalog(canonical, signature, wrong, pin), /signature/);
+    assert.throws(() => verifySignedAssetCatalog(canonical, signature, privateKey, pin), /public key/);
+    assert.throws(() => verifySignedAssetCatalog(canonical, signature, generateKeyPairSync("x25519").publicKey, pin), /public key/);
+    assert.throws(() => verifySignedAssetCatalog(canonical, signature, publicKey, { ...pin, revision: 3 }), /revision/);
+    assert.throws(() => verifySignedAssetCatalog(canonical, signature, publicKey, { ...pin, id: "other" }), /identity/);
+    assert.throws(() => verifySignedAssetCatalog(canonical, signature.subarray(1), publicKey, pin), /bounds/);
+    assert.throws(() => verifySignedAssetCatalog(Buffer.alloc(MAX_SIGNED_CATALOG_BYTES+1), signature, publicKey, pin), /bounds/);
+});
+
+test("even correctly signed malformed or noncanonical catalogs are rejected", () => {
+    const pin = { id: "original-fixture", revision: 1 };
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    const digest = spec("asset", data(8)).sha256;
+    const header = "FLARE-ASSET-CATALOG/1\noriginal-fixture\n1\n";
+    const records = [
+        "", `asset 08 ${digest}\n`, `asset 8 ${digest}\r\n`,
+        `asset 8 ${digest}\nasset 8 ${digest}\n`,
+        `z 8 ${digest}\na 8 ${digest}\n`,
+        `asset 8 ${digest}\nother 9 ${digest}\n`,
+        `asset 8 ${digest}`, `asset 8 ${digest.toUpperCase()}\n`,
+        `../asset 8 ${digest}\n`, `asset 8 ${digest}\n\n`,
+        Array.from({length:MAX_ASSETS+1}, (_, i) => `a${i} 8 ${digest}\n`).join(""),
+    ];
+    for (const record of records) {
+        const bytes = Buffer.from(header + record);
+        assert.throws(() => verifySignedAssetCatalog(bytes, sign(null, bytes, privateKey), publicKey, pin));
+    }
+    assert.throws(() => encodeAssetCatalog({ ...pin, revision: 0 }, new AssetCatalog([spec("asset", data(8))])), /revision/);
+});
+
+test("maximum signed catalog stays bounded and round trips", () => {
+    const pin = { id: "a".repeat(48), revision: 0xffff_ffff };
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    const catalog = new AssetCatalog(Array.from({length: MAX_ASSETS}, (_, i) => ({
+        id: "a".repeat(46) + String(i).padStart(2,"0"),
+        length: MAX_CATALOG_BYTES / MAX_ASSETS,
+        sha256: String(i).padStart(64,"0"),
+    })));
+    const encoded = encodeAssetCatalog(pin, catalog);
+    assert.ok(encoded.length <= MAX_SIGNED_CATALOG_BYTES);
+    const verified = verifySignedAssetCatalog(encoded, sign(null, encoded, privateKey), publicKey, pin);
+    assert.equal(verified.entries().length, MAX_ASSETS);
+    assert.equal(verified.declaredBytes, MAX_CATALOG_BYTES);
+});
 
 test("catalog enforces exact digest, portable identifiers and aggregate limits", () => {
     const bytes = data(10);

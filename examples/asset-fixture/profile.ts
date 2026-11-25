@@ -1,10 +1,11 @@
 /** Reproducible original local binary fixture, no copyrighted assets or network. */
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { AssetCatalog, AssetReceiver, LocalAssetCache, loadLocalAsset, CHUNK_BYTES, type AssetSpec } from "../../sdk/fixture/assets.ts";
+import { encodeAssetCatalog, verifySignedAssetCatalog } from "../../sdk/fixture/signed-assets.ts";
 
 const root = await mkdtemp(join(tmpdir(),"flare-asset-profile-"));
 const assetCount = 8;
@@ -26,7 +27,18 @@ try {
         specs.push({id,length,sha256:createHash("sha256").update(bytes).digest("hex")});
         await writeFile(join(source,`${id}.bin`),bytes,{flag:"wx"});
     }
-    const catalog = new AssetCatalog(specs);
+    const pin = { id: "synthetic-profile", revision: 1 };
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519"); // ephemeral local fixture only
+    const manifest = encodeAssetCatalog(pin, new AssetCatalog(specs));
+    const signature = sign(null, manifest, privateKey);
+    const signatureSamples: number[] = [];
+    const catalog = verifySignedAssetCatalog(manifest, signature, publicKey, pin);
+    for (let i = 0; i < 100; i++) {
+        const start = performance.now();
+        const verified = verifySignedAssetCatalog(manifest, signature, publicKey, pin);
+        signatureSamples.push(performance.now()-start);
+        assert.deepEqual(verified.entries(), catalog.entries());
+    }
     const receiver = new AssetReceiver(catalog);
     const cache = new LocalAssetCache(cacheRoot,catalog);
     const empty = await cache.audit();
@@ -59,4 +71,5 @@ try {
     for(const [mode,samples] of [["cold",cold],["warm",warm]] as const) console.log(`${mode} samples=${samples.length} p50_ms=${percentile(samples,50)} p95_ms=${percentile(samples,95)} p99_ms=${percentile(samples,99)} total_ms=${samples.reduce((a,b)=>a+b,0).toFixed(3)}`);
     console.log(`cache_hits=${warm.length}/${warm.length} skips_source=true; local filesystem/verification only; no network or engine`);
     console.log(`cache_audit entries=${audit.entries.length} verified_bytes=${audit.verifiedBytes} missing_bytes=${audit.missingBytes} unusable_bytes=${audit.unusableBytes} elapsed_ms=${auditMs.toFixed(3)}`);
+    console.log(`signed_catalog bytes=${manifest.length} samples=${signatureSamples.length} p50_ms=${percentile(signatureSamples,50)} p95_ms=${percentile(signatureSamples,95)} p99_ms=${percentile(signatureSamples,99)}`);
 } finally { await rm(root,{recursive:true,force:true}); }

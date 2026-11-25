@@ -163,6 +163,10 @@ flowchart TD
 
 **Decision:** inspect only trusted catalog digests, grouped by content, sequentially through the existing verified read path with one exclusive cache operation. Distinguish absent from unusable entries (including I/O errors); report immutable statuses and expected-byte totals without paths, retained buffers, discovery or repair. **Acceptance:** alias deduplication, mixed verified/missing/corrupt/nonregular state, unrelated-file preservation, concurrent rejection, fresh revalidation and an empty-to-warm original 4 MiB local profile. **Consequences:** no native integration, filesystem-wide quota, atomic audit snapshot, repair or production asset verification guarantee. See [asset fixture](asset-streaming.md).
 
+## ADR-036 — Optional original local signed asset catalog
+
+**Decision:** use standard Node Ed25519 verification over a capped canonical ASCII catalog with a domain marker, exact independently pinned catalog identity/revision and sorted exact asset records. Accept a separately trusted public KeyObject only; validate the signature before parsing and reuse existing catalog limits and cache integrity checks. **Acceptance:** valid signed catalog reaches local cache, tampered bytes/signature and wrong key/pin are rejected, correctly signed malformed/noncanonical records fail, maximum catalog round trips, 100 local verification samples. **Consequences:** no native trust enforcement, key distribution, revocation, persistent anti-rollback, signed package installation or launcher update. Unsigned trusted local fixture path remains separate. See [asset fixture](asset-streaming.md).
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

@@ -365,3 +365,7 @@ All 128 clients observed a view, no ingress pressure, six closed submissions dur
 ### 2026-11-25 — Read-only catalog cache audit (Linux)
 
 One local `node examples/asset-fixture/profile.ts` run (Node 24.22.3): eight original 512 KiB assets, 4,194,304 verified bytes, 256 cold chunks, 24/24 warm cache hits; missing/unusable bytes zero at final audit. Cold P50/P95/P99 5.554/8.147/8.147 ms (8 samples); warm 3.328/3.840/6.164 ms (24 samples). The single complete audit took 6.880 ms. This measures sequential local filesystem and hashing only, not native client, rendering, network, server tick or production throughput. No new Rust profile was run for this increment.
+
+### 2026-11-25 — Optional signed catalog verification (Linux)
+
+With Node 24.22.3, the original eight-asset local profile used a 714-byte canonical catalog and an ephemeral Ed25519 key pair. 100 verification samples (signature check, parse, validate and canonical round trip) yielded P50/P95/P99 0.171/0.271/0.566 ms. The resulting catalog verified 4,194,304 content bytes, 24/24 warm hits, zero missing/unusable bytes; final audit 11.995 ms. Cold P50/P95/P99 8.257/27.968/27.968 ms (8 samples); warm 1.526/4.817/5.051 ms (24 samples). This is one local Node run, with shared-host variance, no real transport, native integration, renderer, disk-wide quota or server tick performance claim. No Rust profile rerun.
