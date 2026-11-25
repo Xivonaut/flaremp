@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-25T10:29:03Z",
+  "updated": "2026-11-25T11:30:00Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 168,
   "verification": "The exact core-head summary reports 168 Rust and 23 Node SDK/runtime/integrity/asset tests. A fixed-memory paced summary completed 600 local synthetic ticks in each layout with zero observed deadline overruns; its bounded capacity is not an achieved 72-hour soak, memory trend or production acceptance. Exact-commit workflow run 45591466346 failed; no milestone is verified.",
@@ -428,3 +428,4 @@
     }
   }
 }
+

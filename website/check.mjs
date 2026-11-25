@@ -8,6 +8,7 @@ const html=read('index.html');
 const snapshot=JSON.parse(read('status.json'));
 const script=read('site.js');
 const css=read('site.css');
+const evidenceCss=read('evidence.css');
 
 test('status snapshot has unique, explicit milestones and revision evidence',()=>{
   assert.equal(snapshot.milestones.length,15);
@@ -27,6 +28,7 @@ test('navigation targets exist and motion fallback is present',()=>{
   for(const link of html.matchAll(/href="#([^"]+)"/g))assert.ok(ids.includes(link[1]),link[1]);
   assert.match(css,/prefers-reduced-motion/);
   assert.match(html,/<link rel="stylesheet" href="\.\/site\.css">/);
+  assert.match(html,/<link rel="stylesheet" href="\.\/evidence\.css">/);
   assert.match(html,/<script src="\.\/site\.js" defer><\/script>/);
   assert.match(html,/No affiliation with Rockstar Games/);
   assert.doesNotMatch(html,/<(?:script|img)[^>]+(?:src)="https?:\/\//i);
@@ -418,3 +420,17 @@ test('fixed-memory paced evidence is revision-pinned and distinguishes capacity 
   const {ids}=simulate();await flush();const s=snapshot.soakEvidence,panel=ids['#status'].children.find(x=>x.className==='benchmark soak-panel');assert.ok(panel);assert.equal(s.ticks,600);assert.equal(s.maxTicks,7776000);assert.equal(s.histogramBuckets,1002);assert.deepEqual(s.layouts.map(x=>[x.layout,x.p99UpperMs,x.overruns]),[['Distributed',9.5,0],['Clustered',17.7,0]]);const cards=panel.children.find(x=>x.className==='soak-evidence-grid');assert.equal(cards.children.length,2);assert.ok(panel.children.some(x=>x.textContent===s.limitations));assert.ok(panel.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/performance.md')));
   const data={...snapshot,soakEvidence:{...snapshot.soakEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark soak-panel'));
 });
+
+test('evidence signal separates reported fixtures, failed exact CI and verified gates',async()=>{
+  const {ids}=simulate();await flush();
+  const journey=ids['#status'].children.find(x=>x.className==='evidence-journey');
+  assert.ok(journey);assert.equal(journey.attrs['aria-labelledby'],'evidence-journey-title');assert.equal(journey.children[0].children[0].children[1].id,'evidence-journey-title');
+  const rail=journey.children.find(x=>x.className==='evidence-rail');assert.equal(rail.children.length,3);
+  assert.equal(rail.children[0].children[1].textContent,snapshot.localTests+' Rust tests reported');
+  assert.equal(rail.children[1].dataset.state,snapshot.coreCi.conclusion||snapshot.coreCi.status);
+  assert.match(rail.children[1].children[2].textContent,new RegExp(snapshot.coreCommit.slice(0,7)));
+  assert.equal(rail.children[2].children[1].textContent,snapshot.milestones.filter(x=>x.status==='verified').length+' milestones');
+  assert.match(journey.children.at(-1).textContent,/LOCAL FIXTURE ≠ VERIFIED RELEASE/);
+  assert.match(evidenceCss,/@keyframes evidence-scan/);assert.match(evidenceCss,/\.pause-motion \.evidence-rail::before/);assert.match(evidenceCss,/prefers-reduced-motion:reduce\)\{\.evidence-rail::before/);
+});
+
