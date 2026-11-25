@@ -44,6 +44,7 @@ export class AssetCatalog {
         if (!spec) throw new Error("asset not in trusted catalog");
         return spec;
     }
+    entries(): readonly AssetSpec[] { return Object.freeze([...this.#specs.values()]); }
 }
 
 export class VerifiedAsset {
@@ -138,6 +139,21 @@ async function regular(path: string, length: number): Promise<void> {
     if (!info.isFile() || info.size !== length) throw new Error("asset file type or length rejected");
 }
 
+export type CacheAuditStatus = "verified" | "missing" | "unusable";
+export interface CacheAuditEntry {
+    readonly sha256: string;
+    readonly length: number;
+    readonly ids: readonly string[];
+    readonly status: CacheAuditStatus;
+}
+export interface CacheAudit {
+    readonly entries: readonly CacheAuditEntry[];
+    readonly declaredUniqueBytes: number;
+    readonly verifiedBytes: number;
+    readonly missingBytes: number;
+    readonly unusableBytes: number;
+}
+
 /** Dedicated operator-controlled directory for ONE reviewed catalog. No scan or overwrite. */
 export class LocalAssetCache {
     #root: string;
@@ -176,6 +192,31 @@ export class LocalAssetCache {
     async read(id: string): Promise<Buffer | undefined> {
         const spec = this.#catalog.spec(id);
         return this.#exclusive(() => this.#read(spec));
+    }
+    /** Read-only, bounded inspection of known content; never scan or repair the directory. */
+    async audit(): Promise<CacheAudit> {
+        return this.#exclusive(async () => {
+            const unique = new Map<string, { spec: AssetSpec; ids: string[] }>();
+            for (const spec of this.#catalog.entries()) {
+                const entry = unique.get(spec.sha256);
+                if (entry) entry.ids.push(spec.id);
+                else unique.set(spec.sha256, { spec, ids: [spec.id] });
+            }
+            const entries: CacheAuditEntry[] = [];
+            const bytes = { verified: 0, missing: 0, unusable: 0 };
+            for (const { spec, ids } of unique.values()) {
+                let status: CacheAuditStatus;
+                try { status = await this.#read(spec) ? "verified" : "missing"; }
+                catch { status = "unusable"; }
+                bytes[status] += spec.length;
+                entries.push(Object.freeze({ sha256: spec.sha256, length: spec.length, ids: Object.freeze(ids), status }));
+            }
+            return Object.freeze({
+                entries: Object.freeze(entries),
+                declaredUniqueBytes: bytes.verified + bytes.missing + bytes.unusable,
+                verifiedBytes: bytes.verified, missingBytes: bytes.missing, unusableBytes: bytes.unusable,
+            });
+        });
     }
     /** Exclusive atomic publication via hard link; a corrupt existing entry is never overwritten. */
     async put(id: string, asset: VerifiedAsset): Promise<"stored" | "hit"> {

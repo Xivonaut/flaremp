@@ -29,6 +29,9 @@ try {
     const catalog = new AssetCatalog(specs);
     const receiver = new AssetReceiver(catalog);
     const cache = new LocalAssetCache(cacheRoot,catalog);
+    const empty = await cache.audit();
+    assert.equal(empty.missingBytes,catalog.declaredBytes);
+    assert.equal(empty.verifiedBytes + empty.unusableBytes,0);
     const cold: number[] = [], warm: number[] = [];
     for(const spec of specs) {
         const start = performance.now();
@@ -46,7 +49,14 @@ try {
         assert.equal(result.bytes.length,length);
     }
     assert.deepEqual(receiver.stats(),{active:0,reservedBytes:0});
+    const auditStart = performance.now();
+    const audit = await reopened.audit();
+    const auditMs = performance.now()-auditStart;
+    assert.equal(audit.verifiedBytes,catalog.declaredBytes);
+    assert.equal(audit.entries.length,assetCount);
+    assert.equal(audit.missingBytes + audit.unusableBytes,0);
     console.log(`original local asset fixture assets=${assetCount} bytes=${catalog.declaredBytes} chunk_bytes=${CHUNK_BYTES} cold_chunks=${assetCount*length/CHUNK_BYTES}`);
     for(const [mode,samples] of [["cold",cold],["warm",warm]] as const) console.log(`${mode} samples=${samples.length} p50_ms=${percentile(samples,50)} p95_ms=${percentile(samples,95)} p99_ms=${percentile(samples,99)} total_ms=${samples.reduce((a,b)=>a+b,0).toFixed(3)}`);
     console.log(`cache_hits=${warm.length}/${warm.length} skips_source=true; local filesystem/verification only; no network or engine`);
+    console.log(`cache_audit entries=${audit.entries.length} verified_bytes=${audit.verifiedBytes} missing_bytes=${audit.missingBytes} unusable_bytes=${audit.unusableBytes} elapsed_ms=${auditMs.toFixed(3)}`);
 } finally { await rm(root,{recursive:true,force:true}); }

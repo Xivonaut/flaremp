@@ -185,3 +185,48 @@ test("caller catalog mismatch cannot activate a different receiver/cache pin", a
     assert.deepEqual(await readdir(cacheRoot),[]);
     assert.deepEqual(receiver.stats(),{active:0,reservedBytes:0});
 });
+
+test("audit distinguishes known verified, missing and unusable bytes without repair or discovery", async (t) => {
+    const { bytes, item, cacheRoot } = await setup(t);
+    const absent = spec("absent", data(17, 1));
+    const corrupt = spec("corrupt", data(25, 2));
+    const nonregular = spec("nonregular", data(9, 3));
+    const catalog = new AssetCatalog([item, { ...item, id: "alias" }, absent, corrupt, nonregular]);
+    const cache = new LocalAssetCache(cacheRoot, catalog);
+    await cache.put(item.id, new VerifiedAsset(item, bytes));
+    const damaged = Buffer.alloc(corrupt.length);
+    const corruptPath = join(cacheRoot, `sha256-${corrupt.sha256}.bin`);
+    await writeFile(corruptPath, damaged);
+    await mkdir(join(cacheRoot, `sha256-${nonregular.sha256}.bin`));
+    await writeFile(join(cacheRoot, "unrelated.bin"), data(27));
+    const before = (await readdir(cacheRoot)).sort();
+    const report = await cache.audit();
+    assert.deepEqual(report, {
+        entries: [
+            { sha256: item.sha256, length: item.length, ids: [item.id, "alias"], status: "verified" },
+            { sha256: absent.sha256, length: absent.length, ids: [absent.id], status: "missing" },
+            { sha256: corrupt.sha256, length: corrupt.length, ids: [corrupt.id], status: "unusable" },
+            { sha256: nonregular.sha256, length: nonregular.length, ids: [nonregular.id], status: "unusable" },
+        ],
+        declaredUniqueBytes: item.length + absent.length + corrupt.length + nonregular.length,
+        verifiedBytes: item.length, missingBytes: absent.length, unusableBytes: corrupt.length + nonregular.length,
+    });
+    assert.ok(Object.isFrozen(report) && Object.isFrozen(report.entries) && Object.isFrozen(report.entries[0].ids));
+    assert.ok(Object.isFrozen(catalog.entries()) && Object.isFrozen(catalog.entries()[0]));
+    assert.deepEqual((await readdir(cacheRoot)).sort(), before);
+    assert.deepEqual(await readFile(corruptPath), damaged);
+    assert.deepEqual(await cache.read("alias"), bytes);
+});
+
+test("audit excludes concurrent work and revalidates rather than retaining a verified flag", async (t) => {
+    const { bytes, item, cacheRoot, cache } = await setup(t);
+    const pending = cache.audit();
+    await assert.rejects(cache.read(item.id), /busy/);
+    await assert.rejects(cache.audit(), /busy/);
+    assert.equal((await pending).missingBytes, bytes.length);
+    await cache.put(item.id, new VerifiedAsset(item, bytes));
+    assert.equal((await cache.audit()).verifiedBytes, bytes.length);
+    await writeFile(join(cacheRoot, `sha256-${item.sha256}.bin`), Buffer.alloc(bytes.length));
+    assert.equal((await cache.audit()).unusableBytes, bytes.length);
+    await assert.rejects(cache.read(item.id), /integrity/);
+});

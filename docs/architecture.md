@@ -159,6 +159,10 @@ flowchart TD
 
 **Problem:** per-tick/per-client latency histories are bounded for a short profile but grow proportionally to runtime, making them unsuitable for a 72-hour target. **Decision:** a distinct opt-in `Host::run_summary` reuses the same 30 Hz deadline scheduler with two fixed 100 µs histogram bucket arrays through 100 ms, explicit overflow, exact max/count, and nearest-rank upper bounds. Accept 1–7,776,000 ticks; no checkpoint worker or per-tick trace. The summary harness keeps only aggregate encoded-byte/outcome counters and one last accepted tick per client, without per-client arrival history. **Acceptance:** bucket boundaries, overflow vs empty, nearest rank at 100,000 observations, fixed storage, valid run/stop/limit tests and both 128/10,000 paced layouts. **Consequences:** percentile *upper bounds*, not exact sample values; no tick-to-view latency in summary mode; regular exact short profile remains unchanged; this is a bounded evidence path, not a completed 72-hour soak or production memory proof.
 
+## ADR-035 — Read-only bounded local cache catalog audit
+
+**Decision:** inspect only trusted catalog digests, grouped by content, sequentially through the existing verified read path with one exclusive cache operation. Distinguish absent from unusable entries (including I/O errors); report immutable statuses and expected-byte totals without paths, retained buffers, discovery or repair. **Acceptance:** alias deduplication, mixed verified/missing/corrupt/nonregular state, unrelated-file preservation, concurrent rejection, fresh revalidation and an empty-to-warm original 4 MiB local profile. **Consequences:** no native integration, filesystem-wide quota, atomic audit snapshot, repair or production asset verification guarantee. See [asset fixture](asset-streaming.md).
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

@@ -16,6 +16,10 @@ Every read verifies exact size and SHA-256 before returning bytes. Nonregular/di
 
 `loadLocalAsset` first reads and verifies the cache, so a hit needs no source file. A miss uses the explicit trusted local source path, validates its file type/length, reads sequential chunks asynchronously, checks the full digest, publishes and returns a verified copy. An interrupted or corrupted source cannot publish; a mismatched caller/receiver/cache catalog cannot satisfy the caller's pin. Async filesystem calls are outside the Rust tick; hashing is synchronous Node CPU work over bounded buffers. No actual network bandwidth rate/pacing, compression, deduplicated transfer scheduling across clients or signed remote manifest yet.
 
+## Bounded catalog audit
+
+`LocalAssetCache.audit()` exclusively and sequentially revalidates each unique catalog digest using the same exact size/hash read path. The immutable report contains digest, expected length, associated IDs and status (`verified`, `missing`, or `unusable`), with unique expected-byte totals for each status. Aliases count once; entries follow first catalog occurrence. Missing means the known entry was absent at the initial file check; unusable includes invalid type, length, content or I/O errors. Root validation and concurrent-use violations reject the audit. No directory listing, repair, mutation, path disclosure or retained verification state. The declared 64-ID/16 MiB bound limits inspection work, with at most one asset read at a time. The report is a local observation, not a filesystem-wide quota or an atomic guarantee of future availability. Activation still requires a fresh verified read.
+
 ## Local evidence
 
 ```sh
@@ -24,5 +28,7 @@ node examples/asset-fixture/profile.ts
 ```
 
 The profile generates eight original 512 KiB deterministic byte patterns, pins their hashes from that original generator and transfers them through the real local filesystem into a temporary dedicated cache. Three subsequent warm passes use the cache with a nonexistent source path. Tests cover malformed offsets/lengths/IDs, duplicate/reordered chunks, incomplete/cancelled transfers, hash mismatch, reservation pressure, cache corruption, nonregular entries, deduplication and competing publication. See [measured local results](performance.md). No production cache/asset throughput or GPU claim.
+
+The audit tests cover aliases, missing and same-size corrupt files, nonregular entries, unrelated files, immutable results, concurrent rejection and fresh verification after modification. The profile also checks the empty and fully populated catalog and records one local audit elapsed sample.
 
 Next gates: vetted in-process Rust digest verification, native cache/worker and explicit resource association with entity jobs; bounded authenticated transport requests, byte pacing/backpressure, cancellation and integrity across sessions; immutable signed manifest/package provenance and rollback; global persistent cache eviction/recovery limits; licensed/original engine assets only after an authorized integration. The existing local SDK exact-byte fixture lock is separate ([SDK](sdk.md)).

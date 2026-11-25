@@ -361,3 +361,7 @@ Unchanged 300-tick unpaced server profile at 128/10,000: distributed P50/P95/P99
 | Latest observed ticks min–max | 599–599 | 599–600 |
 
 All 128 clients observed a view, no ingress pressure, six closed submissions during clustered shutdown. Final snapshots may remain unobserved because shutdown closes the channels. Peak Linux RSS across both sequential layouts in one process: 173,604 KiB (Python `getrusage(RUSAGE_CHILDREN)` wrapping the release executable directly), includes host + 128 client views; not server-only, no RSS trend or leak claim. Both P99 upper bounds below 25 ms for these samples, zero observed deadline overruns. Longer controlled/dedicated hardware runs, memory trends, real transport and full 72-hour acceptance still required.
+
+### 2026-11-25 — Read-only catalog cache audit (Linux)
+
+One local `node examples/asset-fixture/profile.ts` run (Node 24.22.3): eight original 512 KiB assets, 4,194,304 verified bytes, 256 cold chunks, 24/24 warm cache hits; missing/unusable bytes zero at final audit. Cold P50/P95/P99 5.554/8.147/8.147 ms (8 samples); warm 3.328/3.840/6.164 ms (24 samples). The single complete audit took 6.880 ms. This measures sequential local filesystem and hashing only, not native client, rendering, network, server tick or production throughput. No new Rust profile was run for this increment.
