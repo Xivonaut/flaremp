@@ -26,6 +26,18 @@ if(stage&&hero&&typeof window.requestAnimationFrame==='function'){
   motion.addEventListener('click',scheduleHero);reduceMotion.addEventListener('change',scheduleHero);scheduleHero();
 }
 const dimension=document.querySelector('#dimension-demo');
+// Browser-local architecture walkthrough; it sends no input and reads no server state.
+const tickJourney=document.querySelector('#tick-journey');
+if(tickJourney){
+  const buttons=[...document.querySelectorAll('[data-tick-step]')];
+  const descriptions={
+    intent:'Local presentation fixture: the client submits bounded sequenced movement axes, never an authoritative position.',
+    validate:'Local server fixture: length, version, permissions, finite values, freshness and rate must pass before world mutation.',
+    replicate:'Local streaming fixture: dimension and spatial interest select a bounded snapshot for the accepted client view.',
+    present:'Local headless client fixture: only accepted authoritative state reaches presentation; no renderer or game integration exists.'
+  };
+  for(const button of buttons)button.addEventListener('click',()=>{const key=button.dataset.tickStep;if(!Object.prototype.hasOwnProperty.call(descriptions,key))return;tickJourney.dataset.step=key;for(const candidate of buttons)candidate.setAttribute('aria-pressed',String(candidate===button));document.querySelector('#tick-caption').textContent=descriptions[key]});
+}
 // Browser-local creator illustration; never loads packages or executes user code.
 const blueprint=document.querySelector('#creator-blueprint');
 if(blueprint){

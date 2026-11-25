@@ -9,6 +9,7 @@ const snapshot=JSON.parse(read('status.json'));
 const script=read('site.js');
 const css=read('site.css');
 const evidenceCss=read('evidence.css');
+const technologyCss=read('technology.css');
 
 test('status snapshot has unique, explicit milestones and revision evidence',()=>{
   assert.equal(snapshot.milestones.length,15);
@@ -29,6 +30,7 @@ test('navigation targets exist and motion fallback is present',()=>{
   assert.match(css,/prefers-reduced-motion/);
   assert.match(html,/<link rel="stylesheet" href="\.\/site\.css">/);
   assert.match(html,/<link rel="stylesheet" href="\.\/evidence\.css">/);
+  assert.match(html,/<link rel="stylesheet" href="\.\/technology\.css">/);
   assert.match(html,/<script src="\.\/site\.js" defer><\/script>/);
   assert.match(html,/No affiliation with Rockstar Games/);
   assert.doesNotMatch(html,/<(?:script|img)[^>]+(?:src)="https?:\/\//i);
@@ -46,6 +48,15 @@ test('cinematic title and client/server simulations stay explicitly conceptual',
   assert.match(css,/\.pause-motion \*::after/);
 });
 
+test('local tick journey separates intent, authority, streaming and presentation',async()=>{
+  const {ids,tickSteps}=simulate();await flush();
+  assert.match(html,/One tick\.<br><em>Four truths\.<\/em>/);assert.match(html,/NO SOCKET · NO RENDERER · NO GAME DATA/);
+  tickSteps[1].events.click();assert.equal(ids['#tick-journey'].dataset.step,'validate');assert.equal(tickSteps[1].attrs['aria-pressed'],'true');assert.match(ids['#tick-caption'].textContent,/before world mutation/);
+  tickSteps[2].events.click();assert.equal(ids['#tick-journey'].dataset.step,'replicate');assert.match(ids['#tick-caption'].textContent,/dimension and spatial interest/);
+  tickSteps[3].events.click();assert.equal(ids['#tick-journey'].dataset.step,'present');assert.equal(tickSteps[2].attrs['aria-pressed'],'false');assert.match(ids['#tick-caption'].textContent,/no renderer or game integration/);
+  assert.match(technologyCss,/@keyframes tick-packet/);assert.match(technologyCss,/@keyframes tick-packet-vertical/);assert.match(technologyCss,/\.pause-motion \.tick-link i/);assert.match(technologyCss,/prefers-reduced-motion:reduce\)\{\.tick-link i/);
+});
+
 function simulate({failure=false,reduced=false,data=snapshot}={}){
   class Element{
     constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.attrs={};this.events={};this.style={};}
@@ -54,8 +65,9 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
     setAttribute(k,v){this.attrs[k]=v}
     addEventListener(k,fn){this.events[k]=fn}
   }
-  const ids=Object.fromEntries(['#motion-toggle','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#soak-concept','#soak-stage','#soak-caption','#soak-p99','#soak-max','#soak-overruns','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
+  const ids=Object.fromEntries(['#motion-toggle','#tick-journey','#tick-caption','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#soak-concept','#soak-stage','#soak-caption','#soak-p99','#soak-max','#soak-overruns','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
   const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
+  const tickSteps=['intent','validate','replicate','present'].map(d=>Object.assign(new Element('button'),{dataset:{tickStep:d}}));
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
   const positions=['downtown','west'].map(d=>Object.assign(new Element('button'),{dataset:{position:d}}));
   const syncs=['predict','reconcile','interpolate'].map(d=>Object.assign(new Element('button'),{dataset:{sync:d}}));
@@ -73,8 +85,8 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
   const classes=new Set();
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
-  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-asset-stage]'?assetStages:s==='[data-replay-mode]'?replayModes:s==='[data-soak-layout]'?soakLayouts:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
-  return {ids,buttons,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,assetStages,replayModes,soakLayouts,versions,versionValues,classes};
+  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-tick-step]'?tickSteps:s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-asset-stage]'?assetStages:s==='[data-replay-mode]'?replayModes:s==='[data-soak-layout]'?soakLayouts:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
+  return {ids,buttons,tickSteps,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,assetStages,replayModes,soakLayouts,versions,versionValues,classes};
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
