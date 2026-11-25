@@ -8,6 +8,7 @@ import { AssetCatalog, AssetReceiver, LocalAssetCache, loadLocalAsset, CHUNK_BYT
 import { encodeAssetCatalog, verifySignedAssetCatalog } from "../../sdk/fixture/signed-assets.ts";
 import { LocalAssetJobs } from "../../sdk/fixture/asset-jobs.ts";
 import { LocalAssetDemand } from "../../sdk/fixture/asset-demand.ts";
+import { LocalAssetScene } from "../../sdk/fixture/asset-scene.ts";
 
 const root = await mkdtemp(join(tmpdir(),"flare-asset-profile-"));
 const assetCount = 8;
@@ -121,4 +122,29 @@ try {
             console.log(`asset_demand_batch mode=${mode} consumers=${completion.length} groups=${peak.groups} delivery_bytes=${peak.reservedDeliveryBytes} job_bytes=${peak.jobs.reservedBytes} p50_completion_ms=${percentile(completion,50)} p95_completion_ms=${percentile(completion,95)} p99_completion_ms=${percentile(completion,99)}`);
         }
     } finally { await demand.close(); }
+
+    const sceneRoot = join(root,"scene-cache");
+    await mkdir(sceneRoot);
+    const scene = new LocalAssetScene(sceneRoot,catalog,new Map(specs.map(s=>[s.id,join(source,`${s.id}.bin`)])));
+    try {
+        const start = performance.now();
+        const readiness: number[] = [];
+        const requests = Array.from({length:16},(_,i)=>scene.request(i+1,specs[i%4].id));
+        assert.deepEqual(scene.stats(),{pending:16,resident:0,uniqueContents:4,reservedBytes:4*length,residentBytes:0,closed:false});
+        await Promise.all(requests.map((request,i)=>request.ready.then(ticket=>{
+            readiness.push(performance.now()-start);
+            assert.equal(createHash("sha256").update(scene.read(ticket)).digest("hex"),specs[i%4].sha256);
+        })));
+        const attachStart = performance.now();
+        const extra = Array.from({length:16},(_,i)=>scene.request(i+17,specs[i%4].id));
+        await Promise.all(extra.map(request=>request.ready));
+        const attachMs = performance.now()-attachStart;
+        const resident = scene.stats();
+        assert.deepEqual(resident,{pending:0,resident:32,uniqueContents:4,reservedBytes:4*length,residentBytes:4*length,closed:false});
+        for (const request of requests) assert.equal(scene.release(request.ticket),true);
+        assert.equal(scene.stats().residentBytes,4*length);
+        for (const request of extra) assert.equal(scene.release(request.ticket),true);
+        assert.equal(scene.stats().residentBytes+scene.stats().reservedBytes,0);
+        console.log(`asset_scene initial_slots=${requests.length} peak_slots=${resident.resident} unique_contents=${resident.uniqueContents} resident_bytes=${resident.residentBytes} initial_p50_ms=${percentile(readiness,50)} initial_p95_ms=${percentile(readiness,95)} initial_p99_ms=${percentile(readiness,99)} resident_attach_batch_ms=${attachMs.toFixed(3)} released_bytes=${scene.stats().residentBytes}`);
+    } finally { await scene.close(); }
 } finally { await rm(root,{recursive:true,force:true}); }

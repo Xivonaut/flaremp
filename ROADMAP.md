@@ -42,6 +42,10 @@ The local Node asset-job owner now serializes one active job, with up to 16 outs
 
 The local Node presentation-demand owner now groups simultaneous synthetic slot requests by trusted digest, including aliases, with 64-consumer/16-group/8 MiB delivery-copy bounds plus the underlying job limits. Independent verified copies, exact ticket cancellation, last-consumer drain and shared failure are locally tested. Five new tests pass; Linux Node 24.22.3: 41 passed, 1 native activation skipped, 0 failed. Sixteen consumers/four unique assets verified in both cold and warm batches, 8 MiB expected delivery reservation and 2 MiB job reservation, fully drained. Native entity membership/activation and engine integration remain pending, as does exact-commit CI. No new Rust or sync benchmark.
 
+### Latest local presentation residency increment (M05/M07)
+
+The local Node scene now reserves unique content across pending/ready slots (64 slots/8 MiB), shares a private verified backing copy by digest, fences ready/read/release by exact current ticket, and releases content at the last reference. Four new tests pass; Linux Node 24.22.3: 45 passed, 1 native activation skipped, 0 failed. The original profile reached 32 synthetic slots/four unique 512 KiB contents, 2 MiB retained logical payload, fully released. Native entity membership, renderer/GPU lifecycle, global memory enforcement, real transport and exact-commit CI remain open. No new Rust or sync benchmark.
+
 ## Performance acceptance
 
 Measure server simulation plus replication tick duration (P50/P95/P99), encoded bytes per client, replication latency and process memory on declared hardware. Distinguish protocol estimates from actual wire bandwidth. Separate crowded and geographically distributed original synthetic worlds. Targets (unverified): 128 concurrent players, 10,000 entities, 30 Hz, P99 <25 ms, 5% packet loss and up to 250 ms latency, 1,000 synthetic clients across test deployments, and 72-hour soak without unbounded growth. Include deterministic jitter, duplicates, reordering, reconnect, baseline expiry and ownership handover. Do not advance infrastructure acceptance until evidence exists.

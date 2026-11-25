@@ -8,6 +8,7 @@ import { AssetCatalog, AssetReceiver, LocalAssetCache, VerifiedAsset, loadLocalA
 import { encodeAssetCatalog, verifySignedAssetCatalog, MAX_SIGNED_CATALOG_BYTES } from "./signed-assets.ts";
 import { LocalAssetJobs, MAX_ASSET_JOBS } from "./asset-jobs.ts";
 import { LocalAssetDemand, MAX_ASSET_DEMANDS } from "./asset-demand.ts";
+import { LocalAssetScene } from "./asset-scene.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -575,4 +576,92 @@ test("shared demand caps distinct groups including cancelled queued groups until
     await demand.close();
     await outcomes; await replacementOutcome;
     assert.equal(demand.stats().groups,0);
+});
+
+test("asset scene shares one verified resident copy across aliases and releases it at last reference", async (t) => {
+    const {root,cacheRoot,bytes,item,source} = await setup(t);
+    const alias = {...item,id:"alias"};
+    const catalog = new AssetCatalog([item,alias]);
+    const scene = new LocalAssetScene(cacheRoot,catalog,new Map([[item.id,source],[alias.id,join(root,"missing")]]));
+    const a = scene.request(1,item.id), b = scene.request(2,alias.id);
+    assert.deepEqual(scene.stats(),{pending:2,resident:0,uniqueContents:1,reservedBytes:bytes.length,residentBytes:0,closed:false});
+    assert.throws(()=>scene.read(a.ticket),/not resident/);
+    await Promise.all([a.ready,b.ready]);
+    assert.deepEqual(scene.stats(),{pending:0,resident:2,uniqueContents:1,reservedBytes:bytes.length,residentBytes:bytes.length,closed:false});
+    scene.read(a.ticket).fill(0);
+    assert.deepEqual(scene.read(b.ticket),bytes);
+    await rm(source);
+    // A resident read must use the immutable backing bytes even if disk later changes.
+    await writeFile(join(cacheRoot,`sha256-${item.sha256}.bin`),Buffer.alloc(bytes.length));
+    const c = scene.request(3,item.id); // already resident, no disk load
+    assert.equal(await c.ready,c.ticket);
+    assert.deepEqual(scene.read(c.ticket),bytes);
+    assert.equal(scene.release(a.ticket),true);
+    assert.equal(scene.release(b.ticket),true);
+    assert.equal(scene.stats().residentBytes,bytes.length);
+    assert.equal(scene.release(c.ticket),true);
+    assert.equal(scene.stats().residentBytes,0);
+    assert.equal(scene.stats().reservedBytes,0);
+    assert.throws(()=>scene.read(c.ticket),/not resident/);
+    const renewed = scene.request(3,item.id);
+    await assert.rejects(renewed.ready,/integrity/);
+    assert.equal(scene.stats().reservedBytes,0);
+    await scene.close();
+});
+
+test("asset scene bounds unique content and slots through pending and resident lifetime", async (t) => {
+    const {cache,sources,catalog,bytes} = await jobSetup(t);
+    const scene = new LocalAssetScene(cache,catalog,sources,2,100);
+    const a = scene.request(1,"one"), b = scene.request(2,"one");
+    assert.throws(()=>scene.request(3,"two"),/backpressure/);
+    assert.throws(()=>scene.request(1,"one"),/occupied/);
+    assert.throws(()=>scene.request(0,"one"),/slot/);
+    await Promise.all([a.ready,b.ready]);
+    scene.release(a.ticket);
+    assert.throws(()=>scene.request(3,"two"),/backpressure/);
+    scene.release(b.ticket);
+    const next = scene.request(1,"two");
+    assert.notEqual(next.ticket.generation,a.ticket.generation);
+    assert.equal(scene.release(a.ticket),false);
+    await next.ready;
+    assert.deepEqual(scene.read(next.ticket),bytes[1]);
+    assert.throws(()=>scene.read({...next.ticket}),/not resident/);
+    await scene.close();
+    assert.equal(scene.stats().reservedBytes,0);
+});
+
+test("retire pending slot and reuse its identity without old completion activating it", async (t) => {
+    const {cache,sources,catalog,bytes} = await jobSetup(t);
+    const scene = new LocalAssetScene(cache,catalog,sources);
+    const old = scene.request(1,"one"), survivor = scene.request(2,"one");
+    const rejected = assert.rejects(old.ready,{name:"AbortError"});
+    assert.equal(scene.release(old.ticket),true);
+    const fresh = scene.request(1,"two");
+    await rejected;
+    await Promise.all([survivor.ready,fresh.ready]);
+    assert.throws(()=>scene.read(old.ticket),/not resident/);
+    assert.equal(scene.release(old.ticket),false);
+    assert.deepEqual(scene.read(fresh.ticket),bytes[1]);
+    assert.deepEqual(scene.read(survivor.ticket),bytes[0]);
+    assert.equal(scene.stats().resident,2);
+    await scene.close();
+});
+
+test("asset scene failure releases slot and budget, shutdown cancels pending and removes residents", async (t) => {
+    const {root,cache,sources,catalog} = await jobSetup(t);
+    sources.set("one",join(root,"missing"));
+    const scene = new LocalAssetScene(cache,catalog,sources,2,200);
+    const first = scene.request(1,"one");
+    await assert.rejects(first.ready,{code:"ENOENT"});
+    assert.equal(scene.stats().reservedBytes,0);
+    const ready = scene.request(1,"two");
+    await ready.ready;
+    const pending = scene.request(2,"three");
+    const rejected = assert.rejects(pending.ready,{name:"AbortError"});
+    await scene.close();
+    await rejected;
+    assert.deepEqual(scene.stats(),{pending:0,resident:0,uniqueContents:0,reservedBytes:0,residentBytes:0,closed:true});
+    assert.throws(()=>scene.read(ready.ticket),/not resident/);
+    assert.throws(()=>scene.request(1,"two"),/closed/);
+    await scene.close();
 });

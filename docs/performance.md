@@ -381,3 +381,7 @@ Node 24.22.3, eight simultaneous original 512 KiB asset requests, one active/7 q
 ### 2026-11-25 — Shared synthetic presentation demand (Linux)
 
 Node 24.22.3, 16 overlapping consumers requesting four unique 512 KiB assets, four physical job groups, 8,388,608 expected delivery-copy bytes and 2,097,152 expected job bytes reserved at admission. All 16 cold and 16 warm consumer copies verified against their pins, with zero pending groups/subscribers/reservations at completion. P50/P95/P99 completion from batch start (16 samples each) cold 20.273/32.999/32.999 ms; warm 6.000/12.052/12.052 ms. These are only local queue, file and copy observations, not actual wire bandwidth, RSS, server tick or native renderer latency. No matched uncoalesced comparison or Rust profile was run for this increment.
+
+### 2026-11-25 — Local synthetic presentation residency (Linux)
+
+Node 24.22.3, 16 initial synthetic slots requesting four unique 512 KiB assets in a fresh cache. Initial readiness P50/P95/P99 48.647/98.679/98.679 ms (16 samples, queue and local verification included). Added 16 more slots referencing already resident content in one 0.136 ms batch; 32 ready slots, four backing contents, 2,097,152 retained logical payload bytes. Releasing the first 16 slots retained all four contents; final release returned logical resident/reserved bytes to zero. This is one local fixture run, not GPU, process RSS, real network or server tick performance; no comparative speedup claim or fresh native profile.
