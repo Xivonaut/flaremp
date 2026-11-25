@@ -1,6 +1,6 @@
 # FLAREMP Web Experience (private prototype)
 
-Static HTML (`index.html`), stylesheet (`site.css`) and JavaScript (`site.js`); no dependencies or game content. The world-layer, interest-radius, synchronization-stage and planned mesh buttons are browser-local illustrative demos, not a game or server connection. The SDK visualization separates local metadata/lifecycle fixtures from a planned public SDK and script engine. Mesh is explicitly planned. Downloads and registry are deliberately not active.
+Static HTML (`index.html`), layered stylesheets (`site.css`, `evidence.css`) and JavaScript (`site.js`); no dependencies or game content. The world-layer, interest-radius, synchronization-stage and planned mesh buttons are browser-local illustrative demos, not a game or server connection. The SDK visualization separates local metadata/lifecycle fixtures from a planned public SDK and script engine. Mesh is explicitly planned. Downloads and registry are deliberately not active.
 
 ## Local review
 
