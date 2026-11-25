@@ -377,3 +377,7 @@ Four deterministic tests cover cancellation before use, in flight, during a chun
 ### 2026-11-25 — Bounded local asset-job batches (Linux)
 
 Node 24.22.3, eight simultaneous original 512 KiB asset requests, one active/7 queued at admission, 4,194,304 expected bytes reserved. All eight cold and all eight warm jobs completed; final active/queued/reservations zero. From batch start, cold completion P50/P95/P99 34.994/70.474/70.474 ms; warm 5.802/11.248/11.248 ms (8 samples each, including queue wait). The ordinary sequential profile in the same run also had 24/24 warm cache hits and verified 4 MiB. This is local asynchronous filesystem, hashing and FIFO wait, not server tick, replication or rendering performance. Reservation totals are expected content, not RSS. No fresh Rust profile.
+
+### 2026-11-25 — Shared synthetic presentation demand (Linux)
+
+Node 24.22.3, 16 overlapping consumers requesting four unique 512 KiB assets, four physical job groups, 8,388,608 expected delivery-copy bytes and 2,097,152 expected job bytes reserved at admission. All 16 cold and 16 warm consumer copies verified against their pins, with zero pending groups/subscribers/reservations at completion. P50/P95/P99 completion from batch start (16 samples each) cold 20.273/32.999/32.999 ms; warm 6.000/12.052/12.052 ms. These are only local queue, file and copy observations, not actual wire bandwidth, RSS, server tick or native renderer latency. No matched uncoalesced comparison or Rust profile was run for this increment.

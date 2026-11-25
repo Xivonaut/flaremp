@@ -7,6 +7,7 @@ import { test, type TestContext } from "node:test";
 import { AssetCatalog, AssetReceiver, LocalAssetCache, VerifiedAsset, loadLocalAsset, CHUNK_BYTES, MAX_ASSET_BYTES, MAX_ASSETS, MAX_CATALOG_BYTES, MAX_TRANSFERS } from "./assets.ts";
 import { encodeAssetCatalog, verifySignedAssetCatalog, MAX_SIGNED_CATALOG_BYTES } from "./signed-assets.ts";
 import { LocalAssetJobs, MAX_ASSET_JOBS } from "./asset-jobs.ts";
+import { LocalAssetDemand, MAX_ASSET_DEMANDS } from "./asset-demand.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -469,4 +470,109 @@ test("asset job close cancels pending and active work, drains slots, and rejects
     assert.deepEqual(jobs.stats(), { active:0, queued:0, reservedBytes:0, closed:true });
     assert.deepEqual(await readdir(cache), []);
     await jobs.close();
+});
+
+test("shared presentation demand coalesces aliases, preserves independent bytes and cancels only one consumer", async (t) => {
+    const { root, cacheRoot, bytes, item, source } = await setup(t);
+    const alias = {...item,id:"alias"};
+    const catalog = new AssetCatalog([item,alias]);
+    const demand = new LocalAssetDemand(cacheRoot,catalog,new Map([[item.id,source],[alias.id,join(root,"missing")]]));
+    const a = demand.request(1,item.id), b = demand.request(2,alias.id), c = demand.request(3,item.id);
+    assert.deepEqual(demand.stats(),{subscribers:3,groups:1,reservedDeliveryBytes:3*bytes.length,closed:false,
+        jobs:{active:1,queued:0,reservedBytes:bytes.length,closed:false}});
+    const rejected = assert.rejects(a.result,{name:"AbortError"});
+    assert.equal(demand.cancel(a.ticket),true);
+    await rejected;
+    const [second,third] = await Promise.all([b.result,c.result]);
+    assert.equal(second.source,"local"); assert.equal(third.source,"local");
+    assert.deepEqual(second.bytes,bytes); assert.deepEqual(third.bytes,bytes);
+    second.bytes.fill(0);
+    assert.deepEqual(third.bytes,bytes);
+    assert.equal(demand.stats().reservedDeliveryBytes,0);
+    assert.equal(demand.stats().groups,0);
+    assert.deepEqual(await demand.request(2,alias.id).result,{source:"cache",bytes});
+    await demand.close();
+});
+
+test("shared demand enforces count and delivery-byte bounds and fences stale slot tickets", async (t) => {
+    const { cache, sources, catalog, bytes } = await jobSetup(t);
+    assert.throws(()=>new LocalAssetDemand(cache,catalog,sources,MAX_ASSET_DEMANDS+1),/policy/);
+    const demand = new LocalAssetDemand(cache,catalog,sources,2,200);
+    assert.throws(()=>demand.request(0,"one"),/slot/);
+    assert.throws(()=>demand.request(1,"unknown"),/trusted catalog/);
+    const a = demand.request(1,"one"), b = demand.request(2,"one");
+    assert.throws(()=>demand.request(1,"two"),/already pending/);
+    assert.throws(()=>demand.request(3,"one"),/backpressure/);
+    assert.equal(demand.cancel({...a.ticket}),false);
+    await Promise.all([a.result,b.result]);
+    const next = demand.request(1,"one");
+    assert.notEqual(next.ticket.generation,a.ticket.generation);
+    assert.equal(demand.cancel(a.ticket),false);
+    assert.deepEqual(await next.result,{source:"cache",bytes:bytes[0]});
+    await demand.close();
+
+    const byBytes = new LocalAssetDemand(cache,catalog,sources,3,199);
+    const first = byBytes.request(1,"one");
+    assert.throws(()=>byBytes.request(2,"one"),/backpressure/);
+    await first.result;
+    await byBytes.close();
+});
+
+test("last consumer cancellation drains the physical group, then permits a fresh request", async (t) => {
+    const { cache, sources, catalog, bytes } = await jobSetup(t);
+    const demand = new LocalAssetDemand(cache,catalog,sources);
+    const a = demand.request(1,"one"), b = demand.request(2,"one");
+    const outcomes = Promise.allSettled([a.result,b.result]);
+    assert.equal(demand.cancel(a.ticket),true);
+    assert.equal(demand.cancel(b.ticket),true);
+    assert.throws(()=>demand.request(3,"one"),/draining/);
+    assert.equal(demand.stats().reservedDeliveryBytes,0);
+    assert.equal(demand.stats().jobs.reservedBytes,100);
+    for (const outcome of await outcomes) assert.equal(outcome.status,"rejected");
+    // Closing waits for the old group to settle; a separate local owner can then reuse the cache.
+    await demand.close();
+    assert.deepEqual(demand.stats(),{subscribers:0,groups:0,reservedDeliveryBytes:0,closed:true,
+        jobs:{active:0,queued:0,reservedBytes:0,closed:true}});
+    const reopened = new LocalAssetDemand(cache,catalog,sources);
+    assert.deepEqual(await reopened.request(1,"one").result,{source:"local",bytes:bytes[0]});
+    await reopened.close();
+});
+
+test("shared failure rejects all matching consumers, unrelated work proceeds and close drains", async (t) => {
+    const { root, cache, sources, catalog, bytes } = await jobSetup(t);
+    sources.set("one",join(root,"missing"));
+    const demand = new LocalAssetDemand(cache,catalog,sources);
+    const a = demand.request(1,"one"), b = demand.request(2,"one"), c = demand.request(3,"two");
+    await Promise.all([assert.rejects(a.result,{code:"ENOENT"}),assert.rejects(b.result,{code:"ENOENT"})]);
+    assert.deepEqual(await c.result,{source:"local",bytes:bytes[1]});
+    const next = demand.request(1,"three");
+    const rejected = assert.rejects(next.result,{name:"AbortError"});
+    await demand.close();
+    await rejected;
+    assert.equal(demand.stats().groups,0);
+    assert.throws(()=>demand.request(1,"three"),/closed/);
+});
+
+test("shared demand caps distinct groups including cancelled queued groups until settlement", async (t) => {
+    const {root,cache} = await jobSetup(t);
+    const specs = Array.from({length:MAX_ASSET_JOBS+1},(_,i)=>spec(`group-${i}`,data(8,i)));
+    const sources = new Map<string,string>();
+    for (let i=0;i<specs.length;i++) {
+        const path = join(root,specs[i].id);
+        await writeFile(path,data(8,i));
+        sources.set(specs[i].id,path);
+    }
+    const demand = new LocalAssetDemand(cache,new AssetCatalog(specs),sources);
+    const tasks = specs.slice(0,MAX_ASSET_JOBS).map((s,i)=>demand.request(i+1,s.id));
+    const outcomes = Promise.allSettled(tasks.map(task=>task.result));
+    assert.throws(()=>demand.request(MAX_ASSET_JOBS+1,specs[MAX_ASSET_JOBS].id),/group backpressure/);
+    const last = tasks[tasks.length-1];
+    assert.equal(demand.cancel(last.ticket),true);
+    assert.throws(()=>demand.request(MAX_ASSET_JOBS+1,specs[MAX_ASSET_JOBS].id),/group backpressure/);
+    await assert.rejects(last.result,{name:"AbortError"});
+    const replacement = demand.request(MAX_ASSET_JOBS+1,specs[MAX_ASSET_JOBS].id);
+    const replacementOutcome = Promise.allSettled([replacement.result]);
+    await demand.close();
+    await outcomes; await replacementOutcome;
+    assert.equal(demand.stats().groups,0);
 });

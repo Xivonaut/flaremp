@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { AssetCatalog, AssetReceiver, LocalAssetCache, loadLocalAsset, CHUNK_BYTES, type AssetSpec } from "../../sdk/fixture/assets.ts";
 import { encodeAssetCatalog, verifySignedAssetCatalog } from "../../sdk/fixture/signed-assets.ts";
 import { LocalAssetJobs } from "../../sdk/fixture/asset-jobs.ts";
+import { LocalAssetDemand } from "../../sdk/fixture/asset-demand.ts";
 
 const root = await mkdtemp(join(tmpdir(),"flare-asset-profile-"));
 const assetCount = 8;
@@ -93,4 +94,31 @@ try {
             console.log(`asset_job_batch mode=${mode} jobs=${completion.length} peak_reserved_bytes=${peak.reservedBytes} peak_queued=${peak.queued} p50_completion_ms=${percentile(completion,50)} p95_completion_ms=${percentile(completion,95)} p99_completion_ms=${percentile(completion,99)}`);
         }
     } finally { await jobs.close(); }
+
+    const demandRoot = join(root,"demand-cache");
+    await mkdir(demandRoot);
+    const demand = new LocalAssetDemand(demandRoot,catalog,new Map(specs.map(s=>[s.id,join(source,`${s.id}.bin`)])));
+    try {
+        for (const mode of ["local","cache"] as const) {
+            const start = performance.now();
+            const completion: number[] = [];
+            const requests = Array.from({length:16},(_,i)=>{
+                const spec = specs[i%4];
+                return demand.request(i+1,spec.id).result.then(result=>{
+                    completion.push(performance.now()-start);
+                    assert.equal(result.source,mode);
+                    assert.equal(result.bytes.length,spec.length);
+                    assert.equal(createHash("sha256").update(result.bytes).digest("hex"),spec.sha256);
+                });
+            });
+            const peak = demand.stats();
+            assert.equal(peak.subscribers,16);
+            assert.equal(peak.groups,4);
+            assert.equal(peak.reservedDeliveryBytes,16*length);
+            assert.equal(peak.jobs.reservedBytes,4*length);
+            await Promise.all(requests);
+            assert.equal(demand.stats().subscribers+demand.stats().groups+demand.stats().reservedDeliveryBytes,0);
+            console.log(`asset_demand_batch mode=${mode} consumers=${completion.length} groups=${peak.groups} delivery_bytes=${peak.reservedDeliveryBytes} job_bytes=${peak.jobs.reservedBytes} p50_completion_ms=${percentile(completion,50)} p95_completion_ms=${percentile(completion,95)} p99_completion_ms=${percentile(completion,99)}`);
+        }
+    } finally { await demand.close(); }
 } finally { await rm(root,{recursive:true,force:true}); }
