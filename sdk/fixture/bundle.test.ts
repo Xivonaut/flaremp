@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { test, type TestContext } from "node:test";
 import { createFixtureLock, stageVerifiedFixture, verifyFixture, encodeSignedFixtureLock, verifySignedFixture, stageSignedFixture } from "./bundle.ts";
+import { LocalFixtureRevisions, MAX_STAGED_REVISIONS } from "./bundle-revisions.ts";
 
 const example = fileURLToPath(new URL("../../examples/sdk-fixture/", import.meta.url));
 const inputs = ["server.flare", "resources/sdk-demo.flare", "programs/sdk-demo.flp", "fixture.fll"] as const;
@@ -190,6 +191,94 @@ test("correctly signed noncanonical lock cannot stage; exact revision updates re
     assert.throws(()=>verifySignedFixture(oldStage,join(oldStage,"fixture.fll"),oldSignature,publicKey,next),/signature/);
     assert.equal(verifySignedFixture(oldStage,join(oldStage,"fixture.fll"),oldSignature,publicKey,pin).files,3);
     assert.equal(verifySignedFixture(nextStage,join(nextStage,"fixture.fll"),nextSignature,publicKey,next).files,3);
+    assert.equal(readdirSync(out).length,2);
+});
+
+test("signed revision selection prepares, promotes, and explicitly rolls back with monotonic high-water", (t) => {
+    const {source,lock,out}=setup(t);
+    const id="sdk-fixture";
+    const {publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const signature=(revision:number)=>sign(null,encodeSignedFixtureLock({id,revision},readFileSync(lock)),privateKey);
+    const revisions=new LocalFixtureRevisions(out,id,publicKey);
+    const one=revisions.prepare(source,lock,signature(1),1);
+    assert.equal(revisions.selection(),undefined);
+    assert.throws(()=>revisions.promote({...one}),/ticket/);
+    assert.equal(revisions.promote(one),one);
+    assert.equal(revisions.selection(),one);
+    const program=join(source,"programs/sdk-demo.flp");
+    writeFileSync(program,Buffer.concat([readFileSync(program),Buffer.from("# reviewed revision\n")]));
+    writeFileSync(lock,createFixtureLock(source));
+    const signedTwo=signature(2);
+    const two=revisions.prepare(source,lock,signedTwo,2);
+    signedTwo.fill(0); // the manager retained a captured detached signature
+    assert.equal(revisions.selection(),one);
+    assert.throws(()=>revisions.rollback(1),/pending/);
+    assert.equal(revisions.promote(two),two);
+    assert.throws(()=>revisions.rollback(1),/mismatch/);
+    assert.equal(revisions.rollback(2),one);
+    assert.equal(revisions.selection(),one);
+    assert.deepEqual(revisions.stats(),{current:1,previous:null,pending:null,highestPromoted:2,staged:2});
+    assert.throws(()=>revisions.prepare(source,lock,signature(2),2),/newer/);
+    assert.throws(()=>revisions.rollback(1),/no previous/);
+    assert.deepEqual(revisions.history(),[
+        {action:"prepare",revision:1},{action:"promote",revision:1},{action:"prepare",revision:2},
+        {action:"promote",revision:2},{action:"rollback",revision:1},
+    ]);
+    const three=revisions.prepare(source,lock,signature(3),3);
+    assert.equal(revisions.promote(three),three);
+    assert.equal(revisions.stats().highestPromoted,3);
+    assert.equal(readdirSync(out).length,3);
+});
+
+test("signed revision promotion and rollback reverify stage bytes without changing selection on failure", (t) => {
+    const {source,lock,out}=setup(t);
+    const id="sdk-fixture";
+    const {publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const signature=(revision:number)=>sign(null,encodeSignedFixtureLock({id,revision},readFileSync(lock)),privateKey);
+    const revisions=new LocalFixtureRevisions(out,id,publicKey);
+    const one=revisions.prepare(source,lock,signature(1),1);
+    revisions.promote(one);
+    const damaged=revisions.prepare(source,lock,signature(2),2);
+    writeFileSync(join(damaged.directory,"programs/sdk-demo.flp"),"changed");
+    assert.throws(()=>revisions.promote(damaged),/lock mismatch/);
+    assert.equal(revisions.selection(),one);
+    assert.equal(revisions.stats().highestPromoted,1);
+    assert.equal(revisions.abort(damaged),true);
+    const two=revisions.prepare(source,lock,signature(2),2);
+    assert.equal(revisions.abort(damaged),false);
+    revisions.promote(two);
+    writeFileSync(join(one.directory,"programs/sdk-demo.flp"),"damaged previous");
+    assert.throws(()=>revisions.rollback(2),/lock mismatch/);
+    assert.equal(revisions.selection(),two);
+    assert.equal(revisions.stats().previous,1);
+    writeFileSync(join(two.directory,"programs/sdk-demo.flp"),"damaged current");
+    assert.throws(()=>revisions.selection(),/lock mismatch/);
+    assert.equal(revisions.stats().current,2);
+});
+
+test("failed prepare leaves selection unchanged and bounded aborts never overwrite or discard stages", (t) => {
+    const {source,lock,out}=setup(t);
+    const id="sdk-fixture";
+    const {publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const signature=(revision:number)=>sign(null,encodeSignedFixtureLock({id,revision},readFileSync(lock)),privateKey);
+    assert.throws(()=>new LocalFixtureRevisions(out,id,publicKey,MAX_STAGED_REVISIONS+1),/budget/);
+    assert.throws(()=>new LocalFixtureRevisions(out,id,privateKey),/public key/);
+    const revisions=new LocalFixtureRevisions(out,id,publicKey,2);
+    assert.throws(()=>revisions.prepare(source,lock,signature(2),1),/signature/);
+    assert.equal(revisions.stats().staged,0);
+    assert.deepEqual(readdirSync(out),[]);
+    const one=revisions.prepare(source,lock,signature(1),1);
+    assert.throws(()=>revisions.prepare(source,lock,signature(2),2),/pending/);
+    assert.equal(revisions.abort(one),true);
+    assert.equal(revisions.abort(one),false);
+    const retry=revisions.prepare(source,lock,signature(1),1);
+    assert.notEqual(retry.directory,one.directory);
+    assert.throws(()=>revisions.promote(one),/ticket/);
+    revisions.promote(retry);
+    assert.throws(()=>revisions.prepare(source,lock,signature(2),2),/budget exhausted/);
+    assert.equal(revisions.selection(),retry);
+    assert.equal(revisions.history().length,4);
+    assert.ok(Object.isFrozen(revisions.history()) && Object.isFrozen(revisions.history()[0]));
     assert.equal(readdirSync(out).length,2);
 });
 

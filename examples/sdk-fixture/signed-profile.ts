@@ -1,10 +1,12 @@
 /** Local original fixture signature profile. Ephemeral key only; no installation or execution. */
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { encodeSignedFixtureLock, verifySignedFixture, verifyFixture } from "../../sdk/fixture/bundle.ts";
+import { LocalFixtureRevisions } from "../../sdk/fixture/bundle-revisions.ts";
 
 const root = fileURLToPath(new URL("./",import.meta.url));
 const lock = join(root,"fixture.fll");
@@ -25,3 +27,20 @@ console.log(JSON.stringify({
     samples:samples.length, signedPayloadBytes:payload.length, ...expected,
     p50Ms:Number(samples[49].toFixed(3)),p95Ms:Number(samples[94].toFixed(3)),p99Ms:Number(samples[98].toFixed(3)),
 }));
+
+const stageRoot=mkdtempSync(join(tmpdir(),"flare-signed-revision-profile-"));
+try {
+    const revisions=new LocalFixtureRevisions(stageRoot,pin.id,publicKey,2);
+    const first=revisions.prepare(root,lock,signature,1);
+    revisions.promote(first);
+    const secondSignature=sign(null,encodeSignedFixtureLock({...pin,revision:2},readFileSync(lock)),privateKey);
+    const second=revisions.prepare(root,lock,secondSignature,2);
+    revisions.promote(second);
+    assert.equal(revisions.selection(),second);
+    const start=performance.now();
+    assert.equal(revisions.rollback(2),first);
+    const rollbackMs=performance.now()-start;
+    assert.equal(revisions.selection(),first);
+    assert.deepEqual(revisions.stats(),{current:1,previous:null,pending:null,highestPromoted:2,staged:2});
+    console.log(JSON.stringify({localRevisionSelection:revisions.stats(),events:revisions.history().length,rollbackMs:Number(rollbackMs.toFixed(3))}));
+} finally { rmSync(stageRoot,{recursive:true,force:true}); }

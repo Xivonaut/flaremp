@@ -393,3 +393,7 @@ Node 24.22.3, four successive complete 32-slot views over eight original 512 KiB
 ### 2026-11-25 — Signed local fixture bundle (Linux)
 
 `node examples/sdk-fixture/signed-profile.ts`, Node 24.22.3: 100 verifications of a 298-byte signature payload and three original files (548 source bytes). P50/P95/P99 0.308/1.016/1.727 ms, including signature verification, bounded local file capture, canonical lock comparison and summary; key generation/signing excluded. All 100 checks matched the unsigned exact-byte reference. These are tiny local fixture verification samples, not a production package throughput, native runtime or server tick benchmark.
+
+### 2026-11-25 — Local signed revision selection (Linux)
+
+Node 24.22.3, original three-file fixture: 100 repeated signature verifications P50/P95/P99 0.358/0.706/1.504 ms. Two signed stages prepared/promoted; explicit selection rollback from revision 2 to revision 1 retained high-water 2, two stages and five audit events. Single rollback revalidation/selection observation 0.538 ms. These are small local data-only observations, not runtime restart/downtime, crash recovery, durable anti-rollback, native or production benchmark evidence.

@@ -195,6 +195,10 @@ flowchart TD
 
 **Decision:** use standard Node Ed25519 over a domain-separated exact-byte lock with independently pinned portable bundle identity and positive uint32 revision. Verify detached signature against the captured lock before source capture; still require canonical SHA-256 lock equality, stage the captured bytes without overwriting prior stages. **Acceptance:** preserve reviewed stage, reject tampered content/regenerated unsigned lock, wrong identity/revision/key/signature, correctly signed noncanonical lock and oversize; original 100-sample profile and strict native signed-stage smoke configured. **Consequences:** exact pin selection only, no durable anti-rollback, key lifecycle, production launcher, marketplace or Rust in-process signature enforcement. See [SDK](sdk.md).
 
+## ADR-044 — Bounded in-memory signed fixture revision selection
+
+**Decision:** one trusted local owner retains a pending candidate and current/previous signed stage; prepare a strictly higher approved revision without changing selection, promote only exact candidate after revalidation, abort without deleting stage. Explicit rollback checks expected current revision and revalidates previous; consume previous and preserve highest promoted revision. Limit 16 staged directories including aborted, and bounded successful-operation audit. **Acceptance:** correct prepare/promote/rollback and high-water, stale ticket, corrupted candidate/previous/current, failure atomicity, stage budget and original two-revision profile. **Consequences:** no process activation, persistent journal, crash-safe anti-rollback, global disk limit, launcher or live server recovery. See [SDK](sdk.md).
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.
