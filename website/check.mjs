@@ -135,7 +135,7 @@ test('mismatched paced data is hidden and roadmap filters are reversible',async(
   const data={...snapshot,pacedBenchmark:{...snapshot.pacedBenchmark,sourceCommit:'0'.repeat(40)}};const {ids}=simulate({data});await flush();const children=ids['#status'].children;assert.ok(!children.some(x=>x.className==='benchmark paced-panel'));const filters=children.find(x=>x.className==='road-filter'),rows=children.at(-1);assert.equal(rows.children.length,15);filters.children[1].events.click();const code=snapshot.milestones.filter(x=>x.status==='code').length;if(code)assert.equal(rows.children.length,code);else assert.match(rows.children[0].textContent,/No milestones/);filters.children[2].events.click();const verified=snapshot.milestones.filter(x=>x.status==='verified').length;if(verified)assert.equal(rows.children.length,verified);else assert.match(rows.children[0].textContent,/No milestones/);filters.children[0].events.click();assert.equal(rows.children.length,15);assert.equal(filters.children[0].attrs['aria-pressed'],'true');
 });
 test('developer reading room uses only exact-revision repository sources',async()=>{
-  const {ids}=simulate();await flush();const panel=ids['#status'].children.find(x=>x.className==='docs-panel');assert.ok(panel);const links=panel.children.find(x=>x.className==='docs-grid').children;assert.equal(links.length,5+Number(!!snapshot.transportEvidence)+Number(!!snapshot.resourceEvidence));for(const a of links)assert.ok(a.href.startsWith('https://github.com/Xivonaut/flaremp/blob/'+snapshot.coreCommit+'/'));
+  const {ids}=simulate();await flush();const panel=ids['#status'].children.find(x=>x.className==='docs-panel');assert.ok(panel);const links=panel.children.find(x=>x.className==='docs-grid').children;assert.equal(links.length,5+Number(!!snapshot.transportEvidence)+Number(!!snapshot.resourceEvidence)+Number(!!snapshot.replayEvidence));for(const a of links)assert.ok(a.href.startsWith('https://github.com/Xivonaut/flaremp/blob/'+snapshot.coreCommit+'/'));
 });
 test('retained paced evidence is visibly historical rather than a new measurement',async()=>{
   if(!snapshot.pacedBenchmark)return;
@@ -254,6 +254,16 @@ test('resource inspector evidence renders exact local samples and rejects stale 
   const {ids}=simulate();await flush();const evidence=snapshot.resourceInspectorEvidence;
   if(evidence){const panel=ids['#status'].children.find(x=>x.className==='benchmark inspector-panel');assert.ok(panel);const cards=panel.children.find(x=>x.className==='inspector-evidence-grid');assert.equal(cards.children.length,evidence.resources.length);assert.ok(panel.children.some(x=>x.textContent===evidence.limitations));assert.ok(panel.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/performance.md')));assert.ok(evidence.profiles.some(x=>x.maxMs>33.333));}
   const data={...snapshot,resourceInspectorEvidence:{...snapshot.resourceInspectorEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark inspector-panel'));
+});
+
+test('replay timeline stays a bounded original concept instead of live tooling',()=>{
+  assert.match(html,/class="replay-story"/);assert.match(html,/Local deterministic replay precursor/);assert.match(html,/120 TICKS MAX/);assert.match(html,/NONE IN DOCUMENTED RUN/);assert.match(html,/No live capture, external replay import, persistent file, personal data, game footage or timeline debugger/);
+  assert.match(css,/@keyframes replay-scan/);assert.match(css,/\.pause-motion \.replay-cursor/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.replay-cursor/);
+});
+
+test('replay evidence renders exact bounded samples and rejects stale revisions',async()=>{
+  const {ids}=simulate();await flush();const r=snapshot.replayEvidence,panel=ids['#status'].children.find(x=>x.className==='benchmark replay-panel');assert.ok(panel);const cards=panel.children.find(x=>x.className==='replay-evidence-grid');assert.equal(cards.children.length,r.layouts.length);assert.ok(panel.children.some(x=>x.textContent===r.outcome));assert.ok(panel.children.some(x=>x.textContent===r.limitations));const links=panel.children.find(x=>x.className==='proof-links').children;assert.ok(links.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/replay.md')));
+  const data={...snapshot,replayEvidence:{...snapshot.replayEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark replay-panel'));
 });
 
 test('creator section distinguishes all three planned package targets from available fixtures',()=>{
