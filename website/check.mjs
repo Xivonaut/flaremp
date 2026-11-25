@@ -20,7 +20,7 @@ test('status snapshot has unique, explicit milestones and revision evidence',()=
   assert.ok(!Number.isNaN(Date.parse(snapshot.updated)));
   assert.ok(Number.isInteger(snapshot.localTests)&&snapshot.localTests>=0);
   assert.equal(snapshot.localTestsContext,'historical prior revision');
-  assert.deepEqual(snapshot.currentNodeTests,{passed:50,total:51,skipped:1,scope:snapshot.currentNodeTests.scope});
+  assert.deepEqual(snapshot.currentNodeTests,{passed:54,total:55,skipped:1,scope:snapshot.currentNodeTests.scope});
   assert.match(snapshot.currentNodeTests.scope,/native Rust staging activation was skipped/);
   if(snapshot.coreCi?.runId)assert.match(snapshot.coreCi.runId,/^\d+$/);
   else if(snapshot.coreCi)assert.equal(snapshot.coreCi.status,'not_observed');
@@ -196,6 +196,14 @@ test('cinematic SDK pipeline distinguishes implemented fixtures from the planned
 test('resource evidence displays declared budgets and ordered metadata, never actual usage',async()=>{
   const {ids}=simulate();await flush();if(snapshot.resourceEvidence){const r=ids['#status'].children.find(x=>x.className==='benchmark resource-panel');assert.ok(r);const order=r.children.find(x=>x.className==='plan-order');assert.deepEqual(order.children.map(x=>x.textContent),snapshot.resourceEvidence.order);assert.ok(r.children.some(x=>x.textContent===snapshot.resourceEvidence.limits));assert.ok(r.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/resources.md')));}
   const data={...snapshot,resourceEvidence:{...snapshot.resourceEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark resource-panel'));
+});
+
+test('signed local fixture concept requires both trusted pin and canonical content',async()=>{
+  const {ids}=simulate();await flush();const resource=ids['#status'].children.find(x=>x.className==='benchmark resource-panel'),panel=resource.children.find(x=>x.className==='signed-bundle');assert.ok(panel);const group=panel.children.find(x=>x.className==='switcher'),gates=panel.children.find(x=>x.className==='bundle-gates'),caption=panel.children.find(x=>x.className==='bundle-caption');
+  assert.deepEqual(gates.children.map(x=>x.dataset.result),['pass','pass','pass']);group.children[1].events.click();assert.deepEqual(gates.children.map(x=>x.dataset.result),['reject','closed','closed']);assert.match(caption.textContent,/No source capture/);group.children[2].events.click();assert.deepEqual(gates.children.map(x=>x.dataset.result),['pass','reject','closed']);assert.match(caption.textContent,/Staging is refused/);assert.equal(group.children.filter(x=>x.attrs['aria-pressed']==='true').length,1);group.children[0].events.click();assert.match(caption.textContent,/not native activation/);
+  const b=snapshot.signedBundleEvidence;assert.deepEqual([b.tests,b.samples,b.files,b.sourceBytes,b.payloadBytes,b.p50Ms,b.p95Ms,b.p99Ms],[4,100,3,548,298,.308,1.016,1.727]);assert.ok(panel.children.some(x=>x.textContent===b.limits));assert.ok(panel.children.find(x=>x.className==='source-links').children.some(x=>x.href.endsWith(snapshot.coreCommit+'/docs/sdk.md')));
+  for(const invalid of [{...b,sourceCommit:'0'.repeat(40)},{...b,p99Ms:-1},{...b,format:'unknown'},{...b,p50Ms:5}]){const {ids:stale}=simulate({data:{...snapshot,signedBundleEvidence:invalid}});await flush();assert.ok(!stale['#status'].children.find(x=>x.className==='benchmark resource-panel').children.some(x=>x.className==='signed-bundle'));}
+  assert.match(evidenceCss,/@keyframes bundle-signal/);assert.match(evidenceCss,/\.pause-motion \.bundle-gate::before/);assert.match(evidenceCss,/prefers-reduced-motion:reduce\)\{\.bundle-gate::before/);
 });
 
 test('bounded local lifecycle is separate from preflight and planned script engine',async()=>{
