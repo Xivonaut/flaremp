@@ -370,64 +370,30 @@
 <span class="badge">Local preflight &amp; fixture lifecycle</span>
 <h3>Build the game mode you imagine.</h3>
 <p>The local planner validates manifests. The local host starts compiled-in original programs by default; an opt-in internal authoring tool also generates bounded data-only fixtures. A public runtime SDK, third-party activation and general-purpose script engine remain planned.</p>
-<div class="viz sdk-demo" id="sdk-demo" data-phase="preflight">
-<svg viewBox="0 0 440 220" role="img" aria-label="The local resource planner, bounded fixed-operation lifecycle and future unimplemented script runtime are separate concept stages.">
-<g class="sdk-preflight">
-<path class="sdk-path" d="M135 51H176V110H208M135 110H208M135 169H176V110" fill="none" stroke="#74f9dd" stroke-width="2"/>
-<g fill="#172136" stroke="#72819b">
-<rect x="9" y="32" width="126" height="38"/>
-<rect x="9" y="91" width="126" height="38"/>
-<rect x="9" y="150" width="126" height="38"/>
-</g>
-<rect x="208" y="77" width="108" height="66" fill="#153a38" stroke="#74f9dd"/>
-<g fill="#fff" text-anchor="middle" font-size="14">
-<text x="72" y="56">fixture-world</text>
-<text x="72" y="115">fixture-ui</text>
-<text x="72" y="174">synthetic-demo</text>
-<text x="262" y="103">Validate</text>
-<text x="262" y="123">and plan</text>
-</g>
-<path d="M316 110H342" stroke="#74f9dd" stroke-width="2"/>
-<rect x="342" y="87" width="90" height="46" fill="#153a38" stroke="#74f9dd"/>
-<text x="387" y="115" fill="#a8ffec" font-size="14" text-anchor="middle">Plan</text>
-</g>
-<g class="sdk-lifecycle">
-<text x="220" y="30" fill="#a8ffec" font-size="15" text-anchor="middle">Local fixed-operation fixture</text>
-<path class="sdk-path" d="M128 88H166M274 88H312" stroke="#74f9dd" stroke-width="3"/>
-<g fill="#133638" stroke="#74f9dd">
-<rect x="20" y="63" width="108" height="50"/>
-<rect x="166" y="63" width="108" height="50"/>
-<rect x="312" y="63" width="108" height="50"/>
-</g>
-<g fill="#e7fffc" font-size="17" text-anchor="middle">
-<text x="74" y="94">Start</text>
-<text x="220" y="94">Tick</text>
-<text x="366" y="94">Stop</text>
-</g>
-<path d="M220 113V149" stroke="#ff638b" stroke-width="2" stroke-dasharray="5 5"/>
-<rect x="111" y="149" width="218" height="44" fill="#351d32" stroke="#ff638b"/>
-<text x="220" y="166" fill="#ffc0d2" font-size="14" text-anchor="middle">Commit only on success</text>
-<text x="220" y="184" fill="#ffc0d2" font-size="13" text-anchor="middle">Separate local fixture</text>
-</g>
-<g class="sdk-runtime">
-<rect x="28" y="72" width="128" height="78" fill="#153a38" stroke="#74f9dd"/>
-<text x="92" y="104" fill="#a8ffec" font-size="17" text-anchor="middle">Validated</text>
-<text x="92" y="127" fill="#a8ffec" font-size="17" text-anchor="middle">metadata</text>
-<path d="M156 110H282" stroke="#ff638b" stroke-dasharray="5 6" stroke-width="2"/>
-<rect x="282" y="72" width="130" height="78" fill="#361b34" stroke="#ff638b" stroke-dasharray="5 5"/>
-<text x="347" y="105" fill="#ffc0d2" font-size="17" text-anchor="middle">Isolated</text>
-<text x="347" y="128" fill="#ffc0d2" font-size="17" text-anchor="middle">runtime</text>
-<text x="220" y="47" fill="#ffc0d2" font-size="15" text-anchor="middle">Future activation gate</text>
-<text x="347" y="172" fill="#ffc0d2" font-size="14" text-anchor="middle">Not implemented</text>
-</g>
-</svg>
+<div class="viz sdk-demo sdk-cinematic" id="sdk-demo" data-phase="preflight" role="img" aria-label="Original cinematic concept separating the implemented internal data-only authoring and bounded fixture lifecycle from a future public isolated runtime that is not implemented.">
+<div class="sdk-sunset" aria-hidden="true"></div><div class="sdk-grid" aria-hidden="true"></div>
+<div class="sdk-scene sdk-preflight" aria-hidden="true">
+<div class="sdk-code"><small>INTERNAL TYPESCRIPT AUTHORING</small><strong>fixture-world.flp</strong><span>DATA-ONLY · BOUNDED RECORD</span></div>
+<div class="sdk-flow"><i></i><i></i><i></i></div>
+<div class="sdk-gate"><small>VALIDATE</small><strong>EXACT PINS</strong><span>PERMISSIONS · LIMITS</span></div>
+<div class="sdk-output"><small>LOCAL RESULT</small><strong>METADATA PLAN</strong><span>NO EXECUTION</span></div>
+</div>
+<div class="sdk-scene sdk-lifecycle" aria-hidden="true">
+<div class="sdk-orbit"><i></i><i></i><i></i></div>
+<div class="sdk-phase"><span>01</span><strong>START</strong></div><div class="sdk-phase"><span>02</span><strong>TICK</strong></div><div class="sdk-phase"><span>03</span><strong>STOP</strong></div>
+<div class="sdk-commit"><small>LOCAL FIXED OPERATIONS</small><strong>COMMIT ONLY ON SUCCESS</strong></div>
+</div>
+<div class="sdk-scene sdk-runtime" aria-hidden="true">
+<div class="sdk-lock"><i></i><span></span></div><div class="sdk-runtime-copy"><small>FUTURE ACTIVATION GATE</small><strong>ISOLATED PUBLIC RUNTIME</strong><span>NOT IMPLEMENTED</span></div>
+</div>
+<div class="sdk-authority" aria-hidden="true"><span>SERVER AUTHORITY</span><strong>NEVER MOVES</strong><small>ORIGINAL CONCEPT · NOT A LIVE SDK</small></div>
 </div>
 <div class="switcher" role="group" aria-label="Resource planner concept stage">
 <button type="button" class="control" data-sdk="preflight" aria-pressed="true">Local preflight</button>
 <button type="button" class="control" data-sdk="lifecycle" aria-pressed="false">Fixture lifecycle</button>
 <button type="button" class="control" data-sdk="runtime" aria-pressed="false">Planned runtime</button>
 </div>
-<p id="sdk-caption" aria-live="polite">Local fixture: metadata is checked and a plan returned; nothing is executed or activated.</p>
+<p id="sdk-caption" aria-live="polite">Implemented locally: internal TypeScript authoring can generate bounded data-only records; metadata, exact pins and permissions are checked before a plan is returned. Nothing is executed or activated.</p>
 </article>
 </div>
 <article class="version-story" id="version-demo" data-choice="match">

@@ -81,9 +81,9 @@ conceptToggle('[data-mesh]','mesh','#mesh-demo','#mesh-caption',{
   b:'Planned concept: after a successful handover, shard B alone would be authoritative. No live mesh is implemented.'
 });
 conceptToggle('[data-sdk]','sdk','#sdk-demo','#sdk-caption',{
-  preflight:'Local fixture: metadata is checked and a plan returned; nothing is executed or activated.',
-  lifecycle:'Local fixed-operation fixture: start, tick and stop stages use bounded logical work and staged state. This is not a general script engine or host activation.',
-  runtime:'Planned: general-purpose isolated execution, third-party activation, public SDK and enforceable runtime permissions are not available.'
+  preflight:'Implemented locally: internal TypeScript authoring can generate bounded data-only records; metadata, exact pins and permissions are checked before a plan is returned. Nothing is executed or activated.',
+  lifecycle:'Implemented local fixture: start, tick and stop stages use fixed operations, bounded logical work and staged state. This is not a general script engine or public host activation.',
+  runtime:'Planned: an isolated public TypeScript runtime, third-party activation and enforceable production permissions are not available.'
 });
 const versionScene=document.querySelector('#version-demo'),versionButtons=[...document.querySelectorAll('[data-version]')];
 const versionChoices={

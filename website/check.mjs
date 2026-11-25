@@ -157,7 +157,11 @@ test('transport evidence distinguishes local implementation, planned adapter and
 });
 
 test('resource demo separates local preflight and planned runtime',async()=>{
-  const {ids,sdks}=simulate();await flush();sdks[2].events.click();assert.equal(ids['#sdk-demo'].dataset.phase,'runtime');assert.equal(sdks[2].attrs['aria-pressed'],'true');assert.match(ids['#sdk-caption'].textContent,/not available/);sdks[0].events.click();assert.equal(ids['#sdk-demo'].dataset.phase,'preflight');assert.match(ids['#sdk-caption'].textContent,/nothing is executed or activated/);
+  const {ids,sdks}=simulate();await flush();sdks[2].events.click();assert.equal(ids['#sdk-demo'].dataset.phase,'runtime');assert.equal(sdks[2].attrs['aria-pressed'],'true');assert.match(ids['#sdk-caption'].textContent,/not available/);sdks[0].events.click();assert.equal(ids['#sdk-demo'].dataset.phase,'preflight');assert.match(ids['#sdk-caption'].textContent,/Nothing is executed or activated/);
+});
+test('cinematic SDK pipeline distinguishes implemented fixtures from the planned public runtime',()=>{
+  assert.match(html,/sdk-demo sdk-cinematic/);assert.match(html,/INTERNAL TYPESCRIPT AUTHORING/);assert.match(html,/DATA-ONLY · BOUNDED RECORD/);assert.match(html,/COMMIT ONLY ON SUCCESS/);assert.match(html,/ISOLATED PUBLIC RUNTIME/);assert.match(html,/NOT IMPLEMENTED/);assert.match(html,/ORIGINAL CONCEPT · NOT A LIVE SDK/);
+  assert.match(css,/@keyframes sdk-packet/);assert.match(css,/sdk-cinematic\[data-phase="runtime"\] \.sdk-runtime/);assert.match(css,/\.pause-motion \.sdk-cinematic \*/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.sdk-cinematic \*/);
 });
 test('resource evidence displays declared budgets and ordered metadata, never actual usage',async()=>{
   const {ids}=simulate();await flush();if(snapshot.resourceEvidence){const r=ids['#status'].children.find(x=>x.className==='benchmark resource-panel');assert.ok(r);const order=r.children.find(x=>x.className==='plan-order');assert.deepEqual(order.children.map(x=>x.textContent),snapshot.resourceEvidence.order);assert.ok(r.children.some(x=>x.textContent===snapshot.resourceEvidence.limits));assert.ok(r.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/resources.md')));}
