@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-24T23:32:13Z",
+  "updated": "2026-11-25T00:33:05Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 154,
   "verification": "The exact core-head summary reports 154 Rust and 23 Node SDK/runtime/integrity/asset tests; ROADMAP documents the prior 149 Rust tests plus five new local resource-inspector tests. The inspector is an opt-in local precursor only: real CPU/RAM/network attribution, history and remote administration remain planned. Exact-commit Rust foundation CI failed; no production acceptance is verified.",

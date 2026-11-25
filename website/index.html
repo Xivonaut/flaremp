@@ -353,27 +353,18 @@
 <span class="badge">Local dimensions / planned lifecycle</span>
 <h3>One location. Different realities.</h3>
 <p>Dimension-aware visibility is present in the synthetic fixture. Separate world instances and lifecycle management remain planned.</p>
-<div class="viz dimension-demo" id="dimension-demo" data-active="a">
-<svg viewBox="0 0 440 220" role="img" aria-label="Two independent world layers. The same map can contain different visible entities in each dimension.">
-<g class="dimension-b">
-<path d="M40 105L220 20 400 105 220 190Z" fill="#36162e" stroke="#ff638b" stroke-width="2"/>
-<path d="M100 78L280 163M160 48L340 133M130 148L310 63" stroke="#ff638b" opacity=".5"/>
-<circle class="ring" cx="280" cy="90" r="14" fill="#ff638b"/>
-<text x="315" y="86" fill="#ffc5d5" font-size="16">B</text>
-</g>
-<g class="dimension-a">
-<path d="M40 140L220 55 400 140 220 225Z" fill="#102e37" fill-opacity=".86" stroke="#74f9dd" stroke-width="2"/>
-<path d="M100 112L280 197M160 83L340 168M130 183L310 98" stroke="#74f9dd" opacity=".45"/>
-<circle class="ring" cx="170" cy="138" r="14" fill="#74f9dd"/>
-<text x="122" y="137" fill="#a6ffed" font-size="16">A</text>
-</g>
-</svg>
+<div class="viz dimension-demo dimension-cinematic" id="dimension-demo" data-active="a" role="img" aria-label="Original cinematic concept of two visibility dimensions sharing the same abstract city geometry. Only one layer is highlighted at a time.">
+<div class="dimension-sun" aria-hidden="true"></div><div class="dimension-grid" aria-hidden="true"></div>
+<div class="dimension-world dimension-b" aria-hidden="true"><span class="dimension-skyline"><i></i><i></i><i></i><i></i><i></i></span><b>DIMENSION B</b><small>PRIVATE EVENT LAYER</small></div>
+<div class="dimension-world dimension-a" aria-hidden="true"><span class="dimension-skyline"><i></i><i></i><i></i><i></i><i></i></span><b>DIMENSION A</b><small>PUBLIC CITY LAYER</small></div>
+<div class="dimension-rings" aria-hidden="true"><i></i><i></i><i></i></div><span class="dimension-player" aria-hidden="true"></span>
+<div class="dimension-readout" aria-hidden="true"><strong>VISIBILITY SLICE</strong><span class="dimension-readout-a">A / ACTIVE</span><span class="dimension-readout-b">B / ACTIVE</span><small>ORIGINAL CONCEPT · NOT A LIVE INSTANCE</small></div>
 </div>
 <div class="switcher" role="group" aria-label="Choose a world dimension">
 <button type="button" class="control" data-dimension="a" aria-pressed="true">Dimension A</button>
 <button type="button" class="control" data-dimension="b" aria-pressed="false">Dimension B</button>
 </div>
-<p id="dimension-caption" aria-live="polite">Concept view: Dimension A highlighted. Entities in B are not relevant to A.</p>
+<p id="dimension-caption" aria-live="polite">Local visibility concept: Dimension A highlighted. Entities in B are excluded from A; separate instance lifecycle remains planned.</p>
 </article>
 <article class="studio">
 <span class="badge">Local preflight &amp; fixture lifecycle</span>

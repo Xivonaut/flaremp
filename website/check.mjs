@@ -145,6 +145,12 @@ test('retained paced evidence is visibly historical rather than a new measuremen
 test('sync stages and planned mesh toggle update their concept captions and pressed state',async()=>{
   const {ids,syncs,meshes}=simulate();await flush();syncs[1].events.click();assert.equal(ids['#sync-demo'].dataset.step,'reconcile');assert.match(ids['#sync-caption'].textContent,/authoritative state corrects/);syncs[2].events.click();assert.equal(syncs[2].attrs['aria-pressed'],'true');assert.equal(syncs[1].attrs['aria-pressed'],'false');assert.match(ids['#sync-caption'].textContent,/not game rendering/);meshes[1].events.click();assert.equal(ids['#mesh-demo'].dataset.owner,'b');assert.equal(meshes[1].attrs['aria-pressed'],'true');assert.match(ids['#mesh-caption'].textContent,/No live mesh is implemented/);
 });
+test('cinematic dimension portal stays an original local visibility concept',async()=>{
+  const {ids,buttons}=simulate();await flush();buttons[1].events.click();
+  assert.equal(ids['#dimension-demo'].dataset.active,'b');assert.match(ids['#dimension-caption'].textContent,/separate instance lifecycle remains planned/);
+  assert.match(html,/dimension-demo dimension-cinematic/);assert.match(html,/ORIGINAL CONCEPT · NOT A LIVE INSTANCE/);assert.match(html,/PRIVATE EVENT LAYER/);assert.match(html,/PUBLIC CITY LAYER/);
+  assert.match(css,/@keyframes dimension-wave/);assert.match(css,/\.dimension-demo\[data-active="b"\] \.dimension-player/);assert.match(css,/\.pause-motion \.dimension-rings i/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.dimension-rings i/);
+});
 test('transport evidence distinguishes local implementation, planned adapter and dependency blocker',async()=>{
   const {ids}=simulate();await flush();if(snapshot.transportEvidence){const t=ids['#status'].children.find(x=>x.className==='benchmark transport-panel');assert.ok(t);const states=t.children.find(x=>x.className==='transport-states');assert.equal(states.children.length,3);assert.deepEqual(states.children.map(x=>x.children[0].textContent),['Code present','Planned','Blocked']);assert.ok(t.children.some(x=>x.href?.endsWith(snapshot.coreCommit+'/docs/transport.md')));}
   const data={...snapshot,transportEvidence:{...snapshot.transportEvidence,sourceCommit:'0'.repeat(40)}};const {ids:stale}=simulate({data});await flush();assert.ok(!stale['#status'].children.some(x=>x.className==='benchmark transport-panel'));

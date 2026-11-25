@@ -53,7 +53,7 @@ if(inspectorConcept){
   for(const button of buttons)button.addEventListener('click',()=>{const key=button.dataset.inspector;if(!Object.prototype.hasOwnProperty.call(descriptions,key))return;inspectorConcept.dataset.inspectorView=key;for(const candidate of buttons)candidate.setAttribute('aria-pressed',String(candidate===button));document.querySelector('#inspector-caption').textContent=descriptions[key]});
 }
 const dimensionButtons=[...document.querySelectorAll('[data-dimension]')];
-for(const button of dimensionButtons){button.addEventListener('click',()=>{const selected=button.dataset.dimension;dimension.dataset.active=selected;for(const candidate of dimensionButtons)candidate.setAttribute('aria-pressed',String(candidate===button));const other=selected==='a'?'B':'A';document.querySelector('#dimension-caption').textContent='Concept view: Dimension '+selected.toUpperCase()+' highlighted. Entities in '+other+' are not relevant to '+selected.toUpperCase()+'.';})}
+for(const button of dimensionButtons){button.addEventListener('click',()=>{const selected=button.dataset.dimension;dimension.dataset.active=selected;for(const candidate of dimensionButtons)candidate.setAttribute('aria-pressed',String(candidate===button));const other=selected==='a'?'B':'A';document.querySelector('#dimension-caption').textContent='Local visibility concept: Dimension '+selected.toUpperCase()+' highlighted. Entities in '+other+' are excluded from '+selected.toUpperCase()+'; separate instance lifecycle remains planned.';})}
 const interest=document.querySelector('#interest-demo');
 const interestButtons=[...document.querySelectorAll('[data-interest]')];
 const positionButtons=[...document.querySelectorAll('button[data-position]')];
