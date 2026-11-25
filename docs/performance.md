@@ -328,3 +328,9 @@ Unchanged 300-tick unpaced server resource profile repeat at 128/10,000: distrib
 | synthetic-demo | 160 | 0.251 / 0.691 / 0.871 | 0.340 / 0.721 / 1.031 | 600 / 300 |
 
 Elapsed samples include timer/evaluation/normal report work and scheduling variation, not CPU-time accounting. Logical bytes are program/register storage, not RSS; events are inert outputs, not wire bytes. All P99s met the local 25 ms target, but the dense inspector max 61.674 ms exceeded the 33.333 ms tick budget. Do not infer negligible overhead, speedup or deadline stability from these sequential shared-VM runs. Controlled repeated profiles and real CPU/RAM/network attribution and isolation remain pending.
+
+### 2026-11-25 — Local deterministic replay precursor (Linux)
+
+`cargo run --locked --release -p flare-sim --example replay_profile -- 120` recorded and verified 120 ticks each at 128 players/10,000 total entities. Distributed: 7,440 observer frame bytes, 150.926 ms record/168.941 ms replay; clustered: 169,511 observer frame bytes, 37.426 ms record/46.993 ms replay. No divergent observations in either run. These are whole-run times (replay includes fresh setup), one observer and immediate ACKs; not a server tick or network benchmark. Three tests cover ordered validation, full/delta, first divergence and bounds. See [replay](replay.md).
+
+Unchanged unpaced server `resource_profile -- 300` repeat: distributed P50/P95/P99/max 1.423/1.932/2.245/3.116 ms; clustered 5.806/7.885/8.434/32.850 ms; encoded counts unchanged, zero backpressure. This is local regression evidence only, not sustained deadline/production acceptance.

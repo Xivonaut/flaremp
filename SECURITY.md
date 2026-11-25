@@ -40,6 +40,8 @@ Periodic persistence is explicitly operator-enabled, with a trusted local direct
 
 The paced load harness uses only original in-process endpoints and bounded local observations. It does not open sockets, target third-party services, authenticate real users or generate external traffic. Wall-clock samples and application-frame byte counts describe this fixture only.
 
+The local replay tape owns its own generated synthetic world and accepts only bounded typed movement inputs for synthetic slots. It uses ordinary world validation and records at most 120 ticks, with no executable data, capture of live sessions, external replay import, persistence or network commands. No authority migration, game integration or personal data recording is implied.
+
 Local reconnect is a trusted in-process fixture operation, not proof of identity from account/session identifiers. Suspended sessions cannot submit movement or receive replicas, and lose all dynamic leases. Old mailboxes are closed before replacement, sequence frontiers are preserved, and the new replica starts with a full snapshot. The optional grace is bounded to 300 ticks and retained sessions count against player capacity. A future network transport must authenticate and authorize before calling any admission or resume operation; no resume request or token is exposed in the current frame schema.
 
 No Rockstar proprietary binaries, leaked assets, reverse-engineered private protocols, intrusion, or security bypass code is permitted in this repository. Use only original fixtures and authorized public interfaces. Report security issues privately to the repository owner; avoid committing secrets, tokens or player personal data.
