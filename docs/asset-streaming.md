@@ -62,6 +62,10 @@ An optional final `maxKnownCacheBytes` constructor argument (0 through 16 MiB) a
 
 The admission check is serialized by one trusted local cache owner and assumes exclusive operator control of the root; it is not a cross-instance/process filesystem quota. Unknown files, allocation blocks, staging metadata and external concurrent changes are not included. Capacity denial is a terminal local job failure until explicit retry/membership change, not temporary queue backpressure.
 
+### Advisory capacity preflight
+
+Both direct and framed loaders now use `prepare(id, signal)`: validate a possible existing hit first, otherwise check the known-catalog capacity under the same exclusive local cache operation. A denied miss never opens the source or begins a receiver reservation. This is advisory, not a persistent reservation or authority token: publication still checks the verified bytes and current capacity again, including intervening known occupancy. Ordinary `read` remains read-only and does not enforce new-publication capacity. Existing verified hits remain usable over budget. No eviction or automatic retry.
+
 ## Cache publication and read integrity
 
 `LocalAssetCache` uses one explicit trusted dedicated root per reviewed catalog (root must already exist). Cache filename is derived solely from the trusted digest, `sha256-<digest>.bin`; no asset-supplied path, discovery, directory scan or installation. Catalog publication allows only known IDs and matching pins, rehashes the verified bytes, stages them in a fresh temporary child directory, and creates the immutable-by-contract final entry with an exclusive hard link (no replacement). On a competing publication, verify the existing entry; identical content is a hit. Corrupt or nonregular existing entries fail closed and are never automatically overwritten or deleted. The temporary directory is cleaned on normal/error exit; a hard-link-capable filesystem is required. Persistence across cache instances is tested, but crash durability/power-loss guarantees and stale temporary cleanup are not implemented.

@@ -41,7 +41,7 @@ export class LocalFramedAssetCache {
         signal?.throwIfAborted();
         this.#phase="checking";
         try {
-            const bytes=await this.#cache.read(id,signal);
+            const bytes=await this.#cache.prepare(id,signal);
             signal?.throwIfAborted();
             if(bytes) {this.#reset();return {kind:"cache",bytes};}
             const ticket=this.#receiver.begin(id);

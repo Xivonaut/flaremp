@@ -462,6 +462,55 @@ test("framed cache capacity failure releases reservation and preserves previousl
     assert.equal(audit.missingBytes,otherBytes.length);
 });
 
+test("capacity preflight rejects a miss before source I/O or receiver reservation in both local backends",async t=>{
+    const {item,bytes,root,cacheRoot}=await setup(t);
+    const catalog=new AssetCatalog([item]);
+    const cache=new LocalAssetCache(cacheRoot,catalog,0),receiver=new AssetReceiver(catalog);
+    const absent=join(root,"absent-source");
+    let begins=0;
+    const begin=receiver.begin.bind(receiver);
+    receiver.begin=(id)=>{begins++;return begin(id);};
+    await assert.rejects(loadLocalAsset(catalog,cache,receiver,item.id,absent),AssetCacheCapacityError);
+    assert.equal(begins,0);
+    const owner=new LocalFramedAssetCache(cacheRoot,catalog,40,0);
+    await assert.rejects(owner.open(item.id),AssetCacheCapacityError);
+    await assert.rejects(loadLocalFramedAsset(catalog,owner,item.id,absent),AssetCacheCapacityError);
+    assert.deepEqual(owner.stats(),{phase:"idle",active:0,reservedBytes:0});
+    assert.deepEqual(owner.diagnostics(),{acceptedFrames:0,duplicateFrames:0,encodedBytes:0});
+    const original=new LocalAssetCache(cacheRoot,catalog);
+    await original.put(item.id,new VerifiedAsset(item,bytes));
+    assert.deepEqual(await loadLocalAsset(catalog,cache,receiver,item.id,absent),{source:"cache",bytes});
+    assert.deepEqual(await loadLocalFramedAsset(catalog,owner,item.id,absent),{source:"cache",bytes});
+});
+
+test("successful preflight is advisory and publication rechecks intervening known occupancy",async t=>{
+    const {item,bytes,cacheRoot}=await setup(t);
+    const otherBytes=data(bytes.length,12),other=spec("other",otherBytes),catalog=new AssetCatalog([item,other]);
+    const owner=new LocalFramedAssetCache(cacheRoot,catalog,41,bytes.length);
+    const opened=await owner.open(item.id);
+    if(opened.kind!=="transfer") throw Error("expected transfer");
+    const sender=new LocalAssetFrameSource(new VerifiedAsset(item,bytes),41,opened.ticket);
+    for(const frame of sender.batch(owner.missingOffsets(opened.ticket),MAX_ASSET_BATCH_BYTES).frames) owner.receive(opened.ticket,frame);
+    const separate=new LocalAssetCache(cacheRoot,catalog);
+    await separate.put(other.id,new VerifiedAsset(other,otherBytes));
+    await assert.rejects(owner.finish(opened.ticket),AssetCacheCapacityError);
+    assert.deepEqual(owner.stats(),{phase:"idle",active:0,reservedBytes:0});
+    assert.equal(await separate.read(item.id),undefined);
+    assert.deepEqual(await separate.read(other.id),otherBytes);
+});
+
+test("capacity preflight checks known invalid entries and cancellation without publishing",async t=>{
+    const {item,bytes,cacheRoot}=await setup(t);
+    const otherBytes=data(4,2),other=spec("other",otherBytes),catalog=new AssetCatalog([item,other]);
+    const cache=new LocalAssetCache(cacheRoot,catalog,bytes.length+otherBytes.length);
+    const aborted=new AbortController();aborted.abort();
+    await assert.rejects(cache.prepare(item.id,aborted.signal),{name:"AbortError"});
+    assert.equal(await cache.prepare(item.id),undefined);
+    await writeFile(join(cacheRoot,`sha256-${other.sha256}.bin`),Buffer.alloc(1));
+    await assert.rejects(cache.prepare(item.id),/file type or length/);
+    assert.equal(await cache.read(item.id),undefined);
+});
+
 test("out-of-order exact chunks, identical duplicates and defensive copies", () => {
     const bytes = data();
     const catalog = new AssetCatalog([spec("asset", bytes)]);

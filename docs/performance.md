@@ -433,3 +433,7 @@ Node 24.22.3, four explicit aggregate observations (idle, two pending slots, two
 ### 2026-11-26 — Known-catalog cache capacity (Linux)
 
 Node 24.22.3, eight original 512 KiB assets, framed visibility pipeline with 2,097,152-byte logical cache cap: four ready, four failed with no automatic retry, exact 2,097,152 known/verified bytes, zero available and no over-budget flag, zero final job reservations. Single local settlement observation 60.169 ms, not a statistical benchmark. No global disk/RSS, native or wire measurement.
+
+### 2026-11-26 — Advisory capacity preflight (Linux)
+
+Repeat original eight 512 KiB assets with 2 MiB cap after preflight: four ready, four rejected before source/receiver work, 128 accepted frames and 2,101,632 local encoded bytes (only the admitted four files), verified capacity exactly 2,097,152 bytes, zero final job reservations. Single settlement observation 39.098 ms; no comparative speedup asserted from single shared-host samples. No native/wire or server-tick benchmark.

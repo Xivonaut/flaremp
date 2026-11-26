@@ -250,6 +250,25 @@ export class LocalAssetCache {
         signal?.throwIfAborted();
         return result;
     }
+    async #requireCapacity(spec:AssetSpec,signal?:AbortSignal):Promise<void> {
+        if(this.#maxKnownBytes!==undefined&&(await this.#knownBytes(signal))+spec.length>this.#maxKnownBytes)
+            throw new AssetCacheCapacityError("asset cache capacity exhausted");
+        signal?.throwIfAborted();
+    }
+    /** Verified hit or advisory miss admission before source I/O; put rechecks capacity. */
+    async prepare(id:string,signal?:AbortSignal):Promise<Buffer|undefined> {
+        signal?.throwIfAborted();
+        const spec=this.#catalog.spec(id);
+        const result=await this.#exclusive(async()=>{
+            const existing=await this.#read(spec,signal);
+            signal?.throwIfAborted();
+            if(existing) return existing;
+            await this.#requireCapacity(spec,signal);
+            return undefined;
+        });
+        signal?.throwIfAborted();
+        return result;
+    }
     /** Read-only, bounded inspection of known content; never scan or repair the directory. */
     async audit(): Promise<CacheAudit> {
         return this.#exclusive(async () => {
@@ -287,9 +306,7 @@ export class LocalAssetCache {
             const existing = await this.#read(spec, signal);
             signal?.throwIfAborted();
             if (existing) return "hit";
-            if(this.#maxKnownBytes!==undefined&&(await this.#knownBytes(signal))+spec.length>this.#maxKnownBytes)
-                throw new AssetCacheCapacityError("asset cache capacity exhausted");
-            signal?.throwIfAborted();
+            await this.#requireCapacity(spec,signal);
             const stage = await mkdtemp(join(this.#root, "flare-asset-stage-"));
             try {
                 signal?.throwIfAborted();
@@ -351,7 +368,7 @@ export async function readVerifiedLocalSource(catalog:AssetCatalog,id:string,tru
 export async function loadLocalAsset(catalog: AssetCatalog, cache: LocalAssetCache, receiver: AssetReceiver, id: string, trustedSourcePath: string, signal?: AbortSignal): Promise<{ source: "cache" | "local"; bytes: Buffer }> {
     signal?.throwIfAborted();
     const spec = catalog.spec(id);
-    const cached = await cache.read(id, signal);
+    const cached = await cache.prepare(id, signal);
     signal?.throwIfAborted();
     if (cached) { verifyBytes(spec, cached); return { source: "cache", bytes: cached }; }
     await regular(trustedSourcePath, spec.length);

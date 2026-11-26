@@ -235,6 +235,10 @@ flowchart TD
 
 **Decision:** before publishing new local verified content, an opt-in exclusive owner counts bounded known regular catalog files once per digest and rejects a publication exceeding its logical payload budget. Preserve verified hits, fail closed on invalid file types/lengths, count same-length corrupt entries without granting integrity, report capacity independently from digest audit. Thread the optional limit through the local presentation owners. **Acceptance:** exact boundary, alias/hit behavior, over-budget existing data, unknown-file preservation, malformed known entries, framed cleanup and sticky visibility failure; original profile. **Consequences:** no deletion, automatic eviction, cross-owner locking, filesystem quota or native cache integration.
 
+## ADR-054 — Advisory local cache miss preflight
+
+**Decision:** share new-publication capacity validation between a cache-first advisory preflight and final exclusive publication. Both local backends reject impossible misses before source I/O/receiver reservation while preserving verified hits and all final digest/capacity checks. **Acceptance:** zero frames/reservations for denied misses with absent sources, over-budget verified hits, intervening known occupancy rejected at finish, corrupt metadata/cancellation rejection, original bounded-capacity profile. **Consequences:** less unnecessary local work; not a globally reserved slot, filesystem quota, transport or native integration.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.
