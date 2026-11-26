@@ -15,6 +15,7 @@ import { LocalFramedAssetCache, loadLocalFramedAsset } from "./framed-asset-cach
 import { AssetTimingWindow, ASSET_TIMING_WINDOW, saturatingAdd } from "./asset-metrics.ts";
 import { captureResourceReport,encodeResourceReport,formatResourceReport,RESOURCE_REPORT_VERSION } from "./asset-readout.ts";
 import { ResourceReportHistory,RESOURCE_HISTORY_LIMIT } from "./asset-history.ts";
+import { LocalEntityAssets,MAX_SYNTHETIC_VIEW_ENTITIES,type SyntheticEntity,type EntityAssetBindings } from "./entity-assets.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -1557,4 +1558,99 @@ test("visibility bounded wait age lets an older low priority slot outrank newly 
     assert.equal(visibility.state(3),"waiting");
     await step.settled;
     await visibility.close();
+});
+
+const entityBindings:EntityAssetBindings={player:"one",vehicle:"two",npc:"one",object:"three"};
+function entity(id:bigint,x:number,kind:SyntheticEntity["kind"]="npc",dimension=0):SyntheticEntity {
+    return {id,kind,dimension,x,y:0,z:0};
+}
+
+test("entity asset bridge projects the nearest 64 of a full 512-record view with exact u64 identities",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const own=(1n<<64n)-1n,epoch=99n;
+    const owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,own,epoch);
+    try {
+        const entities=[entity(own,0,"player"),...Array.from({length:MAX_SYNTHETIC_VIEW_ENTITIES-1},(_,i)=>entity(BigInt(511-i),511-i))];
+        // Equal distance at the boundary is resolved by exact entity ID, not input order.
+        entities[511]=entity(1n,64);
+        entities[447]=entity(65n,64);
+        assert.deepEqual(owner.sync({epoch,tick:0n,entities}),{selected:64,omitted:447,retired:0});
+        assert.equal(owner.state(own),undefined);
+        assert.equal(owner.state(64n),"waiting");
+        assert.equal(owner.state(65n),undefined);
+        for(let i=0;i<4;i++) {const step=owner.step();assert.equal(step.started,16);await step.settled;}
+        assert.equal(owner.stats().report.visibility.ready,64);
+        assert.equal(owner.stats().report.residency.uniqueContents,1);
+        assert.equal(owner.stats().report.jobs.admitted,1);
+        assert.deepEqual(owner.read(1n),bytes[0]);
+        assert.deepEqual(owner.read(64n),bytes[0]);
+        const before=owner.stats();
+        for(const invalid of [
+            {epoch:epoch+1n,tick:1n,entities}, {epoch,tick:0n,entities}, {epoch,tick:1n,entities:[...entities,entity(512n,0)]},
+            {epoch,tick:1n,entities:entities.slice(1)}, {epoch,tick:1n,entities:[entities[0],entities[1],entities[1]]},
+            {epoch,tick:1n,entities:[entities[0],entity(2n,20100)]}, {epoch,tick:1n,entities:[entities[0],entity(2n,NaN)]},
+            {epoch,tick:1n,entities:[entities[0],entity(2n,0,"npc",1)]}, {epoch,tick:1n,entities:[entity(own,0,"object")]},
+            {epoch,tick:1n,entities:[entities[0],entity(1n<<64n,0)]}, {epoch,tick:1n,entities:[entities[0],entity(0n,0)]},
+            {epoch,tick:1n,entities:[entities[0],entity(511n,511,"npc",1),...entities.slice(2)]}, // invalid omitted record
+        ]) {assert.throws(()=>owner.sync(invalid),/entity asset/);assert.deepEqual(owner.stats(),before);}
+        assert.deepEqual(owner.sync({epoch,tick:1n,entities:[...entities].reverse()}),{selected:64,omitted:447,retired:0});
+        assert.equal(owner.step().started,0);
+        assert.equal(owner.stats().report.jobs.admitted,1);
+    } finally {await owner.close();}
+    assert.equal(owner.stats().report.residency.reservedBytes,0);
+});
+
+test("entity asset bridge retires replaced membership and never attaches stale completions even for equal assets",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,1n,7n,1,1,300,7);
+    try {
+        owner.sync({epoch:7n,tick:1n,entities:[entity(1n,0,"player"),entity(2n,2),entity(3n,5)]});
+        const old=owner.step();
+        assert.equal(owner.state(2n),"pending");
+        assert.deepEqual(owner.sync({epoch:7n,tick:2n,entities:[entity(1n,0,"player"),entity(3n,1)]}),{selected:1,omitted:0,retired:1});
+        const deferred=owner.step();
+        assert.equal(deferred.started,0);assert.equal(deferred.deferred,1);
+        await old.settled;
+        assert.equal(owner.state(2n),undefined);
+        assert.throws(()=>owner.read(3n),/not ready/);
+        await owner.settlePhysical(); // subscriber settlement is not physical cancellation cleanup
+        assert.equal(owner.stats().report.jobs.current.reservedBytes,0);
+        await owner.step().settled;
+        assert.deepEqual(owner.read(3n),bytes[0]);
+        assert.deepEqual(owner.sync({epoch:7n,tick:3n,entities:[entity(1n,0,"player"),entity(3n,8,"player")]}),{selected:1,omitted:0,retired:1});
+        assert.equal(owner.state(3n),"waiting"); // different kind, same asset binding
+        await owner.step().settled;
+        assert.deepEqual(owner.read(3n),bytes[0]);
+        assert.deepEqual(owner.sync({epoch:7n,tick:4n,entities:[entity(1n,0,"player",1),entity(3n,8,"player",1)]}),{selected:1,omitted:0,retired:1});
+        assert.equal(owner.state(3n),"waiting");
+        await owner.step().settled;
+        assert.deepEqual(owner.read(3n),bytes[0]);
+        assert.equal(owner.stats().report.jobs.current.reservedBytes,0);
+    } finally {await owner.close();}
+    assert.throws(()=>owner.sync({epoch:7n,tick:5n,entities:[entity(1n,0,"player")]}),/closed/);
+});
+
+test("entity asset bridge validates bindings, preserves operator retry fencing and recovers verified bytes",async t=>{
+    const {cache,root,sources,catalog,bytes}=await jobSetup(t);
+    const absent=join(root,"unavailable");sources.set("one",absent);
+    assert.throws(()=>new LocalEntityAssets(cache,catalog,sources,{...entityBindings,npc:"unknown"},1n,1n),/catalog/);
+    assert.throws(()=>new LocalEntityAssets(cache,catalog,sources,entityBindings,1n,1n,65),/limit/);
+    assert.throws(()=>new LocalEntityAssets(cache,catalog,sources,entityBindings,0n,1n),/identity/);
+    const mutable={...entityBindings};
+    const owner=new LocalEntityAssets(cache,catalog,sources,mutable,1n,1n,2,2,300);
+    mutable.npc="three";
+    try {
+        const entities=[entity(1n,0,"player"),entity(2n,1),entity(3n,2,"vehicle")];
+        owner.sync({epoch:1n,tick:1n,entities});await owner.step().settled;
+        assert.equal(owner.state(2n),"failed");assert.deepEqual(owner.read(3n),bytes[1]);
+        owner.sync({epoch:1n,tick:2n,entities});
+        assert.throws(()=>owner.rearmFailed(1n,[2n]),/tick/);
+        assert.throws(()=>owner.rearmFailed(2n,[2n,3n]),/membership/);
+        await writeFile(absent,bytes[0],{flag:"wx"});
+        assert.equal(owner.rearmFailed(2n,[2n]),1);
+        await owner.step().settled;
+        assert.deepEqual(owner.read(2n),bytes[0]);assert.deepEqual(owner.read(3n),bytes[1]);
+        assert.equal(owner.stats().report.visibility.rearmedSlots,1);
+        assert.equal(owner.stats().report.jobs.admitted,3);
+    } finally {await owner.close();}
 });

@@ -130,6 +130,7 @@ export class LocalAssetVisibility {
             retryEligible,rearmedSlots:this.#rearmedSlots,scene:this.#scene.stats()};
     }
     diagnostics():ReturnType<LocalAssetScene["diagnostics"]> {return this.#scene.diagnostics();}
+    settlePhysical():Promise<void> {return this.#scene.settlePhysical();}
 
     async close(): Promise<void> {
         this.#closed=true;

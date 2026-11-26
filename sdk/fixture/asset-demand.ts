@@ -47,6 +47,11 @@ export class LocalAssetDemand {
     }
     diagnostics():ReturnType<LocalAssetJobs["diagnostics"]> {return this.#jobs.diagnostics();}
 
+    /** Await only the bounded groups present at call time, including cancelled groups still draining. */
+    async settlePhysical():Promise<void> {
+        await Promise.all([...this.#groups.values()].map(group=>group.settled));
+    }
+
     request(slot: number, id: string): AssetDemand {
         if (this.#closed) throw new Error("asset demand closed");
         if (!Number.isSafeInteger(slot) || slot < 1 || slot > 0xffff_ffff) throw new Error("presentation slot rejected");

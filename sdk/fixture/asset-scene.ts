@@ -47,6 +47,7 @@ export class LocalAssetScene {
             reservedBytes:this.#reserved, residentBytes, closed:this.#closed };
     }
     diagnostics():ReturnType<LocalAssetDemand["diagnostics"]> {return this.#demand.diagnostics();}
+    settlePhysical():Promise<void> {return this.#demand.settlePhysical();}
 
     request(slot: number, id: string): ResidentRequest {
         if (this.#closed) throw new Error("asset scene closed");

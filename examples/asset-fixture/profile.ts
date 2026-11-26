@@ -10,6 +10,7 @@ import { LocalAssetJobs } from "../../sdk/fixture/asset-jobs.ts";
 import { LocalAssetDemand } from "../../sdk/fixture/asset-demand.ts";
 import { LocalAssetScene } from "../../sdk/fixture/asset-scene.ts";
 import { LocalAssetVisibility } from "../../sdk/fixture/asset-visibility.ts";
+import { LocalEntityAssets,type SyntheticEntity,type SyntheticEntityKind } from "../../sdk/fixture/entity-assets.ts";
 import { LocalFramedAssetReceiver, LocalAssetFrameSource, MAX_ASSET_FRAME_BYTES, encodeAssetChunkFrame } from "../../sdk/fixture/asset-frame.ts";
 import { LocalFramedAssetCache } from "../../sdk/fixture/framed-asset-cache.ts";
 
@@ -401,4 +402,27 @@ try {
         for(let i=0;i<2;i++) assert.equal(createHash("sha256").update(recovery.read(i+1)).digest("hex"),specs[i].sha256);
         console.log(`asset_visibility_recovery ready_slots=${recovery.stats().ready} rearmed_slots=${recovery.stats().rearmedSlots} physical_jobs=${metrics.admitted} failed_jobs=${metrics.failed} accepted_frames=${metrics.frames?.acceptedFrames} reserved_bytes=${metrics.current.reservedBytes} recovery_ms=${elapsed.toFixed(3)}`);
     } finally {await recovery.close();}
+    const entityRoot=join(root,"entity-assets");await mkdir(entityRoot);
+    const kinds:SyntheticEntityKind[]=["player","vehicle","npc","object"];
+    const entityOwner=new LocalEntityAssets(entityRoot,catalog,new Map(specs.map(s=>[s.id,join(source,`${s.id}.bin`)])),
+        {player:specs[0].id,vehicle:specs[1].id,npc:specs[2].id,object:specs[3].id},1n,9n,64,16,4*length,9);
+    try {
+        const remote:SyntheticEntity[]=Array.from({length:511},(_,i)=>({id:BigInt(i+2),kind:kinds[i%4],dimension:0,x:i+1,y:0,z:0}));
+        for(const [tick,x,offset] of [[1n,0,0],[2n,512,447]] as const) {
+            const start=performance.now();
+            const projection=entityOwner.sync({epoch:9n,tick,entities:[{id:1n,kind:"player",dimension:0,x,y:0,z:0},...remote]});
+            assert.deepEqual(projection,{selected:64,omitted:447,retired:tick===1n?0:64});
+            for(let i=0;i<4;i++) {const step=entityOwner.step();assert.equal(step.started,16);await step.settled;}
+            const settled=performance.now()-start,report=entityOwner.stats().report;
+            assert.equal(report.visibility.ready,64);
+            assert.equal(report.residency.uniqueContents,4);
+            assert.equal(report.jobs.current.reservedBytes,0);
+            assert.equal(report.jobs.localLoads,4);
+            assert.equal(report.jobs.admitted,tick===1n?4:8);
+            assert.equal(report.jobs.cacheHits,tick===1n?0:4);
+            assert.equal(report.jobs.failed,0);
+            for(let i=offset;i<offset+64;i++) assert.equal(createHash("sha256").update(entityOwner.read(remote[i].id)).digest("hex"),specs[i%4].sha256);
+            console.log(`entity_asset_projection tick=${tick} view_entities=512 selected=${projection.selected} omitted=${projection.omitted} retired=${projection.retired} ready=${report.visibility.ready} physical_jobs=${report.jobs.admitted} cache_hits=${report.jobs.cacheHits} resident_bytes=${report.residency.residentBytes} settle_ms=${settled.toFixed(3)}`);
+        }
+    } finally {await entityOwner.close();}
 } finally { await rm(root,{recursive:true,force:true}); }
