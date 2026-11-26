@@ -1,8 +1,10 @@
 document.documentElement.classList.add('js');
 const motion=document.querySelector('#motion-toggle');
+const motionSecondary=document.querySelector('#motion-toggle-mobile');
 const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
-function syncMotion(){const paused=document.documentElement.classList.contains('pause-motion');motion.setAttribute('aria-pressed',String(paused));motion.textContent=reduceMotion.matches?'Motion reduced by system':paused?'Resume animation':'Pause animation';motion.disabled=reduceMotion.matches;}
-motion.addEventListener('click',()=>{document.documentElement.classList.toggle('pause-motion');syncMotion()});
+const motionControls=[motion,motionSecondary].filter(Boolean);
+function syncMotion(){const paused=document.documentElement.classList.contains('pause-motion');for(const button of motionControls){button.setAttribute('aria-pressed',String(paused));button.textContent=reduceMotion.matches?'Motion reduced by system':paused?'Resume animation':'Pause animation';button.disabled=reduceMotion.matches;}}
+for(const button of motionControls)button.addEventListener('click',()=>{if(reduceMotion.matches)return;document.documentElement.classList.toggle('pause-motion');syncMotion()});
 reduceMotion.addEventListener('change',syncMotion);syncMotion();
 // Pause only decorative CSS animations outside a generous viewport margin.
 // Keep the DOM, controls and native scrolling intact; an unsupported observer leaves motion unchanged.
@@ -31,7 +33,7 @@ if(stage&&hero&&typeof window.requestAnimationFrame==='function'){
   };
   const scheduleHero=()=>{if(!pending){pending=true;window.requestAnimationFrame(updateHero)}};
   window.addEventListener('scroll',scheduleHero,{passive:true});window.addEventListener('resize',scheduleHero,{passive:true});
-  motion.addEventListener('click',scheduleHero);reduceMotion.addEventListener('change',scheduleHero);scheduleHero();
+  for(const button of motionControls)button.addEventListener('click',scheduleHero);reduceMotion.addEventListener('change',scheduleHero);scheduleHero();
 }
 const dimension=document.querySelector('#dimension-demo');
 // Browser-local architecture walkthrough; it sends no input and reads no server state.

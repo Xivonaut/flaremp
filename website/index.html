@@ -12,7 +12,7 @@
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
-<nav aria-label="Main navigation">
+<nav aria-label="Main navigation" id="page-top" tabindex="-1">
 <a class="brand" href="#">FLARE<span>MP</span>
 </a>
 <div class="links">
@@ -22,6 +22,10 @@
 <button type="button" class="control motion-control" id="motion-toggle" aria-pressed="false">Pause animation</button>
 </div>
 </nav>
+<div class="motion-dock" role="group" aria-label="Mobile page controls">
+  <button type="button" class="control" id="motion-toggle-mobile" aria-pressed="false">Pause animation</button>
+  <a href="#page-top" class="motion-top-link">Back to top</a>
+</div>
 <main id="main">
 <div class="hero-stage" id="hero-stage">
 <section class="hero" id="cinematic-hero">

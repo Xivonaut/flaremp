@@ -78,7 +78,7 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
     setAttribute(k,v){this.attrs[k]=v}
     addEventListener(k,fn){this.events[k]=fn}
   }
-  const ids=Object.fromEntries(['#build-brief-readout','#release-evidence','#motion-toggle','#tick-journey','#tick-caption','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#job-stage','#job-caption','#job-worker-label','#job-reserved','#job-count','#job-result','#demand-stage','#demand-group','#demand-count','#demand-delivery','#demand-result','#demand-caption','#residency-stage','#residency-count','#residency-bytes','#residency-caption','#visibility-stage','#visibility-count','#visibility-revision','#visibility-caption','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#soak-concept','#soak-stage','#soak-caption','#soak-p99','#soak-max','#soak-overruns','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
+  const ids=Object.fromEntries(['#build-brief-readout','#release-evidence','#motion-toggle','#motion-toggle-mobile','#tick-journey','#tick-caption','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#job-stage','#job-caption','#job-worker-label','#job-reserved','#job-count','#job-result','#demand-stage','#demand-group','#demand-count','#demand-delivery','#demand-result','#demand-caption','#residency-stage','#residency-count','#residency-bytes','#residency-caption','#visibility-stage','#visibility-count','#visibility-revision','#visibility-caption','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#soak-concept','#soak-stage','#soak-caption','#soak-p99','#soak-max','#soak-overruns','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
   const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
   const tickSteps=['intent','validate','replicate','present'].map(d=>Object.assign(new Element('button'),{dataset:{tickStep:d}}));
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
@@ -129,6 +129,12 @@ test('unavailable snapshot does not report fictional status; system motion prefe
   const {ids}=simulate({failure:true,reduced:true});await flush();
   assert.match(ids['#status'].children[0].textContent,/unavailable/);
   assert.equal(ids['#motion-toggle'].disabled,true);
+});
+
+test('mobile motion controls mirror desktop state and respect the system preference',async()=>{
+  const {ids,classes}=simulate();await flush();const desktop=ids['#motion-toggle'],mobile=ids['#motion-toggle-mobile'];assert.equal(desktop.textContent,'Pause animation');assert.equal(mobile.textContent,'Pause animation');mobile.events.click();assert.ok(classes.has('pause-motion'));assert.ok([desktop,mobile].every(b=>b.attrs['aria-pressed']==='true'&&b.textContent==='Resume animation'));desktop.events.click();assert.ok(!classes.has('pause-motion'));assert.ok([desktop,mobile].every(b=>b.attrs['aria-pressed']==='false'&&b.textContent==='Pause animation'));
+  const reduced=simulate({reduced:true});await flush();assert.ok(['#motion-toggle','#motion-toggle-mobile'].every(id=>reduced.ids[id].disabled&&reduced.ids[id].textContent==='Motion reduced by system'));reduced.ids['#motion-toggle-mobile'].events.click();assert.ok(!reduced.classes.has('pause-motion'));
+  assert.match(html,/class="motion-dock" role="group" aria-label="Mobile page controls"/);assert.match(html,/id="page-top" tabindex="-1"/);assert.match(html,/href="#page-top" class="motion-top-link"/);assert.match(technologyCss,/\.motion-dock\{display:none\}/);assert.match(technologyCss,/max-width:800px\)\{\.js #motion-toggle\{display:none\}\.js \.motion-dock\{position:sticky;top:0/);assert.match(technologyCss,/scroll-padding-top:64px/);
 });
 
 test('intro build brief separates saved local checks, exact CI and verified milestones',async()=>{
@@ -571,12 +577,13 @@ test('release readiness reports observation only, never enables disabled downloa
 test('hero camera follows native scroll, coalesces frames, clamps and resets on motion pause',()=>{
   const code=script.slice(script.indexOf('// Natural-scroll'),script.indexOf('const dimension='));
   let top=0,paused=false;const frames=[],events={},vars={};const stage={offsetHeight:1600,getBoundingClientRect:()=>({top})},hero={offsetHeight:800,style:{setProperty:(k,v)=>vars[k]=Number(v)}};
-  const event=(k,fn)=>events[k]=fn,media={matches:false,addEventListener:event},motion={addEventListener:event};const window={requestAnimationFrame:fn=>frames.push(fn),addEventListener:event};
-  runInNewContext(code,{window,reduceMotion:media,motion,document:{querySelector:s=>s==='#hero-stage'?stage:hero,documentElement:{classList:{contains:()=>paused}}}});
+  const event=(k,fn)=>events[k]=fn,media={matches:false,addEventListener:event},motion={addEventListener:event},motionSecondary={addEventListener:(k,fn)=>events['mobile-'+k]=fn};const window={requestAnimationFrame:fn=>frames.push(fn),addEventListener:event};
+  runInNewContext(code,{window,reduceMotion:media,motion,motionControls:[motion,motionSecondary],document:{querySelector:s=>s==='#hero-stage'?stage:hero,documentElement:{classList:{contains:()=>paused}}}});
   frames.shift()();assert.equal(vars['--camera-zoom'],1);
   top=-400;events.scroll();events.scroll();assert.equal(frames.length,1);frames.shift()();assert.equal(vars['--camera-zoom'],1.24);assert.ok(vars['--title-alpha']<1);
   top=-3000;events.scroll();frames.shift()();assert.equal(vars['--camera-zoom'],1.48);assert.equal(vars['--chapter-alpha'],1);
   paused=true;events.click();frames.shift()();assert.equal(vars['--camera-zoom'],1);assert.equal(vars['--title-alpha'],1);
+  paused=false;events['mobile-click']();frames.shift()();assert.equal(vars['--camera-zoom'],1.48);paused=true;events['mobile-click']();frames.shift()();assert.equal(vars['--camera-zoom'],1);
   paused=false;media.matches=true;events.change();frames.shift()();assert.equal(vars['--camera-progress'],0);
   assert.match(css,/\.hero-foreground/);assert.match(css,/\.hero-stage.*position:sticky/);assert.match(css,/prefers-reduced-motion:reduce/);
 });
