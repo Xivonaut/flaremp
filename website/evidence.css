@@ -108,3 +108,7 @@
 .capacity-denial-story{scroll-margin-top:100px}.capacity-denial-story:focus{outline:2px solid #a9ffe7;outline-offset:3px}
 @media(max-width:760px){.denial-scene{grid-template-columns:1fr}.capacity-denial-story{scroll-margin-top:150px}}
 
+/* Failed-slot recovery: discrete local concept, not an executable retry control. */
+.rearm-story{scroll-margin-top:100px}.rearm-story:focus{outline:2px solid #a9ffe7;outline-offset:3px}.rearm-rack{grid-template-columns:repeat(2,minmax(0,1fr))}.rearm-rack i{min-height:100px}.rearm-scene[data-state="waiting"] .capacity-meter>strong{color:#ffdfb2}.rearm-scene[data-state="failed"] .capacity-meter>strong{color:#ffc3d4}.rearm-art{grid-template-columns:repeat(2,minmax(0,1fr))!important}.rearm-art i[data-result="waiting"]{border:1px dashed #ffce92;background:#49392e;color:#ffe1b8}
+@media(max-width:760px){.rearm-story{scroll-margin-top:150px}.rearm-rack i{min-height:62px}}
+
