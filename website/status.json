@@ -1,25 +1,25 @@
 {
-  "updated": "2026-11-26T22:30:33Z",
+  "updated": "2026-11-26T23:35:08Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 168,
   "localTestsContext": "historical prior revision",
   "currentNodeTests": {
     "passed": 103,
-    "total": 104,
-    "skipped": 1,
-    "scope": "Node 24.22.3 local SDK/runtime/integrity/asset verification; one native-only activation skipped in the standard suite. Separate 18-test strict bundle suite passed using a pre-existing Linux server binary, not a fresh native build. Shared Rust golden regression added but unexecuted."
+    "total": 105,
+    "skipped": 2,
+    "scope": "Node 24.22.3 local SDK/runtime/integrity/asset verification; two native-only integration tests skipped. Strict missing-path and old-binary rejection reported separately; positive native integration and fresh Rust build unverified."
   },
-  "verification": "Observed core revision 0bc179a and CI on 2026-11-26. The roadmap reports 103 of 104 local Node tests passed and one native-only activation skipped. The performance report records a separate strict 18-test bundle suite against a pre-existing Linux server binary, not a fresh native build or Windows result. The shared original golden regression is executed on Node only; new Rust regression added but unexecuted. Local full-view interchange is not native accepted-view export or wire functionality. Native CI requires signed staging and the freshly built binary. The 168 Rust and 23 Node results belong to prior revision a48dea1 and are historical, not fresh verification. Exact-commit workflow run 45902888096 records all four independent matrix jobs failed; no milestone is verified.",
+  "verification": "Observed core revision 414c32b and CI on 2026-11-27 CET (2026-11-26 UTC). The roadmap reports 103 of 105 local Node tests passed and two native-only integration tests skipped, zero ordinary failures. Native accepted-view export source and acceptance tests are present but not freshly built or positively verified. Strict missing-path and old-binary rejection were observed locally, not positive native integration. The prior 0bc179a 18-test bundle suite against an existing Linux binary and the a48dea1 168 Rust/23 Node results are historical, not fresh native verification. Exact-commit workflow run 45908516690 records all four independent matrix jobs failed; no milestone is verified.",
   "latestIncrement": {
-    "key": "full-view-interchange",
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052"
+    "key": "native-export-gate",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c"
   },
   "milestones": [
     {
       "id": "M01",
       "title": "Foundation",
       "status": "code",
-      "detail": "Monorepo, ADRs, independent Linux/Windows native and Node fixture CI matrices and native headless artifact configuration; exact-commit green checks and artifact verification pending"
+      "detail": "Monorepo, ADRs, independent Linux/Windows native and Node fixture CI matrices, strict just-built server and client acceptance checks and native headless artifact configuration; exact-commit green checks and artifact verification pending"
     },
     {
       "id": "M02",
@@ -31,7 +31,7 @@
       "id": "M03",
       "title": "Networking",
       "status": "code",
-      "detail": "Local version/capability negotiation, bounded ordered records, framed endpoint adapter, data-only asset chunks and bounded full-view interchange into the Node presentation fixture tested; native golden regression unexecuted, no new wire functionality. Vetted authenticated encrypted transport, independent network clients and reconnect pending"
+      "detail": "Local version/capability negotiation, bounded ordered records, framed endpoint adapter, data-only asset chunks and local full-view interchange tested; native accepted-view export source and golden regression present, fresh build and positive native verification pending; no new wire functionality. Vetted authenticated encrypted transport, independent network clients and reconnect pending"
     },
     {
       "id": "M04",
@@ -43,7 +43,7 @@
       "id": "M05",
       "title": "Streaming",
       "status": "code",
-      "detail": "Local spatial interest, adaptive replication and bounded Node asset fixture tested, including framed pipeline, known-catalog capacity, failed-slot re-arm and full-view interchange into local projection of up to 64 resource memberships from 512 synthetic records. Exact-commit CI, dedicated-hardware/72-hour soak, native integration and production acceptance remain pending"
+      "detail": "Local spatial interest, adaptive replication and bounded Node asset fixture tested, including full-view interchange into local projection of up to 64 resource memberships from 512 synthetic records; native export source present, positive resource-readiness integration unverified. Exact-commit CI, dedicated-hardware/72-hour soak and production acceptance remain pending"
     },
     {
       "id": "M06",
@@ -55,7 +55,7 @@
       "id": "M07",
       "title": "Client",
       "status": "code",
-      "detail": "Headless local presentation, display smoothing, adaptive clock, placeholders, standalone Node cache, bounded resource pipeline, local full-view interchange and entity-to-asset projection with explicit physical settlement, failed-slot re-arm, resource diagnostics and client inspection tested locally; native accepted-view export/IPC coupling and activation, crash recovery, enforcement, graphical overlay, engine integration and launcher pending"
+      "detail": "Headless local presentation, display smoothing, adaptive clock, placeholders, standalone Node cache, bounded resource pipeline and local full-view projection tested; native accepted-view export source and strict acceptance test added, fresh native build/positive integration unverified; continuous IPC/cache coupling, crash recovery, enforcement, graphical overlay, engine integration and launcher pending"
     },
     {
       "id": "M08",
@@ -106,23 +106,23 @@
       "detail": "Private separate website draft; verification, integration and final acceptance pending"
     }
   ],
-  "coreCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
-  "roadmapBlob": "70fe4844b336e5d794b8ef09b505ca2a469c3d88",
+  "coreCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
+  "roadmapBlob": "e139a0cfa8d4bca81b96869ceccc59c147aba828",
   "coreCi": {
     "status": "completed",
     "conclusion": "failure",
-    "runId": "45902888096",
+    "runId": "45908516690",
     "workflow": "Rust foundation",
-    "note": "Exact-commit Rust foundation run 45902888096 completed with failure. All four jobs failed; step queries returned no summaries, log endpoints returned 404 BlobNotFound and no artifacts were listed. The cause is not established.",
+    "note": "Exact-commit Rust foundation run 45908516690 completed with failure. All four jobs failed; step queries returned no summaries, log endpoints returned 404 BlobNotFound and no artifacts were listed. The cause is not established.",
     "matrix": {
-      "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
-      "runId": "45902888096",
-      "docsBlob": "b8dddd2684996787fa9bb4d2e849ad6814bd223d",
+      "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
+      "runId": "45908516690",
+      "docsBlob": "96301193770731846bac3e9785b7211d28a30b9a",
       "artifactsListed": 0,
       "expectedNativeArtifacts": 6,
       "jobs": [
         {
-          "id": "140192652149",
+          "id": "140210973547",
           "suite": "native",
           "os": "linux",
           "status": "completed",
@@ -131,7 +131,7 @@
           "logs": "not_found"
         },
         {
-          "id": "140192652367",
+          "id": "140210973256",
           "suite": "native",
           "os": "windows",
           "status": "completed",
@@ -140,7 +140,7 @@
           "logs": "not_found"
         },
         {
-          "id": "140192652458",
+          "id": "140210973429",
           "suite": "node",
           "os": "linux",
           "status": "completed",
@@ -149,7 +149,7 @@
           "logs": "not_found"
         },
         {
-          "id": "140192652401",
+          "id": "140210973509",
           "suite": "node",
           "os": "windows",
           "status": "completed",
@@ -162,8 +162,8 @@
     }
   },
   "localBenchmark": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
-    "sourceBlob": "faa3c493de01828062d7bb2013a6f26168f73f5f",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
+    "sourceBlob": "b9cf98cafc6c018e1b08dc2227db30e3671ea5a0",
     "scope": "Recorded earlier dense synthetic fixture (fine-grid revision 9559e93), unpaced Linux x86_64 on a shared virtual CPU; 600 ticks, 128 synthetic players, 10,000 total entities. Retained in the current performance report, not rerun for this revision.",
     "ticks": 600,
     "players": 128,
@@ -188,8 +188,8 @@
     "measuredCommit": "9559e938655c58687436b9a205f3e2760fcf880a"
   },
   "localCheckpoint": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
-    "sourceBlob": "faa3c493de01828062d7bb2013a6f26168f73f5f",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
+    "sourceBlob": "b9cf98cafc6c018e1b08dc2227db30e3671ea5a0",
     "docsBlob": "c786de3e22f4e3779394354a4859e42097538543",
     "scope": "Earlier local Linux x86_64 profile (bb28508), 100 samples, 10,000 synthetic entities; separate in-memory copy and encoding phases; retained in the current report.",
     "copyP99Ms": 0.574,
@@ -200,8 +200,8 @@
     "measuredCommit": "bb28508a31113a3e551586480ee0e03b502c549e"
   },
   "pacedBenchmark": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
-    "sourceBlob": "faa3c493de01828062d7bb2013a6f26168f73f5f",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
+    "sourceBlob": "b9cf98cafc6c018e1b08dc2227db30e3671ea5a0",
     "measuredCommit": "91326caac90ae3107ed725b38350e7ad76e75ea9",
     "scope": "Earlier local synthetic wall-clock-paced profile (91326ca), 300 ticks per layout (~10 seconds), 128 synthetic clients and 10,000 entities; shared Linux x86_64 virtual CPU, separate consumer. Retained in this report, not a new measurement. No sockets or game engine.",
     "ticks": 300,
@@ -274,8 +274,8 @@
     "limitations": "Local tick-to-view lag includes simulation and consumer scheduling; it is not network RTT. All six work P99 values were below 25 ms, but occasional deadline overruns occurred. Encoded received bytes are not wire throughput; final observation counts differ. No production network, 72-hour soak, dedicated hardware or engine acceptance."
   },
   "soakEvidence": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
-    "sourceBlob": "faa3c493de01828062d7bb2013a6f26168f73f5f",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
+    "sourceBlob": "b9cf98cafc6c018e1b08dc2227db30e3671ea5a0",
     "scope": "Historical fixed-memory local paced summary on Linux (a48dea1), retained in the current report, not rerun: 600 eager ticks per original synthetic layout, 128 clients and 10,000 entities, using the real fixed-rate scheduler and concurrent local consumer. No socket, checkpoint worker, game engine or retained per-tick arrival history.",
     "ticks": 600,
     "maxTicks": 7776000,
@@ -310,7 +310,7 @@
     "limitations": "The 7,776,000-tick value is summary capacity, not an executed soak. Histogram percentiles are 100 microsecond upper bounds. Peak RSS combines host and 128 client views and is neither server-only memory nor a memory-growth result. Encoded bytes are application frames, not wire traffic."
   },
   "transportEvidence": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
     "docsBlob": "cf656f84158c6ef8d59546feea18780ff62e7c01",
     "title": "From local frames to a vetted transport",
     "local": "Compatibility negotiation and bounded ordered framing are present in original local fixtures. A framed full-capacity fixture is reported tested.",
@@ -318,7 +318,7 @@
     "blocker": "Candidate transport dependencies were unavailable in the local offline registry; no library version, TLS implementation, external socket or production transport is verified."
   },
   "resourceEvidence": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
     "docsBlob": "9c9d9e20a17d99b6883476d4b71af36176abd6fd",
     "scope": "Original local data-only example, metadata format 2 and SDK compatibility 1; every selected package is pinned to 1.0.0. Example order is documented, not a runtime load or actual execution.",
     "order": [
@@ -336,9 +336,9 @@
     "limits": "Declared budgets are not measured consumption or OS quotas. Preflight executes nothing. Numeric versions are not artifact identity or signatures. Default host activates original compiled-in 1.0.0; separate explicit local data-only fixture activation, reviewed exact-byte staging and optional signed fixture locks exist."
   },
   "signedBundleEvidence": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
     "docsBlob": "1db6e17f36d6c600a34793a300a933c5aa6403ac",
-    "sourceBlob": "faa3c493de01828062d7bb2013a6f26168f73f5f",
+    "sourceBlob": "b9cf98cafc6c018e1b08dc2227db30e3671ea5a0",
     "algorithm": "Ed25519",
     "format": "FLARE-FIXTURE-LOCK/1",
     "tests": 4,
@@ -353,9 +353,9 @@
     "limits": "Independent operator-selected pin and trusted public key; exact content match required before staging. Prior stages are never overwritten. This optional local gate is not mandatory native verification, durable anti-rollback, production publisher trust, executable installation or a throughput benchmark. Native activation still requires exact-commit verification."
   },
   "signedRevisionEvidence": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
     "docsBlob": "1db6e17f36d6c600a34793a300a933c5aa6403ac",
-    "sourceBlob": "faa3c493de01828062d7bb2013a6f26168f73f5f",
+    "sourceBlob": "b9cf98cafc6c018e1b08dc2227db30e3671ea5a0",
     "tests": 3,
     "maxStages": 16,
     "stages": 2,
@@ -368,9 +368,9 @@
     "limits": "Operator-owned selection in memory; optional manual checkpoint restore is described separately below. Exact candidate identity and stage revalidation are required. No service restart, executable upgrade, crash-safe or multi-process state, durable anti-rollback, global disk quota or native acceptance. Prior stage directories are never overwritten or deleted automatically."
   },
   "signedCheckpointEvidence": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
     "docsBlob": "1db6e17f36d6c600a34793a300a933c5aa6403ac",
-    "sourceBlob": "faa3c493de01828062d7bb2013a6f26168f73f5f",
+    "sourceBlob": "b9cf98cafc6c018e1b08dc2227db30e3671ea5a0",
     "tests": 3,
     "format": 1,
     "maxBytes": 8192,
@@ -387,9 +387,9 @@
     "limits": "A separately retained trusted exact digest, reverified signed stages, trusted operator directories and one active owner are required. An older checkpoint is refused against the latest pin; the pin is not self-authentication. No automatic crash recovery, durable trusted-pin store, power-loss persistence, multi-writer fencing, runtime activation or production updater."
   },
   "assetEvidence": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
     "docsBlob": "574701a02c7d1288a63302a7631e29f3742b1151",
-    "sourceBlob": "faa3c493de01828062d7bb2013a6f26168f73f5f",
+    "sourceBlob": "b9cf98cafc6c018e1b08dc2227db30e3671ea5a0",
     "scope": "Internal Node 24 client-side development fixture over original synthetic local files. It uses bounded versioned data-only chunks, SHA-256 pins, a dedicated cache with optional known-catalog logical capacity, read-only audit, optional Ed25519 catalog verification, cooperative cancellation, finite FIFO jobs, shared local presentation demand, bounded synthetic scene residency and latest desired resource visibility; it opens no socket and downloads or executes nothing.",
     "chunkBytes": 16384,
     "catalogMaxBytes": 16777216,
@@ -827,13 +827,38 @@
       "warmSettlementMs": 14.871,
       "nodeGolden": "passed",
       "rustGolden": "unexecuted",
-      "scope": "Recorded original two-view Linux Node 24.22.3 profile: exactly 12,837 bytes per full view, 512 records each, 64 ready and 447 omitted (own player excluded), four unique 512 KiB contents, four cold physical loads followed by four verified warm cache hits; zero final reservations. Single decode/project-to-settlement observations exclude encoding and final digest assertions, not a percentile or comparative benchmark.",
-      "limitations": "Trusted local complete full-view representation only, no delta interpretation or ACK authority. Validation precedes resource membership changes; native accepted-view producer, IPC and engine attachment remain pending. Shared original golden fixture passed Node tests; new Rust regression exists but is unexecuted without compiler. No new network transport, wire format, live renderer or cross-platform acceptance."
+      "scope": "Historical original two-view Linux Node 24.22.3 profile (0bc179a): exactly 12,837 bytes per full view, 512 records each, 64 ready and 447 omitted (own player excluded), four unique 512 KiB contents, four cold physical loads followed by four verified warm cache hits; zero final reservations. Single decode/project-to-settlement observations exclude encoding and final digest assertions, not a percentile or comparative benchmark.",
+      "limitations": "At that revision: trusted local complete full-view representation only, no delta interpretation or ACK authority. Validation precedes resource membership changes; native producer was pending. Shared original golden fixture passed Node tests; new Rust regression unexecuted. No new network transport, wire format, live renderer or cross-platform acceptance."
+    },
+    "nativeExportGate": {
+      "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
+      "clientDocsBlob": "120e2df9a82e15a38cd4acea25171c5c0ed9a6bd",
+      "verificationDocsBlob": "96301193770731846bac3e9785b7211d28a30b9a",
+      "sourceStatus": "code",
+      "nativeRegressionTests": 4,
+      "strictIntegrationTests": 1,
+      "nativeCiTargets": 2,
+      "missingBinary": "rejected",
+      "oldBinary": "rejected",
+      "freshBuild": "unverified",
+      "positiveIntegration": "unverified",
+      "views": 2,
+      "viewRecords": 512,
+      "readyPerView": 64,
+      "omittedPerView": 447,
+      "coldLocalLoads": 4,
+      "warmCacheHits": 4,
+      "residentBytes": 2097152,
+      "finalReservedBytes": 0,
+      "coldSettlementMs": 41.060,
+      "warmSettlementMs": 13.988,
+      "scope": "Native accepted-view exporter source and one fixed original fixture binary-output mode added; four native regression tests and one strict Node integration test configured on both native CI targets. Only strict missing-path and old-binary rejection observed locally. Separate original Node profile again settled two 512-record full views with 64 ready/447 omitted each, four cold loads and four verified warm hits, 2 MiB resident and zero final reservations. 41.060/13.988 ms are single local decode/project-to-settlement observations, not native or comparative benchmarks.",
+      "limitations": "Fresh native build, golden regression and positive strict integration unverified. Native exporter source is read-only over a validated accepted synthetic view, not an external request or authority interface. Continuous IPC/cache coupling, engine activation, real transport and cross-platform acceptance remain pending. No new native performance evidence."
     }
   },
   "resourceInspectorEvidence": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
-    "sourceBlob": "faa3c493de01828062d7bb2013a6f26168f73f5f",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
+    "sourceBlob": "b9cf98cafc6c018e1b08dc2227db30e3671ea5a0",
     "measuredCommit": "56f1febe8329ecd39ab7fecd3b9629297e5c0b5c",
     "scope": "Historical opt-in local Linux resource-profile fixture, retained in the current report, not rerun: paired sequential 300-tick runs per layout with 128 synthetic players and 10,000 entities; no transport or actual mod scripts.",
     "profiles": [
@@ -891,8 +916,8 @@
     "limitations": "Elapsed samples are local wall time, logical bytes are not RSS and outputs are inert records, not wire bytes. The clustered inspector-on maximum exceeded the 33.333 ms tick budget. No stable overhead, speedup, deadline, CPU/RAM/network isolation or production-profiler claim."
   },
   "replayEvidence": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
-    "sourceBlob": "faa3c493de01828062d7bb2013a6f26168f73f5f",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
+    "sourceBlob": "b9cf98cafc6c018e1b08dc2227db30e3671ea5a0",
     "docsBlob": "741eb8fba9a5881aaa05d571814763d2dce19ea5",
     "scope": "Historical bounded local ReplayTape outage fixture, retained in the current report, not rerun: 120 synthetic ticks, 128 players and 10,000 entities per layout, typed movement outcomes, authoritative player states, one observer frame and explicit local delivery choices.",
     "ticks": 120,
@@ -922,8 +947,8 @@
     "limitations": "Omission and resync are deterministic in-process fixture choices, not packet injection or transport recovery. Whole-run elapsed times include setup and are not server-tick, network or gameplay benchmarks. Delay, duplicates, reordering, reconnect, live capture, external import, persistent replay files, personal data, timeline UI and visual debugger are not integrated into this replay mode."
   },
   "diagnosticsEvidence": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
-    "docsBlob": "991c2c418c9b018eaf49ac28272cd19bb67ed278",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
+    "docsBlob": "120e2df9a82e15a38cd4acea25171c5c0ed9a6bd",
     "scope": "Bounded local synthetic client diagnostics: two fixed 120-sample timing rings, snapshot outcome and codec-size-estimate counters, correction aggregates and last-recorded presentation/placeholder gauges. Reports are read-only and contain no entity identifiers, addresses or payloads.",
     "windowSamples": 120,
     "schemaVersion": 1,
@@ -939,8 +964,8 @@
     "limitations": "Frame intervals use synthetic caller timestamps; local presentation work is elapsed client-side fixture work; application bytes are codec-size estimates; snapshot age is not RTT. No actual FPS, network latency, wire bandwidth, telemetry upload, game engine or graphical client UI is measured or implemented."
   },
   "entityInspectorEvidence": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
-    "docsBlob": "991c2c418c9b018eaf49ac28272cd19bb67ed278",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
+    "docsBlob": "120e2df9a82e15a38cd4acea25171c5c0ed9a6bd",
     "scope": "Bounded read-only local entity inspection over one reconstructed synthetic ClientView. Exact visible-ID lookup and filtered pages copy only accepted same-dimension finite rows; the own entity is excluded by default.",
     "viewCap": 512,
     "pageCap": 64,
@@ -952,9 +977,9 @@
     "limitations": "No remote query, write path, hidden server entity access, history, engine visibility guarantee, real-game data or performance result. Aggregate JSON diagnostics remain unchanged and contain no entity rows."
   },
   "reconnectEvidence": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
-    "securityBlob": "4584e704d9847aa53225600385bfb9089eee8f35",
-    "docsBlob": "991c2c418c9b018eaf49ac28272cd19bb67ed278",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
+    "securityBlob": "7cb530bfd3a088922eefeae7c39ebf1d9c5e5e30",
+    "docsBlob": "120e2df9a82e15a38cd4acea25171c5c0ed9a6bd",
     "scope": "Trusted in-process local reconnect grace for one synthetic session. The server-owned world remains authoritative while the endpoint lifecycle changes.",
     "maxGraceTicks": 300,
     "states": [
@@ -967,8 +992,8 @@
     "limitations": "No socket, external identity proof, public protocol, authorization token, live network, crash recovery or production acceptance. The optional grace is at most 300 local ticks and is not an authentication window."
   },
   "securityEvidence": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
-    "securityBlob": "4584e704d9847aa53225600385bfb9089eee8f35",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
+    "securityBlob": "7cb530bfd3a088922eefeae7c39ebf1d9c5e5e30",
     "boundary": "The server is authoritative and clients are untrusted input sources. Message length, version, permissions, numeric values, freshness and rate must be validated before world mutation; queues, identities, entities and replay history remain bounded.",
     "rejectedClaims": [
       "Position",
@@ -981,14 +1006,14 @@
     "pending": "Vetted authenticated encrypted transport, per-session authorization, production rate limits, external-network load acceptance and durable security audit. The local fixture is not a public server or production security proof."
   },
   "lifecycleEvidence": {
-    "sourceCommit": "0bc179a4bd7c48b5c5b8a439e058cf793e238052",
+    "sourceCommit": "414c32b8d2bbf9c8f309bf6b317f00451086667c",
     "docsBlob": "9c9d9e20a17d99b6883476d4b71af36176abd6fd",
     "local": "Local typed fixed-operation fixture supervisor with start/tick/stop phases, private registers and read-only synthetic views. Capability checks and bounded logical work, memory and events are tested; failed phases discard staged state/output.",
     "replacement": "Trusted local replacement previews candidate state, keeps the previous resource when rejected, and commits a new generation only on success. Dependency failures block dependent resources; independent ones continue. Replacement is within one manifest and declared version, not a package upgrade or byte identity proof.",
     "limits": "No arbitrary third-party script execution, package installation, live-world commands, OS sandbox, measured CPU/RSS quotas, durable audit or persistent resource state. Local SHA-256 verified staging is not in-process enforcement or publisher authentication.",
     "host": "By default the local host starts compiled-in original programs at 1.0.0. Explicit opt-in also supports exact selected original data-only fixtures. No arbitrary executable source, game integration or external network service is available.",
     "hostProfile": {
-      "sourceBlob": "faa3c493de01828062d7bb2013a6f26168f73f5f",
+      "sourceBlob": "b9cf98cafc6c018e1b08dc2227db30e3671ea5a0",
       "measuredCommit": "e03fb5ec34e71cfeff3c96c5e562d6497460c23c",
       "scope": "Two documented unpaced eager local runs, 300 ticks per layout, 128 synthetic clients and 10,000 original entities on a shared Linux x86_64 virtual CPU. Includes the tick and three tiny built-in programs; no socket, concurrent presentation consumer or real mod workload.",
       "p99Dense": [

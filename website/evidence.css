@@ -122,3 +122,6 @@
 @keyframes interchange-glow{0%,100%{opacity:.2}50%{opacity:1}}.pause-motion .interchange-stage::before{animation-play-state:paused!important}.pause-motion .interchange-stage{transition:none!important}
 @media(max-width:760px){.interchange-story{scroll-margin-top:150px}.interchange-scene{grid-template-columns:1fr}.interchange-stage{min-height:100px}}@media(prefers-reduced-motion:reduce){.interchange-stage::before{animation:none!important}.interchange-stage{transition:none!important}}
 
+/* Code, expected negative observations and the unverified positive gate. */
+.native-export-story{scroll-margin-top:100px}.native-export-story:focus{outline:2px solid #a9ffe7;outline-offset:3px}.native-export-scene .interchange-stage[data-stage="refusal"]{border-color:#ffcda57a;background:#362d37}.native-export-scene .interchange-stage[data-stage="refusal"]>strong{color:#ffcda5}.native-export-scene .interchange-stage[data-stage="refusal"][data-active="true"]{border-color:#ffcda5;background:#49382e}.native-node-repeat{margin:16px 0}.native-node-repeat .host-profile-grid{margin-bottom:0}@media(max-width:760px){.native-export-story{scroll-margin-top:150px}}
+
