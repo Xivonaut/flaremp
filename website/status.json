@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-26T05:33:05Z",
+  "updated": "2026-11-26T06:33:08Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 168,
   "localTestsContext": "historical prior revision",
@@ -9,7 +9,7 @@
     "skipped": 1,
     "scope": "Node 24 local SDK/runtime/integrity/asset verification; the native Rust staging activation was skipped because the Rust compiler/binary was unavailable."
   },
-  "verification": "At this exact core revision, 83 of 84 local Node tests passed and one native Rust staging activation was intentionally skipped without a native binary. Native CI now requires signed staging and the freshly built binary. The 168 Rust and 23 Node results belong to prior revision a48dea1 and are historical, not fresh verification. Exact-commit workflow run 45759294163 failed all four independent matrix jobs; no milestone is verified.",
+  "verification": "Reobserved unchanged core revision and CI on 2026-11-26; no new core measurements were reported. At this exact core revision, 83 of 84 local Node tests passed and one native Rust staging activation was intentionally skipped without a native binary. Native CI now requires signed staging and the freshly built binary. The 168 Rust and 23 Node results belong to prior revision a48dea1 and are historical, not fresh verification. Exact-commit workflow run 45759294163 failed all four independent matrix jobs; no milestone is verified.",
   "milestones": [
     {
       "id": "M01",

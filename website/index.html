@@ -164,6 +164,15 @@
 <div class="kicker">THE TECHNOLOGY EXPERIENCE</div>
 <h2>Made for a world<br>that never <em>stands still.</em></h2>
 <p class="intro">From what you see on your client to what the server simulates behind the scenes. Switch each demonstration to discover why the architecture matters. Original concepts, not live gameplay or measured performance.</p>
+<div class="technology-atlas" id="technology-atlas" role="navigation" aria-labelledby="atlas-title">
+<div class="atlas-head"><div><span class="kicker">FLAREMP / Technology atlas</span><h3 id="atlas-title">Choose your perspective.</h3></div><p>Five chapters. Explore the original concepts and their current development boundaries at your own pace.</p></div>
+<div class="atlas-grid">
+<a class="atlas-card" href="#tech-streaming"><svg viewBox="0 0 160 84" aria-hidden="true" focusable="false"><path d="M8 22H152M8 42H152M8 62H152M30 8V76M55 8V76M80 8V76M105 8V76M130 8V76" stroke="#74f9dd" opacity=".18"/><g fill="none" stroke="#74f9dd"><circle cx="80" cy="42" r="33" stroke-dasharray="4 5" opacity=".7"/><circle cx="80" cy="42" r="20" opacity=".9"/><path d="M80 42L104 18" class="atlas-sweep"/></g><g fill="#ffbaaf"><circle cx="80" cy="42" r="5"/><circle cx="65" cy="32" r="3"/><circle cx="99" cy="49" r="3"/></g><g fill="#6c819b"><circle cx="27" cy="60" r="3"/><circle cx="130" cy="23" r="3"/></g></svg><span class="atlas-status">Local fixture</span><strong>Streaming</strong><span>Relevant entities and bounded resource work.</span></a>
+<a class="atlas-card" href="#tech-sync"><svg viewBox="0 0 160 84" aria-hidden="true" focusable="false"><path d="M10 64H150M10 20H150" stroke="#74f9dd" opacity=".16"/><path d="M14 65C46 66 38 21 70 23S111 63 145 20" fill="none" stroke="#fc92b3" stroke-width="2" stroke-dasharray="5 4"/><path d="M14 65C46 65 51 33 83 34S117 54 145 20" fill="none" stroke="#74f9dd" stroke-width="2"/><g fill="#ffe1b9"><circle cx="14" cy="65" r="4"/><circle cx="83" cy="34" r="4"/><circle cx="145" cy="20" r="4"/></g></svg><span class="atlas-status">Local fixture</span><strong>Synchronization</strong><span>Prediction, reconciliation and interpolation.</span></a>
+<a class="atlas-card atlas-planned" href="#tech-mesh"><svg viewBox="0 0 160 84" aria-hidden="true" focusable="false"><path d="M42 42H118M80 10V74M42 42L80 10 118 42 80 74Z" stroke="#ffbd9c" stroke-width="1.5" opacity=".45" fill="none" stroke-dasharray="3 5"/><path d="M12 27L42 10 72 27 72 57 42 74 12 57Z" fill="#74f9dd" fill-opacity=".13" stroke="#74f9dd"/><path d="M88 27L118 10 148 27 148 57 118 74 88 57Z" fill="#ba9adf" fill-opacity=".08" stroke="#ba9adf"/><circle cx="42" cy="42" r="6" fill="#74f9dd"/><circle cx="118" cy="42" r="4" fill="#ba9adf" opacity=".55"/></svg><span class="atlas-status">Planned</span><strong>Server mesh</strong><span>Concept of single-authority shard handover.</span></a>
+<a class="atlas-card atlas-planned" href="#tech-world"><svg viewBox="0 0 160 84" aria-hidden="true" focusable="false"><path d="M80 9L140 35 80 61 20 35Z" fill="#74f9dd" fill-opacity=".15" stroke="#74f9dd"/><path d="M80 25L140 51 80 77 20 51Z" fill="#e48bab" fill-opacity=".12" stroke="#e48bab"/><path d="M80 9V25M140 35V51M80 61V77M20 35V51" stroke="#c0a1e1" stroke-dasharray="3 4"/><path d="M56 37L80 27 104 37 80 47Z" fill="#74f9dd" opacity=".8"/></svg><span class="atlas-status">Local visibility · planned instances</span><strong>World dimensions</strong><span>Separate visibility layers; instance lifecycle pending.</span></a>
+<a class="atlas-card atlas-planned" href="#tech-sdk"><svg viewBox="0 0 160 84" aria-hidden="true" focusable="false"><rect x="33" y="14" width="94" height="56" rx="8" fill="#74f9dd" fill-opacity=".08" stroke="#74f9dd"/><path d="M62 30L49 42 62 54M98 30L111 42 98 54M88 27L72 57" fill="none" stroke="#ffbaaf" stroke-width="2" stroke-linecap="round"/><path d="M18 42H32M128 42H142" stroke="#74f9dd" stroke-dasharray="3 3"/></svg><span class="atlas-status">Local data · planned runtime</span><strong>Creator SDK</strong><span>Internal authoring and future isolated creator packages.</span></a>
+</div></div>
 <section class="tick-journey" id="tick-journey" data-step="intent" aria-labelledby="tick-journey-title">
 <div class="tick-copy">
 <span class="badge">Local fixture path · original concept</span>
@@ -252,7 +261,7 @@
 <span class="chapter-label" aria-hidden="true">FLARE // CONCEPT SEQUENCE</span>
 </div>
 <div class="cards">
-<article class="card feature-stream">
+<article class="card feature-stream atlas-target" id="tech-streaming" tabindex="-1">
 <span class="badge">Local fixture</span>
 <div class="viz interest-demo" id="interest-demo" data-range="near" data-position="downtown">
 <svg viewBox="0 0 280 180" role="img" aria-label="A city map with a movable player and two illustrative interest radii. Nearby entities are highlighted; other entities are dimmed.">
@@ -303,7 +312,7 @@
 </div>
 <p class="demo-caption" id="interest-caption" aria-live="polite">Downtown · Illustration: 2 of 8 entities highlighted. Not a measured game or network result.</p>
 </article>
-<article class="card">
+<article class="card atlas-target" id="tech-sync" tabindex="-1">
 <span class="badge">Local fixture</span>
 <div class="viz sync-demo" id="sync-demo" data-step="predict">
 <svg viewBox="0 0 280 180" role="img" aria-label="Conceptual client prediction, authoritative correction and remote interpolation; the controls describe each stage.">
@@ -344,7 +353,7 @@
 </div>
 <p id="sync-caption" class="demo-caption" aria-live="polite">Prediction: the local presentation estimates movement before the next authoritative state arrives.</p>
 </article>
-<article class="card">
+<article class="card atlas-target" id="tech-mesh" tabindex="-1">
 <span class="badge planned">Planned</span>
 <div class="viz mesh-demo" id="mesh-demo" data-owner="a">
 <svg viewBox="0 0 280 180" role="img" aria-label="Planned mesh illustration with one highlighted authoritative shard at a time.">
@@ -480,7 +489,7 @@
 </div>
 </section>
 <div class="concept-studio">
-<article class="studio">
+<article class="studio atlas-target" id="tech-world" tabindex="-1">
 <span class="badge">Local dimensions / planned lifecycle</span>
 <h3>One location. Different realities.</h3>
 <p>Dimension-aware visibility is present in the synthetic fixture. Separate world instances and lifecycle management remain planned.</p>
@@ -497,7 +506,7 @@
 </div>
 <p id="dimension-caption" aria-live="polite">Local visibility concept: Dimension A highlighted. Entities in B are excluded from A; separate instance lifecycle remains planned.</p>
 </article>
-<article class="studio">
+<article class="studio atlas-target" id="tech-sdk" tabindex="-1">
 <span class="badge">Local preflight &amp; fixture lifecycle</span>
 <h3>Build the game mode you imagine.</h3>
 <p>The local planner validates manifests. The local host starts compiled-in original programs by default; an opt-in internal authoring tool also generates bounded data-only fixtures. A public runtime SDK, third-party activation and general-purpose script engine remain planned.</p>

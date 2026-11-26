@@ -39,6 +39,11 @@ test('navigation targets exist and motion fallback is present',()=>{
   assert.doesNotMatch(html,/<(?:script|img)[^>]+(?:src)="https?:\/\//i);
 });
 
+test('technology chapter atlas offers five native focusable links with explicit local/planned boundaries',()=>{
+  const atlas=html.match(/<div class="technology-atlas"[\s\S]*?<\/div><\/div>/)?.[0];assert.ok(atlas);assert.match(atlas,/role="navigation" aria-labelledby="atlas-title"/);const cards=[...atlas.matchAll(/<a class="atlas-card(?: atlas-planned)?" href="#(tech-[^"]+)">([\s\S]*?)<\/a>/g)];assert.deepEqual(cards.map(x=>x[1]),['tech-streaming','tech-sync','tech-mesh','tech-world','tech-sdk']);assert.deepEqual(cards.map(x=>x[2].match(/class="atlas-status">([^<]+)/)?.[1]),['Local fixture','Local fixture','Planned','Local visibility · planned instances','Local data · planned runtime']);for(const [,id,body] of cards){assert.ok(html.includes('id="'+id+'" tabindex="-1"'));assert.match(body,/<svg[^>]+aria-hidden="true" focusable="false"/);}
+  assert.match(technologyCss,/grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/);assert.match(technologyCss,/max-width:640px[\s\S]*?repeat\(2,minmax\(0,1fr\)\)/);assert.match(technologyCss,/\.atlas-target:focus\{/);assert.match(technologyCss,/\.pause-motion \.atlas-sweep/);assert.match(technologyCss,/prefers-reduced-motion:reduce\)\{\.atlas-sweep/);
+});
+
 test('cinematic title and client/server simulations stay explicitly conceptual',()=>{
   assert.match(html,/<div class="hero-vi" aria-hidden="true">VI<\/div>/);
   assert.match(html,/<h1>FLARE<span>MP<\/span><\/h1>/);
