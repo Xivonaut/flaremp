@@ -13,6 +13,7 @@ import { LocalAssetVisibility, MAX_VISIBILITY_STARTS } from "./asset-visibility.
 import { ASSET_CHUNK_HEADER_BYTES, MAX_ASSET_FRAME_BYTES, MAX_ASSET_BATCH_BYTES, encodeAssetChunkFrame, decodeAssetChunkFrame, LocalFramedAssetReceiver, LocalAssetFrameSource } from "./asset-frame.ts";
 import { LocalFramedAssetCache, loadLocalFramedAsset } from "./framed-asset-cache.ts";
 import { AssetTimingWindow, ASSET_TIMING_WINDOW, saturatingAdd } from "./asset-metrics.ts";
+import { captureResourceReport,encodeResourceReport,formatResourceReport,RESOURCE_REPORT_VERSION } from "./asset-readout.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -824,6 +825,77 @@ test("framed diagnostics count accepted and duplicate encoded bytes but not reje
     assert.throws(()=>owner.receive(fresh.ticket,frame),/scope/);
     assert.equal(owner.cancel(fresh.ticket),true);
     assert.deepEqual(owner.diagnostics(),{acceptedFrames:1,duplicateFrames:1,encodedBytes:2*frame.length});
+});
+
+test("versioned resource report preserves immutable pending and completed observations",async t=>{
+    const {item,bytes,catalog,cacheRoot,source}=await setup(t);
+    const owner=new LocalAssetVisibility(cacheRoot,catalog,new Map([[item.id,source]]),2,bytes.length,35);
+    owner.setDesired(1,[{slot:1,id:item.id,priority:10},{slot:2,id:item.id,priority:1}]);
+    const waiting=captureResourceReport(owner);
+    assert.equal(waiting.schemaVersion,RESOURCE_REPORT_VERSION);
+    assert.equal(waiting.scope,"local-synthetic");
+    assert.equal(waiting.visibility.waiting,2);
+    const step=owner.step();
+    const pending=captureResourceReport(owner);
+    assert.equal(pending.visibility.pending,2);
+    assert.equal(pending.jobs.current.active,1);
+    assert.equal(pending.jobs.current.reservedBytes,bytes.length);
+    await step.settled;
+    const ready=captureResourceReport(owner);
+    assert.equal(ready.visibility.ready,2);
+    assert.equal(ready.residency.uniqueContents,1);
+    assert.equal(ready.residency.residentBytes,bytes.length);
+    assert.equal(ready.jobs.localLoads,1);
+    assert.equal(ready.jobs.current.active,0);
+    await owner.close();
+    const closed=captureResourceReport(owner);
+    assert.equal(closed.residency.closed,true);
+    assert.equal(closed.jobs.current.closed,true);
+    assert.equal(closed.residency.residentBytes,0);
+    assert.equal(pending.visibility.pending,2);
+    assert.equal(ready.residency.residentBytes,bytes.length);
+    for(const object of [ready,ready.visibility,ready.residency,ready.jobs,ready.jobs.current,ready.jobs.service,ready.jobs.frames]) {
+        assert.ok(Object.isFrozen(object));
+    }
+});
+
+test("resource report JSON and terminal output show bounded aggregates and no asset identities",async t=>{
+    const {item,bytes,catalog,cacheRoot,source}=await setup(t);
+    const owner=new LocalAssetVisibility(cacheRoot,catalog,new Map([[item.id,source]]),1,bytes.length,36);
+    owner.setDesired(1,[{slot:45,id:item.id,priority:255}]);
+    await owner.step().settled;
+    const report=captureResourceReport(owner);
+    const json=encodeResourceReport(report),human=formatResourceReport(report);
+    assert.deepEqual(JSON.parse(json),report);
+    assert.equal(encodeResourceReport(report),json);
+    for(const privateValue of [item.id,source,item.sha256]) {
+        assert.ok(!json.includes(privateValue));
+        assert.ok(!human.includes(privateValue));
+    }
+    assert.match(human,/LOCAL SYNTHETIC FIXTURE/);
+    assert.match(human,/P99 \d+\.\d{3} ms/);
+    assert.match(human,/Local encoded frames: 4 accepted/);
+    assert.match(human,/no CPU\/RSS, wire bandwidth or native rendering/);
+    assert.ok(Buffer.byteLength(json)<4096);
+    await owner.close();
+});
+
+test("resource readout distinguishes empty timing, direct backend and failed local jobs",async t=>{
+    const {item,catalog,cacheRoot,root}=await setup(t);
+    const owner=new LocalAssetVisibility(cacheRoot,catalog,new Map([[item.id,join(root,"missing")]]));
+    const initial=captureResourceReport(owner);
+    assert.equal(initial.jobs.frames,null);
+    const initialText=formatResourceReport(initial);
+    assert.match(initialText,/P99 n\/a ms/);
+    assert.match(initialText,/n\/a \(direct backend\)/);
+    owner.setDesired(1,[{slot:1,id:item.id,priority:1}]);
+    await owner.step().settled;
+    const failed=captureResourceReport(owner);
+    assert.equal(failed.visibility.failed,1);
+    assert.equal(failed.jobs.failed,1);
+    assert.equal(failed.jobs.service.samples,1);
+    assert.equal(failed.residency.residentBytes,0);
+    await owner.close();
 });
 
 test("optional framed jobs preserve FIFO, copied source map and verified warm hits",async t=>{

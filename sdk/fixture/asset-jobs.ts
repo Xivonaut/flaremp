@@ -70,6 +70,7 @@ export class LocalAssetJobs {
     diagnostics() {
         return Object.freeze({backend:this.#framed?"framed" as const:"direct" as const,
             ...this.#counts,peakJobs:this.#peakJobs,peakReservedBytes:this.#peakReservedBytes,
+            current:Object.freeze(this.stats()),
             queueWait:this.#wait.summary(),service:this.#service.summary(),
             frames:this.#framed?.diagnostics()??null});
     }

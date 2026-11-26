@@ -223,6 +223,10 @@ flowchart TD
 
 **Decision:** retain aggregate safe-integer counters and peak logical queue gauges, two fixed 128-sample monotonic wall-time rings, and actual encoded-frame counts at successful local receive. Expose immutable aggregate snapshots through all presentation owners, without changing existing admission/stats contracts or retaining identities/content. **Acceptance:** bounded ring rollover and percentile semantics, queue pressure/failure/cancellation/success distinctions, exact framed accepted/duplicate lengths excluding rejects, coalesced physical counters across visibility and warm cache; original profile. **Consequences:** local timing and encoded application bytes only, not CPU/RSS, wire throughput, graphical overlay or production live profiler. See [asset fixture](asset-streaming.md).
 
+## ADR-051 — Versioned aggregate resource inspector readout
+
+**Decision:** capture one synchronous frozen schema-1 snapshot of local visibility, residency and physical-job metrics, including current queue gauges; offer fixed terminal text and JSON with explicit local-synthetic scope and unavailable values. No identities, paths, payloads or unbounded history in the outputs. **Acceptance:** waiting/pending/ready/closed snapshot invariance, failure and empty timing, direct/framed distinction, JSON roundtrip and terminal unit labels; original headless smoke in both formats under Node CI. **Consequences:** local developer readout only, no graphical live profiler, native or remote integration, actual CPU/RSS or wire bandwidth. See [asset fixture](asset-streaming.md).
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

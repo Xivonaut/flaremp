@@ -25,6 +25,10 @@ jobs:
         run: node examples/asset-fixture/profile.ts
       - name: Original signed fixture profile smoke test
         run: node examples/sdk-fixture/signed-profile.ts
+      - name: Original local resource inspector smoke test
+        run: node examples/asset-fixture/inspector.ts
+      - name: Original local resource inspector JSON smoke test
+        run: node examples/asset-fixture/inspector.ts --json
   verify:
     strategy:
       fail-fast: false

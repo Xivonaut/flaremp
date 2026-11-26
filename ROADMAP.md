@@ -86,6 +86,10 @@ The local Node job/demand/scene/visibility owners now optionally select the inte
 
 The local Node job/demand/scene/visibility owners now expose aggregate physical-job outcomes, logical reservation peaks, two fixed 128-sample queue/service timing windows and framed accepted/duplicate encoded-byte counters. Three new tests plus added integration assertions pass; Linux Node 24.22.3: 80 passed, 1 native-only skipped, 0 failed. Cold and fresh warm 32-slot views each used eight physical jobs and delivered 4 MiB; cold 256 accepted frames/4,203,264 encoded bytes, warm zero frames/eight verified hits. No new server tick, actual network, native integration, real CPU/RSS, live visual profiler or exact-commit CI acceptance.
 
+### Latest local resource inspector readout (M07/M10)
+
+The Node presentation fixture now exposes immutable schema-1 aggregate reports with current job gauges, visibility/residency, outcomes, timing percentiles and local frame bytes as terminal text or JSON. Three additional tests pass; Linux Node 24.22.3: 83 passed, 1 native-only skipped, 0 failed. Both original 32 KiB/two-slot readout modes pass (one physical job, two local frames, 32,832 encoded bytes); both are configured in the Node CI matrix. No actual live graphical inspector, CPU/RSS/network measurement, native engine association or exact-commit cross-platform CI acceptance.
+
 ## Performance acceptance
 
 Measure server simulation plus replication tick duration (P50/P95/P99), encoded bytes per client, replication latency and process memory on declared hardware. Distinguish protocol estimates from actual wire bandwidth. Separate crowded and geographically distributed original synthetic worlds. Targets (unverified): 128 concurrent players, 10,000 entities, 30 Hz, P99 <25 ms, 5% packet loss and up to 250 ms latency, 1,000 synthetic clients across test deployments, and 72-hour soak without unbounded growth. Include deterministic jitter, duplicates, reordering, reconnect, baseline expiry and ownership handover. Do not advance infrastructure acceptance until evidence exists.
