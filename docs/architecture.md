@@ -231,6 +231,10 @@ flowchart TD
 
 **Decision:** bind one local visibility owner to an explicit monotonic-time sampler, retain a fixed maximum 64 immutable aggregate reports in chronological ring order and report overwritten count and retained-endpoint counter deltas. Use null for unavailable/saturated deltas; no automatic sample loop or arbitrary input report import. **Acceptance:** ring rollover, invalid timestamp/capacity atomicity, exact local physical job/frame deltas across pending/ready/cache/closed lifecycle, no identities or paths, original timeline smoke. **Consequences:** bounded local aggregate observation, not authoritative replay, persistent analytics, actual wire/CPU measurements or native graphical overlay.
 
+## ADR-053 — Optional known-catalog cache admission budget
+
+**Decision:** before publishing new local verified content, an opt-in exclusive owner counts bounded known regular catalog files once per digest and rejects a publication exceeding its logical payload budget. Preserve verified hits, fail closed on invalid file types/lengths, count same-length corrupt entries without granting integrity, report capacity independently from digest audit. Thread the optional limit through the local presentation owners. **Acceptance:** exact boundary, alias/hit behavior, over-budget existing data, unknown-file preservation, malformed known entries, framed cleanup and sticky visibility failure; original profile. **Consequences:** no deletion, automatic eviction, cross-owner locking, filesystem quota or native cache integration.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

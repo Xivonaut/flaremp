@@ -345,4 +345,28 @@ try {
         } finally {await owner.close();}
     }
     assert.equal((await new LocalAssetCache(framedVisibilityRoot,catalog).audit()).verifiedBytes,catalog.declaredBytes);
+    const budgetRoot=join(root,"budgeted-cache");
+    await mkdir(budgetRoot);
+    const cacheLimit=4*length;
+    const budgetOwner=new LocalAssetVisibility(budgetRoot,catalog,new Map(specs.map(s=>[s.id,join(source,`${s.id}.bin`)])),
+        8,catalog.declaredBytes,7,cacheLimit);
+    const budgetStart=performance.now();
+    try {
+        budgetOwner.setDesired(1,specs.map((s,i)=>({slot:i+1,id:s.id,priority:255-i})));
+        await budgetOwner.step().settled;
+        const elapsed=performance.now()-budgetStart;
+        const observed=budgetOwner.stats(),metrics=budgetOwner.diagnostics();
+        assert.equal(observed.ready,4);
+        assert.equal(observed.failed,4);
+        assert.equal(metrics.localLoads,4);
+        assert.equal(metrics.failed,4);
+        for(let i=0;i<4;i++) assert.equal(createHash("sha256").update(budgetOwner.read(i+1)).digest("hex"),specs[i].sha256);
+        assert.equal(budgetOwner.step().started,0);
+        budgetOwner.setDesired(2,[]);
+        assert.equal(budgetOwner.stats().scene.reservedBytes,0);
+        const audited=new LocalAssetCache(budgetRoot,catalog,cacheLimit);
+        assert.deepEqual(await audited.capacity(),{limitBytes:cacheLimit,knownBytes:cacheLimit,availableBytes:0,overBudget:false});
+        assert.equal((await audited.audit()).verifiedBytes,cacheLimit);
+        console.log(`asset_cache_capacity limit_bytes=${cacheLimit} known_bytes=${cacheLimit} admitted=${observed.ready} rejected=${observed.failed} job_reserved_bytes=${metrics.current.reservedBytes} settle_ms=${elapsed.toFixed(3)}`);
+    } finally {await budgetOwner.close();}
 } finally { await rm(root,{recursive:true,force:true}); }

@@ -429,3 +429,7 @@ Node 24.22.3, both terminal and JSON examples generated one original 32,768-byte
 ### 2026-11-26 — Bounded local inspector timeline (Linux)
 
 Node 24.22.3, four explicit aggregate observations (idle, two pending slots, two ready slots, closed) of one original 32 KiB asset. Retained four, dropped zero; endpoint delta one physical load, 32,768 delivered payload bytes and 32,832 local encoded bytes. Timeline JSON output 3,734 bytes including newline in this run; elapsed 10.794 ms (one observation interval, not statistical). The 64-sample ring rollover and exact counters were independently tested; existing local asset and signed profiles also passed. No fresh native, network or server-tick evidence.
+
+### 2026-11-26 — Known-catalog cache capacity (Linux)
+
+Node 24.22.3, eight original 512 KiB assets, framed visibility pipeline with 2,097,152-byte logical cache cap: four ready, four failed with no automatic retry, exact 2,097,152 known/verified bytes, zero available and no over-budget flag, zero final job reservations. Single local settlement observation 60.169 ms, not a statistical benchmark. No global disk/RSS, native or wire measurement.

@@ -13,6 +13,7 @@ export const MAX_TRANSFER_BYTES = 8 * 1024 * 1024;
 
 /** Temporary admission pressure; callers may reconsider on a later explicit scheduling step. */
 export class AssetBackpressureError extends Error {}
+export class AssetCacheCapacityError extends Error {}
 
 export interface AssetSpec { readonly id: string; readonly length: number; readonly sha256: string }
 export interface TransferTicket { readonly id: string; readonly generation: number }
@@ -165,13 +166,24 @@ export interface CacheAudit {
     readonly missingBytes: number;
     readonly unusableBytes: number;
 }
+export interface CacheCapacity {
+    readonly limitBytes:number|null;
+    readonly knownBytes:number;
+    readonly availableBytes:number|null;
+    readonly overBudget:boolean;
+}
 
 /** Dedicated operator-controlled directory for ONE reviewed catalog. No scan or overwrite. */
 export class LocalAssetCache {
     #root: string;
     #catalog: AssetCatalog;
     #busy = false;
-    constructor(root: string, catalog: AssetCatalog) { this.#root = root; this.#catalog = catalog; }
+    #maxKnownBytes:number|undefined;
+    constructor(root: string, catalog: AssetCatalog,maxKnownBytes?:number) {
+        if(maxKnownBytes!==undefined&&(!Number.isSafeInteger(maxKnownBytes)||maxKnownBytes<0||maxKnownBytes>MAX_CATALOG_BYTES))
+            throw new Error("asset cache capacity rejected");
+        this.#root=root;this.#catalog=catalog;this.#maxKnownBytes=maxKnownBytes;
+    }
     async #exclusive<T>(operation: () => Promise<T>): Promise<T> {
         if (this.#busy) throw new Error("asset cache busy");
         this.#busy = true;
@@ -181,6 +193,31 @@ export class LocalAssetCache {
         } finally { this.#busy = false; }
     }
     #path(spec: AssetSpec): string { return join(this.#root, `sha256-${spec.sha256}.bin`); }
+    /** Known exact-size regular entries only, unique by digest. No directory traversal or repair. */
+    async #knownBytes(signal?:AbortSignal):Promise<number> {
+        const seen=new Set<string>();
+        let bytes=0;
+        for(const spec of this.#catalog.entries()) {
+            if(seen.has(spec.sha256)) continue;
+            seen.add(spec.sha256);
+            signal?.throwIfAborted();
+            try {await regular(this.#path(spec),spec.length);}
+            catch(error) {signal?.throwIfAborted();if(isMissing(error)) continue;throw error;}
+            bytes+=spec.length;
+        }
+        signal?.throwIfAborted();
+        return bytes;
+    }
+    async capacity(signal?:AbortSignal):Promise<CacheCapacity> {
+        signal?.throwIfAborted();
+        return this.#exclusive(async()=>{
+            const knownBytes=await this.#knownBytes(signal);
+            const limit=this.#maxKnownBytes;
+            return Object.freeze({limitBytes:limit??null,knownBytes,
+                availableBytes:limit===undefined?null:Math.max(0,limit-knownBytes),
+                overBudget:limit!==undefined&&knownBytes>limit});
+        });
+    }
     async #read(spec: AssetSpec, signal?: AbortSignal): Promise<Buffer | undefined> {
         signal?.throwIfAborted();
         const path = this.#path(spec);
@@ -250,6 +287,9 @@ export class LocalAssetCache {
             const existing = await this.#read(spec, signal);
             signal?.throwIfAborted();
             if (existing) return "hit";
+            if(this.#maxKnownBytes!==undefined&&(await this.#knownBytes(signal))+spec.length>this.#maxKnownBytes)
+                throw new AssetCacheCapacityError("asset cache capacity exhausted");
+            signal?.throwIfAborted();
             const stage = await mkdtemp(join(this.#root, "flare-asset-stage-"));
             try {
                 signal?.throwIfAborted();

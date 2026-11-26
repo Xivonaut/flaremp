@@ -94,6 +94,10 @@ The Node presentation fixture now exposes immutable schema-1 aggregate reports w
 
 The Node local inspector now retains a configurable maximum 64 immutable aggregate samples, with strict monotonic caller time, explicit dropped-count and retained-endpoint counter deltas, versioned timeline JSON and no identity/path/payload history. Two new tests pass; Linux Node 24.22.3: 85 passed, 1 native-only skipped, 0 failed. Original four-phase lifecycle timeline retained four reports, one physical job, 32,768 delivered payload bytes and 32,832 encoded bytes. Timeline smoke configured on both Node CI targets; no authoritative replay, native rendering, production analytics or exact-commit cross-platform acceptance.
 
+### Latest local cache admission budget (M05/M07)
+
+Optional known-catalog logical disk payload limit is enforced by a serial cache owner before new publication, with digest deduplication, verified hits, invalid entry rejection and no scan/eviction. Both local job backends and all presentation layers can select the limit. Four new tests pass; Linux Node 24.22.3: 89 passed, 1 native-only skipped, 0 failed. Original eight 512 KiB assets under a 2 MiB cap: four ready, four rejected, 2 MiB independently verified, zero final job reservations. Native cache, physical/multi-process quotas, eviction and exact-commit CI remain pending.
+
 ## Performance acceptance
 
 Measure server simulation plus replication tick duration (P50/P95/P99), encoded bytes per client, replication latency and process memory on declared hardware. Distinguish protocol estimates from actual wire bandwidth. Separate crowded and geographically distributed original synthetic worlds. Targets (unverified): 128 concurrent players, 10,000 entities, 30 Hz, P99 <25 ms, 5% packet loss and up to 250 ms latency, 1,000 synthetic clients across test deployments, and 72-hour soak without unbounded growth. Include deterministic jitter, duplicates, reordering, reconnect, baseline expiry and ownership handover. Do not advance infrastructure acceptance until evidence exists.

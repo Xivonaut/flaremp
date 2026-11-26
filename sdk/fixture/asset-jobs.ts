@@ -39,7 +39,7 @@ export class LocalAssetJobs {
     #maxBytes: number;
 
     constructor(root: string, catalog: AssetCatalog, sources: ReadonlyMap<string, string>, maxJobs = MAX_ASSET_JOBS, maxBytes = MAX_TRANSFER_BYTES,
-        framingEpoch?:number) {
+        framingEpoch?:number,maxKnownCacheBytes?:number) {
         if (!Number.isSafeInteger(maxJobs) || maxJobs < 1 || maxJobs > MAX_ASSET_JOBS ||
             !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_TRANSFER_BYTES) throw new Error("asset job policy rejected");
         const specs = catalog.entries();
@@ -51,10 +51,10 @@ export class LocalAssetJobs {
         }
         this.#catalog = catalog;
         if(framingEpoch===undefined) {
-            const cache=new LocalAssetCache(root,catalog),receiver=new AssetReceiver(catalog);
+            const cache=new LocalAssetCache(root,catalog,maxKnownCacheBytes),receiver=new AssetReceiver(catalog);
             this.#load=(id,path,signal)=>loadLocalAsset(catalog,cache,receiver,id,path,signal);
         } else {
-            const owner=new LocalFramedAssetCache(root,catalog,framingEpoch);
+            const owner=new LocalFramedAssetCache(root,catalog,framingEpoch,maxKnownCacheBytes);
             this.#framed=owner;
             this.#load=(id,path,signal)=>loadLocalFramedAsset(catalog,owner,id,path,signal);
         }

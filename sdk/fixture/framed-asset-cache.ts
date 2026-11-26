@@ -18,8 +18,8 @@ export class LocalFramedAssetCache {
     #acceptedFrames=0;
     #duplicateFrames=0;
     #encodedBytes=0;
-    constructor(root:string,catalog:AssetCatalog,epoch:number) {
-        this.#cache=new LocalAssetCache(root,catalog);
+    constructor(root:string,catalog:AssetCatalog,epoch:number,maxKnownCacheBytes?:number) {
+        this.#cache=new LocalAssetCache(root,catalog,maxKnownCacheBytes);
         this.#receiver=new LocalFramedAssetReceiver(catalog,epoch,1);
     }
     get epoch():number {return this.#receiver.epoch;}

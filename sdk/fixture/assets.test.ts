@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { AssetCatalog, AssetReceiver, LocalAssetCache, VerifiedAsset, loadLocalAsset, CHUNK_BYTES, MAX_ASSET_BYTES, MAX_ASSETS, MAX_CATALOG_BYTES, MAX_TRANSFERS } from "./assets.ts";
+import { AssetCatalog, AssetReceiver, LocalAssetCache, VerifiedAsset, loadLocalAsset, CHUNK_BYTES, MAX_ASSET_BYTES, MAX_ASSETS, MAX_CATALOG_BYTES, MAX_TRANSFERS, AssetCacheCapacityError } from "./assets.ts";
 import { encodeAssetCatalog, verifySignedAssetCatalog, MAX_SIGNED_CATALOG_BYTES } from "./signed-assets.ts";
 import { LocalAssetJobs, MAX_ASSET_JOBS } from "./asset-jobs.ts";
 import { LocalAssetDemand, MAX_ASSET_DEMANDS } from "./asset-demand.ts";
@@ -407,6 +407,59 @@ test("framed cache handles intervening publishers without replacing existing con
     assert.equal(await cache.put(item.id,new VerifiedAsset(item,bytes)),"stored");
     assert.deepEqual(await owner.finish(fresh),{status:"hit",bytes});
     assert.equal(owner.stats().phase,"idle");
+});
+
+test("cache budget admits exact unique bytes, aliases and verified hits without replacing data",async t=>{
+    const {item,bytes,cacheRoot}=await setup(t);
+    const alias={...item,id:"alias"},otherBytes=data(12,6),other=spec("other",otherBytes);
+    const catalog=new AssetCatalog([item,alias,other]);
+    for(const invalid of [-1,NaN,1.5,MAX_CATALOG_BYTES+1]) assert.throws(()=>new LocalAssetCache(cacheRoot,catalog,invalid),/capacity/);
+    const cache=new LocalAssetCache(cacheRoot,catalog,bytes.length);
+    assert.deepEqual(await cache.capacity(),{limitBytes:bytes.length,knownBytes:0,availableBytes:bytes.length,overBudget:false});
+    assert.equal(await cache.put(item.id,new VerifiedAsset(item,bytes)),"stored");
+    assert.equal(await cache.put(alias.id,new VerifiedAsset(alias,bytes)),"hit");
+    await assert.rejects(cache.put(other.id,new VerifiedAsset(other,otherBytes)),AssetCacheCapacityError);
+    assert.deepEqual(await cache.capacity(),{limitBytes:bytes.length,knownBytes:bytes.length,availableBytes:0,overBudget:false});
+    assert.deepEqual(await cache.read(alias.id),bytes);
+    assert.equal(await cache.read(other.id),undefined);
+    assert.equal((await readdir(cacheRoot)).length,1);
+    const smaller=new LocalAssetCache(cacheRoot,catalog,0);
+    assert.deepEqual(await smaller.capacity(),{limitBytes:0,knownBytes:bytes.length,availableBytes:0,overBudget:true});
+    assert.equal(await smaller.put(item.id,new VerifiedAsset(item,bytes)),"hit");
+    await assert.rejects(smaller.put(other.id,new VerifiedAsset(other,otherBytes)),AssetCacheCapacityError);
+});
+
+test("cache budget counts same-length corrupt content, rejects wrong-size entries and never scans unknown files",async t=>{
+    const {item,bytes,cacheRoot}=await setup(t);
+    const otherBytes=data(6,2),other=spec("other",otherBytes);
+    const catalog=new AssetCatalog([item,other]);
+    const cache=new LocalAssetCache(cacheRoot,catalog,bytes.length);
+    const path=join(cacheRoot,`sha256-${item.sha256}.bin`);
+    await writeFile(path,data(bytes.length,9));
+    await writeFile(join(cacheRoot,"unknown.bin"),Buffer.alloc(200));
+    assert.equal((await cache.capacity()).knownBytes,bytes.length);
+    assert.equal((await cache.audit()).unusableBytes,bytes.length);
+    await assert.rejects(cache.put(other.id,new VerifiedAsset(other,otherBytes)),AssetCacheCapacityError);
+    await writeFile(path,Buffer.alloc(1));
+    await assert.rejects(cache.capacity(),/file type or length/);
+    await assert.rejects(cache.put(other.id,new VerifiedAsset(other,otherBytes)),/file type or length/);
+    assert.equal((await readFile(join(cacheRoot,"unknown.bin"))).length,200);
+    assert.equal(await cache.read(other.id),undefined);
+});
+
+test("framed cache capacity failure releases reservation and preserves previously verified content",async t=>{
+    const {item,bytes,cacheRoot,source}=await setup(t);
+    const otherBytes=data(12,3),other=spec("other",otherBytes),catalog=new AssetCatalog([item,other]);
+    const otherPath=join(cacheRoot,"original-other.bin");
+    await writeFile(otherPath,otherBytes);
+    const owner=new LocalFramedAssetCache(cacheRoot,catalog,38,bytes.length);
+    assert.deepEqual(await loadLocalFramedAsset(catalog,owner,item.id,source),{source:"local",bytes});
+    await assert.rejects(loadLocalFramedAsset(catalog,owner,other.id,otherPath),AssetCacheCapacityError);
+    assert.deepEqual(owner.stats(),{phase:"idle",active:0,reservedBytes:0});
+    assert.deepEqual(await loadLocalFramedAsset(catalog,owner,item.id,source),{source:"cache",bytes});
+    const audit=await new LocalAssetCache(cacheRoot,catalog).audit();
+    assert.equal(audit.verifiedBytes,bytes.length);
+    assert.equal(audit.missingBytes,otherBytes.length);
 });
 
 test("out-of-order exact chunks, identical duplicates and defensive copies", () => {
@@ -950,6 +1003,22 @@ test("resource history tracks physical job and encoded-byte changes through loca
     assert.equal(decoded.scope,"local-synthetic");
     assert.deepEqual(decoded.samples,history.samples());
     for(const privateValue of [item.id,source,item.sha256]) assert.ok(!json.includes(privateValue));
+});
+
+test("framed visibility cache budget failure is sticky and preserves successful resident data",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const owner=new LocalAssetVisibility(cache,catalog,sources,2,1000,39,bytes[0].length);
+    owner.setDesired(1,[{slot:1,id:"one",priority:255},{slot:2,id:"two",priority:1}]);
+    await owner.step().settled;
+    assert.equal(owner.state(1),"ready");
+    assert.equal(owner.state(2),"failed");
+    assert.deepEqual(owner.read(1),bytes[0]);
+    assert.equal(owner.step().started,0);
+    assert.equal(owner.diagnostics().failed,1);
+    assert.equal(owner.diagnostics().current.reservedBytes,0);
+    await owner.close();
+    assert.equal(owner.stats().scene.reservedBytes,0);
+    assert.equal((await new LocalAssetCache(cache,catalog).audit()).verifiedBytes,bytes[0].length);
 });
 
 test("optional framed jobs preserve FIFO, copied source map and verified warm hits",async t=>{
