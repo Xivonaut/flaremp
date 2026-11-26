@@ -46,6 +46,7 @@ export class LocalAssetScene {
         return { pending:this.#slots.size-resident, resident, uniqueContents:this.#content.size,
             reservedBytes:this.#reserved, residentBytes, closed:this.#closed };
     }
+    diagnostics():ReturnType<LocalAssetDemand["diagnostics"]> {return this.#demand.diagnostics();}
 
     request(slot: number, id: string): ResidentRequest {
         if (this.#closed) throw new Error("asset scene closed");

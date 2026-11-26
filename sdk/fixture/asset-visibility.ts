@@ -104,6 +104,7 @@ export class LocalAssetVisibility {
         }
         return {revision:this.#revision,desired:this.#desired.size,waiting:this.#desired.size-this.#current.size,pending,ready,failed,scene:this.#scene.stats()};
     }
+    diagnostics():ReturnType<LocalAssetScene["diagnostics"]> {return this.#scene.diagnostics();}
 
     async close(): Promise<void> {
         this.#closed=true;

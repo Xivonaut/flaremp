@@ -328,7 +328,20 @@ try {
             const elapsed=performance.now()-start;
             assert.equal(owner.setDesired(2,[]),32);
             assert.equal(owner.stats().scene.reservedBytes,0);
+            const metrics=owner.diagnostics();
+            assert.equal(metrics.admitted,8);
+            assert.equal(metrics.localLoads,mode==="cold"?8:0);
+            assert.equal(metrics.cacheHits,mode==="warm"?8:0);
+            assert.equal(metrics.deliveredBytes,catalog.declaredBytes);
+            assert.equal(metrics.queueWait.samples,8);
+            assert.equal(metrics.service.samples,8);
+            assert.equal(metrics.peakJobs,8);
+            assert.equal(metrics.peakReservedBytes,catalog.declaredBytes);
+            assert.deepEqual(metrics.frames,{acceptedFrames:mode==="cold"?256:0,duplicateFrames:0,
+                encodedBytes:mode==="cold"?uniqueFrameBytes:0});
+            assert.equal(metrics.failed+metrics.cancelledQueued+metrics.cancelledActive+metrics.backpressure,0);
             console.log(`asset_framed_visibility mode=${mode} ready_slots=${started} unique_contents=${residency.uniqueContents} resident_bytes=${residency.residentBytes} steps=${samples.length} step_p50_ms=${percentile(samples,50)} step_p95_ms=${percentile(samples,95)} step_p99_ms=${percentile(samples,99)} convergence_ms=${elapsed.toFixed(3)}`);
+            console.log(`asset_job_diagnostics mode=${mode} ${JSON.stringify(metrics)}`);
         } finally {await owner.close();}
     }
     assert.equal((await new LocalAssetCache(framedVisibilityRoot,catalog).audit()).verifiedBytes,catalog.declaredBytes);

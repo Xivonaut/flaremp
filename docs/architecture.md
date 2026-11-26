@@ -219,6 +219,10 @@ flowchart TD
 
 **Decision:** preserve the direct fixture backend by default and allow a trusted local framing epoch to select the serialized framed cache through job/demand/scene/visibility owners. Share the exact regular-file chunk reader, verify captured original bytes, produce bounded four-frame batches and yield between batches; preserve existing queue, reservation and generation semantics. Warm path avoids source access. **Acceptance:** FIFO/cold/warm with copied source map; bad content and pin mismatch, subsequent job progress, cooperative cancellation during batches, digest-coalesced visibility with absent warm source; original local full pipeline profile. **Consequences:** additional bounded copies and synchronous crypto work, no global process memory or latency guarantee, external network, native client association or engine. See [asset fixture](asset-streaming.md).
 
+## ADR-050 — Bounded local physical-resource diagnostics
+
+**Decision:** retain aggregate safe-integer counters and peak logical queue gauges, two fixed 128-sample monotonic wall-time rings, and actual encoded-frame counts at successful local receive. Expose immutable aggregate snapshots through all presentation owners, without changing existing admission/stats contracts or retaining identities/content. **Acceptance:** bounded ring rollover and percentile semantics, queue pressure/failure/cancellation/success distinctions, exact framed accepted/duplicate lengths excluding rejects, coalesced physical counters across visibility and warm cache; original profile. **Consequences:** local timing and encoded application bytes only, not CPU/RSS, wire throughput, graphical overlay or production live profiler. See [asset fixture](asset-streaming.md).
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

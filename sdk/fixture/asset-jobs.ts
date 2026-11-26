@@ -1,11 +1,13 @@
 /** Bounded local development asset-job queue; no network or native engine access. */
 import { AssetCatalog, AssetReceiver, LocalAssetCache, MAX_TRANSFER_BYTES, loadLocalAsset, AssetBackpressureError } from "./assets.ts";
 import { LocalFramedAssetCache, loadLocalFramedAsset } from "./framed-asset-cache.ts";
+import { AssetTimingWindow, saturatingAdd } from "./asset-metrics.ts";
 
 export const MAX_ASSET_JOBS = 16;
 export interface AssetJobTicket { readonly id: string; readonly generation: number }
 export type AssetJobResult = Awaited<ReturnType<typeof loadLocalAsset>>;
 export interface AssetJob { readonly ticket: AssetJobTicket; readonly result: Promise<AssetJobResult> }
+type AssetJobCounts = Record<"admitted"|"backpressure"|"cacheHits"|"localLoads"|"failed"|"cancelledQueued"|"cancelledActive"|"deliveredBytes",number>;
 interface Pending {
     readonly ticket: AssetJobTicket;
     readonly length: number;
@@ -13,12 +15,19 @@ interface Pending {
     readonly result: Promise<AssetJobResult>;
     readonly resolve: (value: AssetJobResult) => void;
     readonly reject: (error: unknown) => void;
+    readonly admittedAt:number;
 }
 
 /** Owns one private cache/receiver. A cancelled active job retains its reservation until settlement. */
 export class LocalAssetJobs {
     #catalog: AssetCatalog;
     #load: (id:string,path:string,signal:AbortSignal)=>Promise<AssetJobResult>;
+    #framed:LocalFramedAssetCache|undefined;
+    #counts:AssetJobCounts={admitted:0,backpressure:0,cacheHits:0,localLoads:0,failed:0,cancelledQueued:0,cancelledActive:0,deliveredBytes:0};
+    #peakJobs=0;
+    #peakReservedBytes=0;
+    #wait=new AssetTimingWindow();
+    #service=new AssetTimingWindow();
     #sources = new Map<string, string>();
     #jobs = new Map<string, Pending>();
     #queue: Pending[] = [];
@@ -46,6 +55,7 @@ export class LocalAssetJobs {
             this.#load=(id,path,signal)=>loadLocalAsset(catalog,cache,receiver,id,path,signal);
         } else {
             const owner=new LocalFramedAssetCache(root,catalog,framingEpoch);
+            this.#framed=owner;
             this.#load=(id,path,signal)=>loadLocalFramedAsset(catalog,owner,id,path,signal);
         }
         this.#maxJobs = maxJobs;
@@ -56,19 +66,36 @@ export class LocalAssetJobs {
         return { active: this.#active ? 1 : 0, queued: this.#queue.length, reservedBytes: this.#reserved, closed: this.#closed };
     }
 
+    /** Read-only aggregate snapshot, no asset IDs, source paths or retained per-job history. */
+    diagnostics() {
+        return Object.freeze({backend:this.#framed?"framed" as const:"direct" as const,
+            ...this.#counts,peakJobs:this.#peakJobs,peakReservedBytes:this.#peakReservedBytes,
+            queueWait:this.#wait.summary(),service:this.#service.summary(),
+            frames:this.#framed?.diagnostics()??null});
+    }
+    #count(key:keyof AssetJobCounts,increment=1):void {
+        this.#counts[key]=saturatingAdd(this.#counts[key],increment);
+    }
+
     request(id: string): AssetJob {
         if (this.#closed) throw new Error("asset jobs closed");
         const spec = this.#catalog.spec(id);
         if (this.#jobs.has(id)) throw new Error("asset job already pending");
-        if (this.#jobs.size >= this.#maxJobs || this.#reserved + spec.length > this.#maxBytes) throw new AssetBackpressureError("asset job backpressure");
+        if (this.#jobs.size >= this.#maxJobs || this.#reserved + spec.length > this.#maxBytes) {
+            this.#count("backpressure");
+            throw new AssetBackpressureError("asset job backpressure");
+        }
         if (this.#generation === Number.MAX_SAFE_INTEGER) throw new Error("asset job generation exhausted");
         const ticket = Object.freeze({ id, generation: ++this.#generation });
         const controller = new AbortController();
         const { promise, resolve, reject } = Promise.withResolvers<AssetJobResult>();
-        const job: Pending = { ticket, controller, length: spec.length, result: promise, resolve, reject };
+        const job: Pending = { ticket, controller, length: spec.length, result: promise, resolve, reject,admittedAt:performance.now() };
         this.#jobs.set(id, job);
         this.#queue.push(job);
         this.#reserved += spec.length;
+        this.#count("admitted");
+        this.#peakJobs=Math.max(this.#peakJobs,this.#jobs.size);
+        this.#peakReservedBytes=Math.max(this.#peakReservedBytes,this.#reserved);
         this.#dispatch();
         return Object.freeze({ ticket, result: promise });
     }
@@ -80,6 +107,7 @@ export class LocalAssetJobs {
         if (this.#active !== job) {
             this.#queue.splice(this.#queue.indexOf(job), 1);
             this.#release(job);
+            this.#count("cancelledQueued");
             job.reject(job.controller.signal.reason);
         }
         return true;
@@ -109,12 +137,20 @@ export class LocalAssetJobs {
     }
 
     async #run(job: Pending): Promise<void> {
+        const startedAt=performance.now();
+        this.#wait.record(startedAt-job.admittedAt);
         try {
             const result = await this.#load(job.ticket.id, this.#sources.get(job.ticket.id)!, job.controller.signal);
             job.controller.signal.throwIfAborted();
+            this.#count(result.source==="cache"?"cacheHits":"localLoads");
+            this.#count("deliveredBytes",result.bytes.length);
             job.resolve(result);
-        } catch (error) { job.reject(error); }
+        } catch (error) {
+            this.#count(job.controller.signal.aborted?"cancelledActive":"failed");
+            job.reject(error);
+        }
         finally {
+            this.#service.record(performance.now()-startedAt);
             this.#release(job);
             this.#active = undefined;
             this.#dispatch();

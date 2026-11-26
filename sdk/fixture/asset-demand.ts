@@ -45,6 +45,7 @@ export class LocalAssetDemand {
         return { subscribers:this.#subscribers.size, groups:this.#groups.size, reservedDeliveryBytes:this.#reserved,
             closed:this.#closed, jobs:this.#jobs.stats() };
     }
+    diagnostics():ReturnType<LocalAssetJobs["diagnostics"]> {return this.#jobs.diagnostics();}
 
     request(slot: number, id: string): AssetDemand {
         if (this.#closed) throw new Error("asset demand closed");

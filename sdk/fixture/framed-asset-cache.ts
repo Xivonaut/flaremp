@@ -2,6 +2,7 @@
 import { setImmediate } from "node:timers/promises";
 import { AssetCatalog, LocalAssetCache, readVerifiedLocalSource, VerifiedAsset, CHUNK_BYTES, MAX_ASSET_BYTES, type TransferTicket } from "./assets.ts";
 import { LocalFramedAssetReceiver, LocalAssetFrameSource, MAX_ASSET_FRAME_BYTES } from "./asset-frame.ts";
+import { saturatingAdd } from "./asset-metrics.ts";
 
 export type CacheTransferOpen =
     | { readonly kind:"cache"; readonly bytes:Buffer }
@@ -14,6 +15,9 @@ export class LocalFramedAssetCache {
     #receiver:LocalFramedAssetReceiver;
     #phase:CacheTransferPhase="idle";
     #ticket:TransferTicket|undefined;
+    #acceptedFrames=0;
+    #duplicateFrames=0;
+    #encodedBytes=0;
     constructor(root:string,catalog:AssetCatalog,epoch:number) {
         this.#cache=new LocalAssetCache(root,catalog);
         this.#receiver=new LocalFramedAssetReceiver(catalog,epoch,1);
@@ -21,6 +25,9 @@ export class LocalFramedAssetCache {
     get epoch():number {return this.#receiver.epoch;}
     stats():{phase:CacheTransferPhase; active:number; reservedBytes:number} {
         return {phase:this.#phase,...this.#receiver.stats()};
+    }
+    diagnostics():Readonly<{acceptedFrames:number;duplicateFrames:number;encodedBytes:number}> {
+        return Object.freeze({acceptedFrames:this.#acceptedFrames,duplicateFrames:this.#duplicateFrames,encodedBytes:this.#encodedBytes});
     }
     #require(ticket:TransferTicket):void {
         if(this.#phase!=="receiving" || this.#ticket!==ticket) throw new Error("unknown or stale cache transfer");
@@ -49,7 +56,13 @@ export class LocalFramedAssetCache {
     }
     receive(ticket:TransferTicket,encoded:Uint8Array):"accepted"|"duplicate" {
         this.#require(ticket);
-        try {return this.#receiver.receive(ticket,encoded);}
+        try {
+            const result=this.#receiver.receive(ticket,encoded);
+            if(result==="accepted") this.#acceptedFrames=saturatingAdd(this.#acceptedFrames,1);
+            else this.#duplicateFrames=saturatingAdd(this.#duplicateFrames,1);
+            this.#encodedBytes=saturatingAdd(this.#encodedBytes,encoded.byteLength);
+            return result;
+        }
         catch(error) {
             // Conflicting duplicates discard the reservation. Ordinary malformed frames do not.
             if(this.#receiver.stats().active===0) this.#reset();

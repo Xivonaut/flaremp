@@ -12,6 +12,7 @@ import { LocalAssetScene } from "./asset-scene.ts";
 import { LocalAssetVisibility, MAX_VISIBILITY_STARTS } from "./asset-visibility.ts";
 import { ASSET_CHUNK_HEADER_BYTES, MAX_ASSET_FRAME_BYTES, MAX_ASSET_BATCH_BYTES, encodeAssetChunkFrame, decodeAssetChunkFrame, LocalFramedAssetReceiver, LocalAssetFrameSource } from "./asset-frame.ts";
 import { LocalFramedAssetCache, loadLocalFramedAsset } from "./framed-asset-cache.ts";
+import { AssetTimingWindow, ASSET_TIMING_WINDOW, saturatingAdd } from "./asset-metrics.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -760,6 +761,71 @@ test("asset job close cancels pending and active work, drains slots, and rejects
     await jobs.close();
 });
 
+test("local asset timing summary keeps only the latest bounded samples",()=>{
+    const window=new AssetTimingWindow();
+    assert.deepEqual(window.summary(),{samples:0,p50Ms:null,p95Ms:null,p99Ms:null,maxMs:null});
+    for(const invalid of [-1,NaN,Infinity]) assert.throws(()=>window.record(invalid),/sample/);
+    for(let i=1;i<=ASSET_TIMING_WINDOW+1;i++) window.record(i);
+    const summary=window.summary();
+    assert.deepEqual(summary,{samples:128,p50Ms:65,p95Ms:123,p99Ms:128,maxMs:129});
+    assert.ok(Object.isFrozen(summary));
+    window.record(0);
+    assert.deepEqual(window.summary(),{samples:128,p50Ms:65,p95Ms:123,p99Ms:128,maxMs:129});
+    assert.equal(saturatingAdd(Number.MAX_SAFE_INTEGER-1,5),Number.MAX_SAFE_INTEGER);
+});
+
+test("job diagnostics distinguish pressure, failure, queued/active cancellation and verified delivery",async t=>{
+    const {root,cache,bytes,sources,catalog}=await jobSetup(t);
+    sources.set("one",join(root,"absent"));
+    const jobs=new LocalAssetJobs(cache,catalog,sources,2,300);
+    const initial=jobs.diagnostics();
+    assert.equal(initial.backend,"direct");
+    assert.equal(initial.frames,null);
+    const a=jobs.request("one"),b=jobs.request("two");
+    assert.throws(()=>jobs.request("three"),/backpressure/);
+    const rejectedB=assert.rejects(b.result,{name:"AbortError"});
+    assert.equal(jobs.cancel(b.ticket),true);
+    await rejectedB;
+    await assert.rejects(a.result,{code:"ENOENT"});
+    await jobs.request("two").result;
+    await jobs.request("two").result;
+    const c=jobs.request("three");
+    const rejectedC=assert.rejects(c.result,{name:"AbortError"});
+    assert.equal(jobs.cancel(c.ticket),true);
+    await rejectedC;
+    const metrics=jobs.diagnostics();
+    assert.deepEqual({admitted:metrics.admitted,backpressure:metrics.backpressure,failed:metrics.failed,
+        cancelledQueued:metrics.cancelledQueued,cancelledActive:metrics.cancelledActive,cacheHits:metrics.cacheHits,
+        localLoads:metrics.localLoads,deliveredBytes:metrics.deliveredBytes,peakJobs:metrics.peakJobs,peakReservedBytes:metrics.peakReservedBytes},
+        {admitted:5,backpressure:1,failed:1,cancelledQueued:1,cancelledActive:1,cacheHits:1,localLoads:1,
+        deliveredBytes:2*bytes[1].length,peakJobs:2,peakReservedBytes:bytes[0].length+bytes[1].length});
+    assert.equal(metrics.queueWait.samples,4);
+    assert.equal(metrics.service.samples,4);
+    assert.ok(metrics.queueWait.p99Ms!>=0 && metrics.service.p99Ms!>=0);
+    assert.equal(initial.admitted,0);
+    assert.ok(Object.isFrozen(metrics));
+    await jobs.close();
+});
+
+test("framed diagnostics count accepted and duplicate encoded bytes but not rejected input",async t=>{
+    const {item,bytes,catalog,cacheRoot}=await setup(t);
+    const owner=new LocalFramedAssetCache(cacheRoot,catalog,34);
+    const opened=await owner.open(item.id);
+    if(opened.kind!=="transfer") throw Error("expected transfer");
+    const sender=new LocalAssetFrameSource(new VerifiedAsset(item,bytes),34,opened.ticket);
+    const [frame]=sender.batch([0],MAX_ASSET_BATCH_BYTES).frames;
+    assert.equal(owner.receive(opened.ticket,frame),"accepted");
+    assert.equal(owner.receive(opened.ticket,frame),"duplicate");
+    assert.throws(()=>owner.receive(opened.ticket,Buffer.alloc(0)),/length/);
+    assert.equal(owner.cancel(opened.ticket),true);
+    assert.deepEqual(owner.diagnostics(),{acceptedFrames:1,duplicateFrames:1,encodedBytes:2*frame.length});
+    const fresh=await owner.open(item.id);
+    if(fresh.kind!=="transfer") throw Error("expected transfer");
+    assert.throws(()=>owner.receive(fresh.ticket,frame),/scope/);
+    assert.equal(owner.cancel(fresh.ticket),true);
+    assert.deepEqual(owner.diagnostics(),{acceptedFrames:1,duplicateFrames:1,encodedBytes:2*frame.length});
+});
+
 test("optional framed jobs preserve FIFO, copied source map and verified warm hits",async t=>{
     const {root,cache,bytes,sources,catalog}=await jobSetup(t);
     const jobs=new LocalAssetJobs(cache,catalog,sources,3,300,21);
@@ -772,6 +838,12 @@ test("optional framed jobs preserve FIFO, copied source map and verified warm hi
     assert.deepEqual(order,["one","two","three"]);
     await rm(onePath);
     assert.deepEqual(await jobs.request("one").result,{source:"cache",bytes:bytes[0]});
+    const metrics=jobs.diagnostics();
+    assert.equal(metrics.admitted,4);
+    assert.equal(metrics.cacheHits,1);
+    assert.equal(metrics.localLoads,3);
+    assert.deepEqual(metrics.frames,{acceptedFrames:3,duplicateFrames:0,encodedBytes:bytes.reduce((sum,b)=>sum+b.length,0)+3*ASSET_CHUNK_HEADER_BYTES+"onetwothree".length});
+    assert.equal(metrics.service.samples,4);
     await jobs.close();
     assert.deepEqual(jobs.stats(),{active:0,queued:0,reservedBytes:0,closed:true});
 });
@@ -830,6 +902,13 @@ test("framed visibility assembles coalesced original residency and revalidates w
     visibility.setDesired(3,[{slot:3,id:alias.id,priority:0}]);
     await visibility.step().settled;
     assert.deepEqual(visibility.read(3),bytes);
+    const metrics=visibility.diagnostics();
+    assert.equal(metrics.admitted,2); // two physical jobs, not three presentation references
+    assert.equal(metrics.localLoads,1);
+    assert.equal(metrics.cacheHits,1);
+    assert.equal(metrics.deliveredBytes,2*bytes.length);
+    assert.deepEqual(metrics.frames,{acceptedFrames:Math.ceil(bytes.length/CHUNK_BYTES),duplicateFrames:0,
+        encodedBytes:bytes.length+Math.ceil(bytes.length/CHUNK_BYTES)*(ASSET_CHUNK_HEADER_BYTES+item.id.length)});
     await visibility.close();
     assert.equal(visibility.stats().scene.reservedBytes,0);
 });
