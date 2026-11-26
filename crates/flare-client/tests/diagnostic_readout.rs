@@ -1,5 +1,7 @@
 use flare_client::diagnostic_readout::{FixtureJson, FixtureReadout};
 use flare_client::diagnostics::Diagnostics;
+use flare_core::EntityId;
+use flare_protocol::decode_snapshot;
 use flare_sync::ApplyStatus;
 use std::{process::Command, time::Duration};
 
@@ -69,6 +71,7 @@ fn help_and_invalid_options_do_not_run_the_fixture() {
     assert!(help.status.success());
     let text = String::from_utf8(help.stdout).unwrap();
     assert!(text.contains("--diagnostics-json"));
+    assert!(text.contains("--asset-view"));
     assert!(!text.contains("predicted_x"));
     for args in [&["--unknown"][..], &["--diagnostics-json", "--help"][..]] {
         let invalid = invoke(args);
@@ -78,4 +81,22 @@ fn help_and_invalid_options_do_not_run_the_fixture() {
             .unwrap()
             .contains("Usage:"));
     }
+}
+
+#[test]
+fn asset_view_mode_emits_only_one_complete_binary_record() {
+    let result = invoke(&["--asset-view"]);
+    assert!(result.status.success());
+    assert!(result.stderr.is_empty());
+    assert_eq!(result.stdout.len(), 87);
+    let full = decode_snapshot(&result.stdout).unwrap();
+    assert_eq!(full.tick, 4);
+    assert_eq!(full.baseline, None);
+    assert_eq!(full.last_input, 0);
+    assert!(full.removes.is_empty());
+    assert_eq!(full.upserts.len(), 2);
+    assert_eq!(full.upserts[0].id, EntityId(2));
+    assert_eq!(full.upserts[1].id, EntityId(4));
+    assert!(full.upserts[0].position.x > 0.0);
+    assert!(full.upserts[1].position.x > 10.0);
 }

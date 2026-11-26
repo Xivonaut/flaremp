@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import { AssetCatalog, AssetReceiver, LocalAssetCache, VerifiedAsset, loadLocalAsset, CHUNK_BYTES, MAX_ASSET_BYTES, MAX_ASSETS, MAX_CATALOG_BYTES, MAX_TRANSFERS, AssetCacheCapacityError } from "./assets.ts";
 import { encodeAssetCatalog, verifySignedAssetCatalog, MAX_SIGNED_CATALOG_BYTES } from "./signed-assets.ts";
@@ -1711,5 +1712,35 @@ test("bounded full-frame projection rejects stale/foreign/invalid views before m
         assert.deepEqual(syncLocalFullView(owner,fresh,epoch),{selected:64,omitted:447,retired:0});
         assert.equal(owner.step().started,0);
         assert.equal(owner.stats().report.jobs.admitted,1);
+    } finally {await owner.close();}
+});
+
+const nativeClientFixtureBin=process.env.FLARE_CLIENT_FIXTURE_BIN;
+const requireNativeClientFixture=process.env.FLARE_REQUIRE_NATIVE_CLIENT==="1";
+test("native client accepted full-view export drives verified local resource readiness",{
+    skip:!nativeClientFixtureBin&&!requireNativeClientFixture,
+},async t=>{
+    assert.ok(nativeClientFixtureBin,"FLARE_CLIENT_FIXTURE_BIN is required in native client verification");
+    // Explicit path to the repo's own freshly built fixture, fixed option, no shell or external input.
+    const result=spawnSync(resolve(nativeClientFixtureBin),["--asset-view"],{timeout:10000,maxBuffer:MAX_LOCAL_FULL_VIEW_BYTES});
+    assert.equal(result.status,0,result.error?.message??result.stderr?.toString("utf8"));
+    assert.equal(result.stderr.length,0);
+    assert.equal(result.stdout.length,87);
+    const epoch=77n,own=2n,remote=4n;
+    const view=decodeLocalFullView(result.stdout,epoch);
+    assert.equal(view.tick,4n);
+    assert.deepEqual(view.entities.map(e=>[e.id,e.kind,e.dimension]),[[own,"player",0],[remote,"player",0]]);
+    assert.ok(view.entities[0].x>0&&view.entities[1].x>10);
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,own,epoch);
+    try {
+        assert.deepEqual(syncLocalFullView(owner,result.stdout,epoch),{selected:1,omitted:0,retired:0});
+        const step=owner.step();assert.equal(step.started,1);await step.settled;
+        assert.deepEqual(owner.read(remote),bytes[0]);
+        assert.throws(()=>owner.read(own),/not selected/);
+        const report=owner.stats().report;
+        assert.equal(report.visibility.ready,1);
+        assert.equal(report.jobs.admitted,1);
+        assert.equal(report.jobs.current.reservedBytes,0);
     } finally {await owner.close();}
 });

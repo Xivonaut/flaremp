@@ -1,3 +1,4 @@
+use flare_client::asset_view_export::export_full_view;
 use flare_client::diagnostic_readout::{FixtureJson, FixtureReadout};
 use flare_client::diagnostics::Diagnostics;
 use flare_client::entity_stream::{
@@ -9,19 +10,28 @@ use flare_client::{
 };
 use flare_core::{AccountId, CharacterId, ConnectionId, Input, Vec3, World};
 use flare_sync::{ApplyStatus, ClientReplica, ClientView, SpatialIndex};
+use std::io::{self, Write};
 use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy)]
+enum OutputMode {
+    Human,
+    DiagnosticsJson,
+    AssetView,
+}
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
-    let json = match (args.next(), args.next()) {
-        (None, None) => false,
-        (Some(arg), None) if arg == "--diagnostics-json" => true,
+    let mode = match (args.next(), args.next()) {
+        (None, None) => OutputMode::Human,
+        (Some(arg), None) if arg == "--diagnostics-json" => OutputMode::DiagnosticsJson,
+        (Some(arg), None) if arg == "--asset-view" => OutputMode::AssetView,
         (Some(arg), None) if arg == "--help" => {
-            println!("FLAREMP local client fixture (no game or network)\nUsage: flare-client-fixture [--diagnostics-json | --help]");
+            println!("FLAREMP local client fixture (no game or network)\nUsage: flare-client-fixture [--diagnostics-json | --asset-view | --help]");
             return;
         }
         _ => {
-            eprintln!("Usage: flare-client-fixture [--diagnostics-json | --help]");
+            eprintln!("Usage: flare-client-fixture [--diagnostics-json | --asset-view | --help]");
             std::process::exit(2);
         }
     };
@@ -152,7 +162,14 @@ fn main() {
     assert_eq!(report.snapshots.applied, 4);
     assert_eq!(report.corrections.blended, 1);
     assert_eq!(report.presentation.unwrap().stream.visible, 1);
-    if json {
+    if matches!(mode, OutputMode::AssetView) {
+        let bytes = export_full_view(&view, own).expect("accepted local synthetic view");
+        let mut stdout = io::stdout().lock();
+        if let Err(error) = stdout.write_all(&bytes).and_then(|()| stdout.flush()) {
+            eprintln!("local asset view output failed: {error}");
+            std::process::exit(1);
+        }
+    } else if matches!(mode, OutputMode::DiagnosticsJson) {
         println!("{}", FixtureJson(&report));
     } else {
         println!("FLAREMP local client fixture (no game or network): predicted_x={} display_before={} display_halfway={} display_settled={} remote_interpolated_x={}", predictor.predicted_position().x, before.x, midpoint.x, predictor.render_position().x, interpolated.x);
