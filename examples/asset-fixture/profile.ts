@@ -1,6 +1,6 @@
 /** Reproducible original local binary fixture, no copyrighted assets or network. */
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -10,6 +10,7 @@ import { LocalAssetJobs } from "../../sdk/fixture/asset-jobs.ts";
 import { LocalAssetDemand } from "../../sdk/fixture/asset-demand.ts";
 import { LocalAssetScene } from "../../sdk/fixture/asset-scene.ts";
 import { LocalAssetVisibility } from "../../sdk/fixture/asset-visibility.ts";
+import { LocalFramedAssetReceiver, encodeAssetChunkFrame } from "../../sdk/fixture/asset-frame.ts";
 
 const root = await mkdtemp(join(tmpdir(),"flare-asset-profile-"));
 const assetCount = 8;
@@ -182,4 +183,30 @@ try {
         assert.equal(retired,80);
         console.log(`asset_visibility views=4 slots_per_view=32 starts=${starts} retired=${retired} peak_resident_bytes=${peakBytes} steps=${stepSamples.length} step_p50_ms=${percentile(stepSamples,50)} step_p95_ms=${percentile(stepSamples,95)} step_p99_ms=${percentile(stepSamples,99)} convergence_p50_ms=${percentile(viewSamples,50)} convergence_p95_ms=${percentile(viewSamples,95)} convergence_p99_ms=${percentile(viewSamples,99)}`);
     } finally { await visibility.close(); }
+    const framed = new LocalFramedAssetReceiver(catalog,1);
+    const frameSamples:number[]=[];
+    let uniqueFrameBytes=0,deliveredFrameBytes=0,duplicates=0,retries=0,uniqueFrames=0;
+    for(const spec of specs) {
+        const sourceBytes=await readFile(join(source,`${spec.id}.bin`));
+        const start=performance.now();
+        const ticket=framed.begin(spec.id);
+        const frames=Array.from({length:Math.ceil(spec.length/CHUNK_BYTES)},(_,i)=>
+            encodeAssetChunkFrame({epoch:framed.epoch,generation:ticket.generation,id:spec.id,
+                offset:i*CHUNK_BYTES,bytes:sourceBytes.subarray(i*CHUNK_BYTES,(i+1)*CHUNK_BYTES)}));
+        uniqueFrames+=frames.length;
+        uniqueFrameBytes+=frames.reduce((total,frame)=>total+frame.length,0);
+        for(let i=frames.length-1;i>=1;i--) {
+            assert.equal(framed.receive(ticket,frames[i]),"accepted");
+            deliveredFrameBytes+=frames[i].length;
+        }
+        assert.equal(framed.receive(ticket,frames[1]),"duplicate");
+        deliveredFrameBytes+=frames[1].length; duplicates++;
+        assert.throws(()=>framed.finish(ticket),/incomplete/);
+        assert.equal(framed.receive(ticket,frames[0]),"accepted");
+        deliveredFrameBytes+=frames[0].length; retries++;
+        assert.deepEqual(framed.finish(ticket).bytes(),sourceBytes);
+        frameSamples.push(performance.now()-start);
+    }
+    assert.deepEqual(framed.stats(),{active:0,reservedBytes:0});
+    console.log(`asset_frames assets=${assetCount} payload_bytes=${catalog.declaredBytes} unique_frames=${uniqueFrames} unique_frame_bytes=${uniqueFrameBytes} delivered_frame_bytes=${deliveredFrameBytes} duplicates=${duplicates} explicit_retries=${retries} local_p50_ms=${percentile(frameSamples,50)} local_p95_ms=${percentile(frameSamples,95)} local_p99_ms=${percentile(frameSamples,99)}`);
 } finally { await rm(root,{recursive:true,force:true}); }

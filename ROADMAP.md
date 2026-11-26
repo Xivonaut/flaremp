@@ -66,6 +66,10 @@ The local Node selector now prepares one higher signed candidate, revalidates be
 
 The local selector can now save a bounded settled checkpoint without replacing prior files and restore only against an independently trusted exact digest, replaying the event history and revalidating current/previous signed stages. Restored high-water and stage budget continue to apply. Three new tests pass; Linux Node 24.22.3: 60 passed, 1 native-only skipped, 0 failed. Original two-revision profile saved 590 bytes, restored and selected approved prior revision 1 with high-water 2. Automatic crash recovery, always-durable revision journal/trusted pin storage, native launcher/runtime activation and production rollback remain planned. CI remains blocked; no new Rust verification.
 
+### Latest local asset chunk framing increment (M03/M05/M07)
+
+The local Node fixture now encodes and decodes bounded versioned data-only chunks, checks trusted epoch/ticket scope and retains existing reservation, duplicate and digest semantics. Four new tests pass; Linux Node 24.22.3: 64 passed, 1 native-only skipped, 0 failed. Eight original 512 KiB assets verified after reverse-order delivery, one explicit omitted-chunk retry and one duplicate per asset: 256 unique frames, 8,960 bytes envelope overhead, zero remaining reservations. No real network transport, native integration, actual packet-loss or simulation timing acceptance; CI remains open.
+
 ## Performance acceptance
 
 Measure server simulation plus replication tick duration (P50/P95/P99), encoded bytes per client, replication latency and process memory on declared hardware. Distinguish protocol estimates from actual wire bandwidth. Separate crowded and geographically distributed original synthetic worlds. Targets (unverified): 128 concurrent players, 10,000 entities, 30 Hz, P99 <25 ms, 5% packet loss and up to 250 ms latency, 1,000 synthetic clients across test deployments, and 72-hour soak without unbounded growth. Include deterministic jitter, duplicates, reordering, reconnect, baseline expiry and ownership handover. Do not advance infrastructure acceptance until evidence exists.

@@ -10,6 +10,7 @@ import { LocalAssetJobs, MAX_ASSET_JOBS } from "./asset-jobs.ts";
 import { LocalAssetDemand, MAX_ASSET_DEMANDS } from "./asset-demand.ts";
 import { LocalAssetScene } from "./asset-scene.ts";
 import { LocalAssetVisibility, MAX_VISIBILITY_STARTS } from "./asset-visibility.ts";
+import { ASSET_CHUNK_HEADER_BYTES, MAX_ASSET_FRAME_BYTES, encodeAssetChunkFrame, decodeAssetChunkFrame, LocalFramedAssetReceiver } from "./asset-frame.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -118,6 +119,78 @@ test("catalog enforces exact digest, portable identifiers and aggregate limits",
     const catalog = new AssetCatalog([item]);
     assert.equal(catalog.declaredBytes, 10);
     assert.throws(() => catalog.spec("missing"), /trusted catalog/);
+});
+
+test("original asset chunk frame round trips exact bounded bytes and copies mutable input", () => {
+    const bytes=data(CHUNK_BYTES);
+    const frame={epoch:0xffff_ffff,generation:Number.MAX_SAFE_INTEGER,id:"a".repeat(48),offset:MAX_ASSET_BYTES-CHUNK_BYTES,bytes};
+    const encoded=encodeAssetChunkFrame(frame);
+    assert.equal(encoded.length,MAX_ASSET_FRAME_BYTES);
+    assert.equal(encoded.subarray(0,4).toString(),"FAC1");
+    assert.equal(encoded.readUInt32LE(4),frame.epoch);
+    assert.equal(encoded.readBigUInt64LE(8),BigInt(frame.generation));
+    assert.equal(encoded.readUInt32LE(16),frame.offset);
+    const decoded=decodeAssetChunkFrame(encoded);
+    assert.deepEqual(decoded,frame);
+    const copy=Buffer.from(decoded.bytes);
+    encoded.fill(0); bytes.fill(0);
+    assert.deepEqual(decoded.bytes,copy);
+});
+
+test("asset frame rejects wrong version/reserved fields, length, encoding and out-of-range values", () => {
+    const frame={epoch:1,generation:1,id:"asset",offset:0,bytes:data(4)};
+    const good=encodeAssetChunkFrame(frame);
+    for(const bad of [good.subarray(0,good.length-1),Buffer.concat([good,Buffer.from([0])]),Buffer.alloc(MAX_ASSET_FRAME_BYTES+1)]) {
+        assert.throws(()=>decodeAssetChunkFrame(bad),/length/);
+    }
+    for(const mutate of [
+        (b:Buffer)=>{b[0]=0;},(b:Buffer)=>{b[23]=1;},(b:Buffer)=>{b[22]=0;},
+        (b:Buffer)=>{b[ASSET_CHUNK_HEADER_BYTES]=0xe1;},(b:Buffer)=>{b.writeUInt32LE(0,4);},
+        (b:Buffer)=>{b.writeBigUInt64LE(2n**53n,8);},(b:Buffer)=>{b.writeUInt32LE(1,16);},
+    ]) {
+        const bad=Buffer.from(good); mutate(bad);
+        assert.throws(()=>decodeAssetChunkFrame(bad));
+    }
+    for(const changed of [{epoch:0},{generation:0},{generation:Infinity},{id:"../path"},{offset:1},{offset:MAX_ASSET_BYTES},{bytes:Buffer.alloc(0)},{bytes:Buffer.alloc(CHUNK_BYTES+1)}]) {
+        assert.throws(()=>encodeAssetChunkFrame({...frame,...changed}));
+    }
+});
+
+test("framed receiver reorders, deduplicates, requires complete exact catalog bytes and recovers omissions", () => {
+    const bytes=data(CHUNK_BYTES*2+7);
+    const catalog=new AssetCatalog([spec("asset",bytes)]);
+    const receiver=new LocalFramedAssetReceiver(catalog,7);
+    const ticket=receiver.begin("asset");
+    const frames=parts(bytes).map(([offset,chunk])=>encodeAssetChunkFrame({epoch:7,...ticket,offset,bytes:chunk}));
+    assert.equal(receiver.receive(ticket,frames[2]),"accepted");
+    assert.equal(receiver.receive(ticket,frames[0]),"accepted");
+    assert.equal(receiver.receive(ticket,frames[0]),"duplicate");
+    assert.throws(()=>receiver.finish(ticket),/incomplete/);
+    assert.throws(()=>receiver.receive(ticket,encodeAssetChunkFrame({epoch:7,...ticket,offset:CHUNK_BYTES,bytes:data(3)})),/chunk bounds/);
+    assert.equal(receiver.receive(ticket,frames[1]),"accepted");
+    assert.deepEqual(receiver.finish(ticket).bytes(),bytes);
+    assert.deepEqual(receiver.stats(),{active:0,reservedBytes:0});
+});
+
+test("framed receiver fences stale epochs, generations, foreign tickets and rejects conflicting content", () => {
+    const bytes=data(20);
+    const catalog=new AssetCatalog([spec("asset",bytes)]);
+    const old=new LocalFramedAssetReceiver(catalog,1), receiver=new LocalFramedAssetReceiver(catalog,2);
+    const oldTicket=old.begin("asset"), ticket=receiver.begin("asset");
+    const frame=(epoch:number,generation:number,id:string,payload:Uint8Array)=>encodeAssetChunkFrame({epoch,generation,id,offset:0,bytes:payload});
+    assert.throws(()=>receiver.receive(ticket,frame(1,ticket.generation,"asset",bytes)),/scope/);
+    assert.throws(()=>receiver.receive(ticket,frame(2,ticket.generation,"other",bytes)),/scope/);
+    assert.throws(()=>receiver.receive(oldTicket,frame(2,oldTicket.generation,"asset",bytes)),/stale/);
+    assert.equal(receiver.cancel(ticket),true);
+    const fresh=receiver.begin("asset");
+    assert.throws(()=>receiver.receive(fresh,frame(2,ticket.generation,"asset",bytes)),/scope/);
+    assert.equal(receiver.receive(fresh,frame(2,fresh.generation,"asset",bytes)),"accepted");
+    assert.throws(()=>receiver.receive(fresh,frame(2,fresh.generation,"asset",data(20,1))),/conflicting/);
+    assert.deepEqual(receiver.stats(),{active:0,reservedBytes:0});
+    const wrong=receiver.begin("asset");
+    receiver.receive(wrong,frame(2,wrong.generation,"asset",data(20,1)));
+    assert.throws(()=>receiver.finish(wrong),/integrity/);
+    assert.deepEqual(receiver.stats(),{active:0,reservedBytes:0});
 });
 
 test("out-of-order exact chunks, identical duplicates and defensive copies", () => {

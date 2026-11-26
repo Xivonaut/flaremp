@@ -401,3 +401,7 @@ Node 24.22.3, original three-file fixture: 100 repeated signature verifications 
 ### 2026-11-25 — Manual signed revision checkpoint (Linux)
 
 Node 24.22.3, original signed profile: 100 verifications P50/P95/P99 0.288/0.540/1.156 ms; two stages with a 590-byte settled checkpoint. Single sample save/restore/selection rollback 1.426/1.191/0.344 ms; restored high-water 2, selected revision 1 after explicit rollback, five audit events. These are local small-fixture filesystem/signature/replay observations, not real launcher restart, crash-durability, process RSS or server-tick measurements.
+
+### 2026-11-26 — Encoded local asset chunks (Linux)
+
+Node 24.22.3, eight original 512 KiB assets: 4,194,304 payload bytes, 256 unique frames occupying 4,203,264 bytes (8,960 envelope bytes, 0.214% of payload). Reverse-order delivery with one omitted chunk per asset, one duplicate each and explicit retry of each omission delivered 4,334,616 encoded bytes in total. All eight final byte comparisons passed and reservations returned to zero. Per-asset local encoding, receiving and verification P50/P95/P99 1.318/4.826/4.826 ms (8 samples, source file read excluded). Deliberate omission pattern only, not measured network loss, throughput, RTT, renderer or simulation tick acceptance. No fresh native benchmark.

@@ -203,6 +203,10 @@ flowchart TD
 
 **Decision:** permit settled revision selection to publish a canonical ≤8 KiB JSON checkpoint to a new trusted path, flushed then linked without replacement; retain its exact digest independently. Decode only digest-pinned bounded regular files; replay the successful event sequence to recover selection/high-water/stage limit; strict canonical equality and reverify referenced signed local stages under trusted parent. **Acceptance:** save/restore current/previous and audit, post-restore high-water/rollback/stage budget, no replacement, pending/modified/oversize and malformed event/path rejection, corrupt referenced stage rejection, original signed profile. **Consequences:** manual checkpoint, external digest freshness, single owner and trusted storage needed; no auto-journal, crash-safe filesystem durability, global disk quota, native runtime activation or production updater. See [SDK](sdk.md).
 
+## ADR-046 — Local encoded asset chunk boundary
+
+**Decision:** use a bounded versioned little-endian data-only chunk frame, distinct from the native world-state codec. Trusted local caller binds a positive epoch and exact reservation ticket; frame identity cannot authorize allocation. Delegate catalog range validation, duplicate semantics and final SHA-256 to the existing receiver. **Acceptance:** maximum bounded roundtrip and copy isolation, malformed frame rejection, stale/foreign ticket and scope rejection, reordered/duplicate/incomplete transfer and exact retransmission, digest/conflict rejection, original local profile. **Consequences:** 24 bytes plus ID per chunk, no network authentication, wire protocol negotiation, socket, automatic retransmission or native asset association. See [asset fixture](asset-streaming.md).
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.
