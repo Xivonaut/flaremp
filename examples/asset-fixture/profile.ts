@@ -11,6 +11,7 @@ import { LocalAssetDemand } from "../../sdk/fixture/asset-demand.ts";
 import { LocalAssetScene } from "../../sdk/fixture/asset-scene.ts";
 import { LocalAssetVisibility } from "../../sdk/fixture/asset-visibility.ts";
 import { LocalEntityAssets,type SyntheticEntity,type SyntheticEntityKind } from "../../sdk/fixture/entity-assets.ts";
+import { encodeLocalFullView,syncLocalFullView,MAX_LOCAL_FULL_VIEW_BYTES } from "../../sdk/fixture/entity-view-frame.ts";
 import { LocalFramedAssetReceiver, LocalAssetFrameSource, MAX_ASSET_FRAME_BYTES, encodeAssetChunkFrame } from "../../sdk/fixture/asset-frame.ts";
 import { LocalFramedAssetCache } from "../../sdk/fixture/framed-asset-cache.ts";
 
@@ -409,8 +410,10 @@ try {
     try {
         const remote:SyntheticEntity[]=Array.from({length:511},(_,i)=>({id:BigInt(i+2),kind:kinds[i%4],dimension:0,x:i+1,y:0,z:0}));
         for(const [tick,x,offset] of [[1n,0,0],[2n,512,447]] as const) {
+            const encoded=encodeLocalFullView({epoch:9n,tick,entities:[{id:1n,kind:"player",dimension:0,x,y:0,z:0},...remote]});
+            assert.equal(encoded.length,MAX_LOCAL_FULL_VIEW_BYTES);
             const start=performance.now();
-            const projection=entityOwner.sync({epoch:9n,tick,entities:[{id:1n,kind:"player",dimension:0,x,y:0,z:0},...remote]});
+            const projection=syncLocalFullView(entityOwner,encoded,9n);
             assert.deepEqual(projection,{selected:64,omitted:447,retired:tick===1n?0:64});
             for(let i=0;i<4;i++) {const step=entityOwner.step();assert.equal(step.started,16);await step.settled;}
             const settled=performance.now()-start,report=entityOwner.stats().report;
@@ -422,7 +425,7 @@ try {
             assert.equal(report.jobs.cacheHits,tick===1n?0:4);
             assert.equal(report.jobs.failed,0);
             for(let i=offset;i<offset+64;i++) assert.equal(createHash("sha256").update(entityOwner.read(remote[i].id)).digest("hex"),specs[i%4].sha256);
-            console.log(`entity_asset_projection tick=${tick} view_entities=512 selected=${projection.selected} omitted=${projection.omitted} retired=${projection.retired} ready=${report.visibility.ready} physical_jobs=${report.jobs.admitted} cache_hits=${report.jobs.cacheHits} resident_bytes=${report.residency.residentBytes} settle_ms=${settled.toFixed(3)}`);
+            console.log(`entity_asset_projection tick=${tick} view_entities=512 local_full_view_bytes=${encoded.length} selected=${projection.selected} omitted=${projection.omitted} retired=${projection.retired} ready=${report.visibility.ready} physical_jobs=${report.jobs.admitted} cache_hits=${report.jobs.cacheHits} resident_bytes=${report.residency.residentBytes} settle_ms=${settled.toFixed(3)}`);
         }
     } finally {await entityOwner.close();}
 } finally { await rm(root,{recursive:true,force:true}); }

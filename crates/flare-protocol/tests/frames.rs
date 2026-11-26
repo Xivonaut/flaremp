@@ -58,6 +58,37 @@ fn full_and_delta_replication_round_trip() {
 }
 
 #[test]
+fn full_view_interchange_matches_shared_original_golden_bytes() {
+    let hex = include_str!("../../../sdk/fixture/testdata/entity-view-v1.hex").trim();
+    let expected: Vec<u8> = (0..hex.len())
+        .step_by(2)
+        .map(|offset| u8::from_str_radix(&hex[offset..offset + 2], 16).unwrap())
+        .collect();
+    let snapshot = Snapshot {
+        tick: 0x0102_0304_0506_0708,
+        baseline: None,
+        last_input: 9,
+        upserts: vec![
+            Entity {
+                id: EntityId(1),
+                kind: EntityKind::Player,
+                dimension: 7,
+                position: Vec3::new(1.0, -2.0, 0.0),
+            },
+            Entity {
+                id: EntityId(u64::MAX),
+                kind: EntityKind::Vehicle,
+                dimension: 7,
+                position: Vec3::new(10.0, 0.0, 0.0),
+            },
+        ],
+        removes: vec![],
+    };
+    assert_eq!(encode_snapshot(&snapshot).unwrap(), expected);
+    assert_eq!(decode_snapshot(&expected), Ok(snapshot));
+}
+
+#[test]
 fn maximum_full_delta_frame_is_bounded() {
     let snapshot = Snapshot {
         tick: 10,

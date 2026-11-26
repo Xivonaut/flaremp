@@ -16,6 +16,7 @@ import { AssetTimingWindow, ASSET_TIMING_WINDOW, saturatingAdd } from "./asset-m
 import { captureResourceReport,encodeResourceReport,formatResourceReport,RESOURCE_REPORT_VERSION } from "./asset-readout.ts";
 import { ResourceReportHistory,RESOURCE_HISTORY_LIMIT } from "./asset-history.ts";
 import { LocalEntityAssets,MAX_SYNTHETIC_VIEW_ENTITIES,type SyntheticEntity,type EntityAssetBindings } from "./entity-assets.ts";
+import { decodeLocalFullView,encodeLocalFullView,syncLocalFullView,MAX_LOCAL_FULL_VIEW_BYTES } from "./entity-view-frame.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -1652,5 +1653,63 @@ test("entity asset bridge validates bindings, preserves operator retry fencing a
         assert.deepEqual(owner.read(2n),bytes[0]);assert.deepEqual(owner.read(3n),bytes[1]);
         assert.equal(owner.stats().report.visibility.rearmedSlots,1);
         assert.equal(owner.stats().report.jobs.admitted,3);
+    } finally {await owner.close();}
+});
+
+test("local full view matches shared original golden bytes with exact uint64 values and defensive decoding",async()=>{
+    const max=(1n<<64n)-1n,tick=0x0102030405060708n,epoch=max;
+    const records=[{...entity(1n,1,"player",7),y:-2},entity(max,10,"vehicle",7)];
+    const golden=Buffer.from((await readFile(new URL("./testdata/entity-view-v1.hex",import.meta.url),"ascii")).trim(),"hex");
+    assert.equal(golden.length,87);
+    assert.deepEqual(encodeLocalFullView({epoch,tick,entities:[...records].reverse()},9n),golden);
+    const decoded=decodeLocalFullView(golden,epoch);
+    assert.deepEqual(decoded,{epoch,tick,entities:records});
+    assert.ok(Object.isFrozen(decoded)&&Object.isFrozen(decoded.entities)&&decoded.entities.every(Object.isFrozen));
+    golden.fill(0); // decoded data is independent of the source buffer
+    assert.deepEqual(decoded.entities,records);
+    assert.equal(decoded.tick,tick);
+});
+
+test("local full view rejects malformed complete frames, deltas, invalid records and noncanonical order",()=>{
+    const epoch=1n,frame=encodeLocalFullView({epoch,tick:2n,entities:[entity(1n,0,"player"),entity(2n,4)]});
+    const mutated=(mutate:(bytes:Buffer)=>void)=>{const copy=Buffer.from(frame);mutate(copy);return copy;};
+    for(const invalid of [
+        frame.subarray(0,frame.length-1),Buffer.concat([frame,Buffer.of(0)]),Buffer.alloc(MAX_LOCAL_FULL_VIEW_BYTES+1),
+        mutated(b=>{b[0]=0;}),mutated(b=>{b[4]=2;}),mutated(b=>{b[6]=1;}),mutated(b=>{b[7]=1;}),
+        mutated(b=>{b[16]=1;b.writeBigUInt64LE(1n,17);}),mutated(b=>{b.writeBigUInt64LE(1n,17);}),
+        mutated(b=>{b.writeUInt16LE(1,35);}),mutated(b=>{b.writeUInt16LE(0,33);}),mutated(b=>{b.writeUInt16LE(513,33);}),
+        mutated(b=>{b.writeBigUInt64LE(0n,37);}),mutated(b=>{b.writeBigUInt64LE(1n,62);}),mutated(b=>{b.writeBigUInt64LE(3n,37);}),
+        mutated(b=>{b[45]=5;}),mutated(b=>{b.writeFloatLE(NaN,50);}),mutated(b=>{b.writeFloatLE(Infinity,54);}),
+        mutated(b=>{b.writeFloatLE(20001,58);}),
+    ]) assert.throws(()=>decodeLocalFullView(invalid,epoch),/local full view/);
+    for(const invalid of [0n,-1n,1n<<64n,1 as unknown as bigint]) assert.throws(()=>decodeLocalFullView(frame,invalid),/epoch/);
+    assert.throws(()=>encodeLocalFullView({epoch,tick:2n,entities:[entity(1n,0),entity(1n,5)]}),/duplicate/);
+    assert.throws(()=>encodeLocalFullView({epoch,tick:2n,entities:[entity(1n,Infinity)]}),/entity/);
+    assert.throws(()=>encodeLocalFullView({epoch,tick:1n<<64n,entities:[entity(1n,0)]}),/values/);
+});
+
+test("bounded full-frame projection rejects stale/foreign/invalid views before membership mutation",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const epoch=9n,own=1n,owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,own,epoch);
+    try {
+        const entities=[entity(own,0,"player"),...Array.from({length:511},(_,i)=>entity(BigInt(i+2),i+1))];
+        const frame=encodeLocalFullView({epoch,tick:1n,entities});
+        assert.equal(frame.length,MAX_LOCAL_FULL_VIEW_BYTES);
+        assert.equal(frame.length,12837);
+        assert.deepEqual(syncLocalFullView(owner,frame,epoch),{selected:64,omitted:447,retired:0});
+        for(let i=0;i<4;i++) await owner.step().settled;
+        assert.deepEqual(owner.read(2n),bytes[0]);
+        const before=owner.stats();
+        assert.throws(()=>syncLocalFullView(owner,frame,epoch),/tick/);
+        const fresh=encodeLocalFullView({epoch,tick:2n,entities});
+        assert.throws(()=>syncLocalFullView(owner,fresh,epoch+1n),/epoch/);
+        const badDimension=Buffer.from(fresh);badDimension.writeUInt32LE(1,37+511*25+9); // omitted entity
+        assert.throws(()=>syncLocalFullView(owner,badDimension,epoch),/dimension/);
+        const noOwn=encodeLocalFullView({epoch,tick:2n,entities:entities.slice(1)});
+        assert.throws(()=>syncLocalFullView(owner,noOwn,epoch),/own/);
+        assert.deepEqual(owner.stats(),before);
+        assert.deepEqual(syncLocalFullView(owner,fresh,epoch),{selected:64,omitted:447,retired:0});
+        assert.equal(owner.step().started,0);
+        assert.equal(owner.stats().report.jobs.admitted,1);
     } finally {await owner.close();}
 });

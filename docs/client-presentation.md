@@ -10,6 +10,8 @@ Select at most 64 nearest remote entities by squared 3D distance, then exact ent
 
 The aggregate readout reports selected/omitted counts and the existing resource report. A local 512-record synthetic profile verifies two disjoint 64-entity views, four distinct original assets and a warm disk-cache transition. This is an adapter contract and fixture demonstration, not a native view IPC path, renderer, real transport, graphical inspector or engine integration.
 
+For the next native integration boundary, `syncLocalFullView(owner, bytes, trustedEpoch)` in `sdk/fixture/entity-view-frame.ts` decodes the existing original full snapshot v1 layout, then projects via the same typed owner. It accepts only complete baseline-free records; native replica reconstruction/acceptance must happen before any future export. The local Node producer and shared golden fixture allow byte-level contract testing today; actual native accepted-view export, IPC lifecycle and engine attachment still require implementation and fresh native verification. See [protocol details](protocol.md#local-presentation-only-full-view-interchange).
+
 ## Local render correction
 
 `SmoothedPredictor` owns an ordinary `Predictor` and a bounded display-only offset. It exposes `predicted_position()` for the logical prediction and `render_position()` for presentation. A local input advances the same pure prediction step immediately; presentation follows that motion while retaining its temporary correction offset. No displayed position is fed back into prediction, world state or commands.
