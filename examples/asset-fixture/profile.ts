@@ -4,13 +4,13 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { AssetCatalog, AssetReceiver, LocalAssetCache, loadLocalAsset, CHUNK_BYTES, type AssetSpec } from "../../sdk/fixture/assets.ts";
+import { AssetCatalog, AssetReceiver, LocalAssetCache, loadLocalAsset, CHUNK_BYTES, VerifiedAsset, type AssetSpec } from "../../sdk/fixture/assets.ts";
 import { encodeAssetCatalog, verifySignedAssetCatalog } from "../../sdk/fixture/signed-assets.ts";
 import { LocalAssetJobs } from "../../sdk/fixture/asset-jobs.ts";
 import { LocalAssetDemand } from "../../sdk/fixture/asset-demand.ts";
 import { LocalAssetScene } from "../../sdk/fixture/asset-scene.ts";
 import { LocalAssetVisibility } from "../../sdk/fixture/asset-visibility.ts";
-import { LocalFramedAssetReceiver, encodeAssetChunkFrame } from "../../sdk/fixture/asset-frame.ts";
+import { LocalFramedAssetReceiver, LocalAssetFrameSource, MAX_ASSET_FRAME_BYTES, encodeAssetChunkFrame } from "../../sdk/fixture/asset-frame.ts";
 
 const root = await mkdtemp(join(tmpdir(),"flare-asset-profile-"));
 const assetCount = 8;
@@ -209,4 +209,54 @@ try {
     }
     assert.deepEqual(framed.stats(),{active:0,reservedBytes:0});
     console.log(`asset_frames assets=${assetCount} payload_bytes=${catalog.declaredBytes} unique_frames=${uniqueFrames} unique_frame_bytes=${uniqueFrameBytes} delivered_frame_bytes=${deliveredFrameBytes} duplicates=${duplicates} explicit_retries=${retries} local_p50_ms=${percentile(frameSamples,50)} local_p95_ms=${percentile(frameSamples,95)} local_p99_ms=${percentile(frameSamples,99)}`);
+
+    // Explicit, bounded local rounds: four concurrent synthetic transfers, no sockets or timer.
+    const paced=new LocalFramedAssetReceiver(catalog,2);
+    const budget=4*MAX_ASSET_FRAME_BYTES;
+    const batchTimes:number[]=[];
+    let firstFrames=0,omitted=0,recovered=0,encodedBytes=0,omittedBytes=0,peakBatch=0,peakReserved=0;
+    for(let base=0;base<specs.length;base+=4) {
+        const active=await Promise.all(specs.slice(base,base+4).map(async spec=>{
+            const bytes=await readFile(join(source,`${spec.id}.bin`));
+            const ticket=paced.begin(spec.id);
+            return {ticket,bytes,source:new LocalAssetFrameSource(new VerifiedAsset(spec,bytes),paced.epoch,ticket),
+                offsets:paced.missingOffsets(ticket)};
+        }));
+        peakReserved=Math.max(peakReserved,paced.stats().reservedBytes);
+        for(let round=0;round<32 && active.some(a=>a.offsets.length>0);round++) {
+            for(const a of active) {
+                if(!a.offsets.length) continue;
+                const start=performance.now();
+                const batch=a.source.batch(a.offsets,budget);
+                assert.ok(batch.frames.length>0 && batch.encodedBytes<=budget);
+                a.offsets=a.offsets.slice(batch.frames.length);
+                encodedBytes+=batch.encodedBytes;
+                peakBatch=Math.max(peakBatch,batch.encodedBytes);
+                for(const frame of [...batch.frames].reverse()) {
+                    if(firstFrames++%20===0) {omitted++; omittedBytes+=frame.length; continue;}
+                    paced.receive(a.ticket,frame);
+                }
+                batchTimes.push(performance.now()-start);
+            }
+        }
+        for(const a of active) {
+            assert.equal(a.offsets.length,0);
+            for(let round=0;round<32 && paced.missingOffsets(a.ticket).length>0;round++) {
+                const start=performance.now();
+                const batch=a.source.batch(paced.missingOffsets(a.ticket),budget);
+                assert.ok(batch.frames.length>0 && batch.encodedBytes<=budget);
+                encodedBytes+=batch.encodedBytes;
+                peakBatch=Math.max(peakBatch,batch.encodedBytes);
+                for(const frame of batch.frames) {paced.receive(a.ticket,frame); recovered++;}
+                batchTimes.push(performance.now()-start);
+            }
+            assert.deepEqual(paced.finish(a.ticket).bytes(),a.bytes);
+        }
+    }
+    assert.equal(firstFrames,256);
+    assert.equal(omitted,13);
+    assert.equal(recovered,omitted);
+    assert.equal(encodedBytes-omittedBytes,uniqueFrameBytes);
+    assert.deepEqual(paced.stats(),{active:0,reservedBytes:0});
+    console.log(`asset_budgeted_batches assets=${assetCount} first_frames=${firstFrames} omitted=${omitted} recovered=${recovered} generated_bytes=${encodedBytes} omitted_bytes=${omittedBytes} delivered_bytes=${encodedBytes-omittedBytes} cap_bytes=${budget} peak_batch_bytes=${peakBatch} peak_receiver_reserved_bytes=${peakReserved} batches=${batchTimes.length} local_p50_ms=${percentile(batchTimes,50)} local_p95_ms=${percentile(batchTimes,95)} local_p99_ms=${percentile(batchTimes,99)}`);
 } finally { await rm(root,{recursive:true,force:true}); }

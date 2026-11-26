@@ -5,6 +5,7 @@ import { validateResourceId } from "./index.ts";
 
 export const ASSET_CHUNK_HEADER_BYTES=24;
 export const MAX_ASSET_FRAME_BYTES=ASSET_CHUNK_HEADER_BYTES+48+CHUNK_BYTES;
+export const MAX_ASSET_BATCH_BYTES=256*1024;
 const MAGIC=Buffer.from("FAC1","ascii");
 export interface AssetChunkFrame {
     readonly epoch:number;
@@ -75,5 +76,52 @@ export class LocalFramedAssetReceiver {
         return this.#receiver.receive(ticket,frame.offset,frame.bytes);
     }
     finish(ticket:TransferTicket):VerifiedAsset {return this.#receiver.finish(ticket);}
+    missingOffsets(ticket:TransferTicket):readonly number[] {return this.#receiver.missingOffsets(ticket);}
     cancel(ticket:TransferTicket):boolean {return this.#receiver.cancel(ticket);}
+}
+
+export interface AssetFrameBatch {
+    readonly frames:readonly Buffer[];
+    readonly encodedBytes:number;
+}
+
+/** One trusted local verified source; caller explicitly budgets each batch and chooses retries. */
+export class LocalAssetFrameSource {
+    #epoch:number;
+    #generation:number;
+    #id:string;
+    #bytes:Buffer;
+    constructor(asset:VerifiedAsset,epoch:number,ticket:TransferTicket) {
+        if(!Number.isSafeInteger(epoch) || epoch<1 || epoch>0xffff_ffff ||
+            !Number.isSafeInteger(ticket.generation) || ticket.generation<1 || asset.spec.id!==ticket.id) {
+            throw new Error("asset source scope rejected");
+        }
+        validateResourceId(ticket.id);
+        this.#epoch=epoch;
+        this.#generation=ticket.generation;
+        this.#id=ticket.id;
+        this.#bytes=asset.bytes();
+    }
+    batch(offsets:readonly number[],byteBudget:number):AssetFrameBatch {
+        const chunkCount=Math.ceil(this.#bytes.length/CHUNK_BYTES);
+        if(!Number.isSafeInteger(byteBudget) || byteBudget<1 || byteBudget>MAX_ASSET_BATCH_BYTES ||
+            !Array.isArray(offsets) || offsets.length>chunkCount) throw new Error("asset batch bounds rejected");
+        // Validate the entire request before encoding, including any suffix beyond the budget.
+        let previous=-1;
+        for(const offset of offsets) {
+            if(!Number.isSafeInteger(offset) || offset<=previous || offset<0 ||
+                offset>=this.#bytes.length || offset%CHUNK_BYTES!==0) throw new Error("asset batch offsets rejected");
+            previous=offset;
+        }
+        const frames:Buffer[]=[];
+        let encodedBytes=0;
+        for(const offset of offsets) {
+            const bytes=this.#bytes.subarray(offset,offset+CHUNK_BYTES);
+            const cost=ASSET_CHUNK_HEADER_BYTES+this.#id.length+bytes.length;
+            if(encodedBytes+cost>byteBudget) break;
+            frames.push(encodeAssetChunkFrame({epoch:this.#epoch,generation:this.#generation,id:this.#id,offset,bytes}));
+            encodedBytes+=cost;
+        }
+        return Object.freeze({frames:Object.freeze(frames),encodedBytes});
+    }
 }

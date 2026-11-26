@@ -14,6 +14,12 @@ The independent Node fixture uses a data-only `FAC1` envelope with a 24-byte lit
 
 `LocalFramedAssetReceiver` binds a trusted local epoch and exact outstanding local transfer ticket supplied by the caller. It validates epoch, ID and generation before passing a chunk to the existing receiver, which independently enforces reservation identity, catalog length, duplicate consistency and final digest. Reordered chunks and explicit retransmission are supported; incomplete finish never publishes. A frame cannot begin a reservation. The epoch is a caller-managed local scope, not authentication or a persistent replay token. No socket, request/ACK protocol, peer admission, automatic retry, native client or renderer integration exists.
 
+## Explicit byte-budgeted local batches
+
+`missingOffsets(ticket)` returns a frozen ascending snapshot of the absent chunk offsets (at most 128 for a 2 MiB asset); stale, foreign, finished or cancelled tickets are rejected. It does not advance or allocate a reservation. The snapshot may become stale after another receive, and identical duplicate frames remain idempotent.
+
+`LocalAssetFrameSource` captures a private copy of one trusted already verified asset, one local epoch and the supplied ticket ID/generation. `batch(offsets, byteBudget)` validates the entire strictly increasing distinct aligned offset list against that asset before output; the maximum budget is 256 KiB including the complete encoded headers and IDs. The result contains only the prefix fitting the budget and exact encoded byte count; zero frames is a possible result for an insufficient budget. The caller chooses when to send another prefix or refresh missing offsets. New batches produce independently mutable frame copies, not shared content. This bounds each result and source, not global retained caller memory, throughput or timing; no autonomous retry, request/ACK wire format, transport pacing or native integration is claimed.
+
 ## Optional signed local catalog
 
 `sdk/fixture/signed-assets.ts` defines a bounded canonical format for original asset catalogs using standard Node Ed25519 verification. The payload is ASCII, at most 8,192 bytes: domain marker `FLARE-ASSET-CATALOG/1`, portable catalog ID, exact positive uint32 revision, sorted `id length sha256` records, each separated by LF (including the final LF). The existing catalog's count, byte, ID, digest and alias rules apply. Sign the exact bytes, not an alternate encoding or a reconstructed untrusted object. The detached signature must be exactly 64 bytes.

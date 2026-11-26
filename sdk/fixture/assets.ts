@@ -121,6 +121,15 @@ export class AssetReceiver {
         active.receivedCount++;
         return "accepted";
     }
+    /** Bounded immutable snapshot of exact outstanding ranges, not a retry command. */
+    missingOffsets(ticket: TransferTicket): readonly number[] {
+        const active = this.#lookup(ticket);
+        const missing: number[] = [];
+        for (let index = 0; index < active.received.length; index++) {
+            if (!active.received[index]) missing.push(index * CHUNK_BYTES);
+        }
+        return Object.freeze(missing);
+    }
     finish(ticket: TransferTicket): VerifiedAsset {
         const active = this.#lookup(ticket);
         if (active.receivedCount !== active.received.length) throw new Error("asset transfer incomplete");

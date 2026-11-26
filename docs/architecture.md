@@ -207,6 +207,10 @@ flowchart TD
 
 **Decision:** use a bounded versioned little-endian data-only chunk frame, distinct from the native world-state codec. Trusted local caller binds a positive epoch and exact reservation ticket; frame identity cannot authorize allocation. Delegate catalog range validation, duplicate semantics and final SHA-256 to the existing receiver. **Acceptance:** maximum bounded roundtrip and copy isolation, malformed frame rejection, stale/foreign ticket and scope rejection, reordered/duplicate/incomplete transfer and exact retransmission, digest/conflict rejection, original local profile. **Consequences:** 24 bytes plus ID per chunk, no network authentication, wire protocol negotiation, socket, automatic retransmission or native asset association. See [asset fixture](asset-streaming.md).
 
+## ADR-047 — Explicit bounded local asset batch production
+
+**Decision:** expose a current-ticket-only immutable missing-offset snapshot (max 128), and pair a privately copied verified source with a trusted local epoch and ticket scope. Validate complete sorted distinct offset lists against the source before emitting the prefix fitting an exact encoded byte budget (max 256 KiB). Keep retry and scheduling caller-driven. **Acceptance:** exact header-inclusive cap including short tails; stale/foreign/finished ticket rejection, invalid suffix rejection even under insufficient budget, independent output copies, maximum asset boundary, original local four-transfer profile with omitted frames and exact recovery. **Consequences:** a bounded local source and output, not an authenticated request, aggregate global budget, real network scheduler or automatic retry. See [asset fixture](asset-streaming.md).
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

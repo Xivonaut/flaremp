@@ -10,7 +10,7 @@ import { LocalAssetJobs, MAX_ASSET_JOBS } from "./asset-jobs.ts";
 import { LocalAssetDemand, MAX_ASSET_DEMANDS } from "./asset-demand.ts";
 import { LocalAssetScene } from "./asset-scene.ts";
 import { LocalAssetVisibility, MAX_VISIBILITY_STARTS } from "./asset-visibility.ts";
-import { ASSET_CHUNK_HEADER_BYTES, MAX_ASSET_FRAME_BYTES, encodeAssetChunkFrame, decodeAssetChunkFrame, LocalFramedAssetReceiver } from "./asset-frame.ts";
+import { ASSET_CHUNK_HEADER_BYTES, MAX_ASSET_FRAME_BYTES, MAX_ASSET_BATCH_BYTES, encodeAssetChunkFrame, decodeAssetChunkFrame, LocalFramedAssetReceiver, LocalAssetFrameSource } from "./asset-frame.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -190,6 +190,83 @@ test("framed receiver fences stale epochs, generations, foreign tickets and reje
     const wrong=receiver.begin("asset");
     receiver.receive(wrong,frame(2,wrong.generation,"asset",data(20,1)));
     assert.throws(()=>receiver.finish(wrong),/integrity/);
+    assert.deepEqual(receiver.stats(),{active:0,reservedBytes:0});
+});
+
+test("missing offsets are exact bounded immutable snapshots scoped to the current ticket", () => {
+    const bytes=data(CHUNK_BYTES*2+7);
+    const catalog=new AssetCatalog([spec("asset",bytes),spec("other",data(1))]);
+    const receiver=new LocalFramedAssetReceiver(catalog,7), foreign=new LocalFramedAssetReceiver(catalog,8);
+    const ticket=receiver.begin("asset"), other=receiver.begin("other");
+    const source=new LocalAssetFrameSource(new VerifiedAsset(catalog.spec("asset"),bytes),7,ticket);
+    const initial=receiver.missingOffsets(ticket);
+    assert.deepEqual(initial,[0,CHUNK_BYTES,2*CHUNK_BYTES]);
+    assert.ok(Object.isFrozen(initial));
+    assert.throws(()=>receiver.missingOffsets(foreign.begin("asset")),/stale/);
+    receiver.receive(ticket,source.batch([CHUNK_BYTES],MAX_ASSET_BATCH_BYTES).frames[0]);
+    assert.deepEqual(receiver.missingOffsets(ticket),[0,2*CHUNK_BYTES]);
+    assert.deepEqual(initial,[0,CHUNK_BYTES,2*CHUNK_BYTES]);
+    assert.deepEqual(receiver.missingOffsets(other),[0]);
+    assert.equal(receiver.cancel(ticket),true);
+    assert.throws(()=>receiver.missingOffsets(ticket),/stale/);
+    const fresh=receiver.begin("asset");
+    assert.deepEqual(receiver.missingOffsets(fresh),initial);
+    assert.throws(()=>receiver.receive(fresh,source.batch([0],MAX_ASSET_BATCH_BYTES).frames[0]),/scope/);
+});
+
+test("asset frame source obeys exact encoded byte budget with isolated copies and short tail", () => {
+    const bytes=data(CHUNK_BYTES*2+7), item=spec("asset",bytes);
+    const catalog=new AssetCatalog([item]), receiver=new LocalFramedAssetReceiver(catalog,4);
+    const ticket=receiver.begin(item.id);
+    const source=new LocalAssetFrameSource(new VerifiedAsset(item,bytes),4,ticket);
+    const overhead=ASSET_CHUNK_HEADER_BYTES+item.id.length;
+    const full=overhead+CHUNK_BYTES;
+    assert.deepEqual(source.batch([0,CHUNK_BYTES],full-1),{frames:[],encodedBytes:0});
+    const first=source.batch(receiver.missingOffsets(ticket),full);
+    assert.equal(first.encodedBytes,full);
+    assert.equal(first.frames.length,1);
+    first.frames[0].fill(0);
+    const resent=source.batch([0],full);
+    assert.deepEqual(decodeAssetChunkFrame(resent.frames[0]).bytes,bytes.subarray(0,CHUNK_BYTES));
+    receiver.receive(ticket,resent.frames[0]);
+    const tail=source.batch(receiver.missingOffsets(ticket),full+overhead+7);
+    assert.equal(tail.encodedBytes,full+overhead+7);
+    assert.equal(tail.frames.length,2);
+    for(const frame of [...tail.frames].reverse()) receiver.receive(ticket,frame);
+    assert.deepEqual(receiver.missingOffsets(ticket),[]);
+    assert.deepEqual(receiver.finish(ticket).bytes(),bytes);
+    assert.throws(()=>receiver.missingOffsets(ticket),/stale/);
+});
+
+test("asset frame source rejects invalid budget or entire invalid offset list before return", () => {
+    const bytes=data(CHUNK_BYTES*2+7), item=spec("asset",bytes);
+    const verified=new VerifiedAsset(item,bytes), ticket={id:"asset",generation:1};
+    for(const [epoch,scope] of [[0,ticket],[1,{...ticket,id:"other"}],[1,{...ticket,generation:0}]] as const) {
+        assert.throws(()=>new LocalAssetFrameSource(verified,epoch,scope),/scope/);
+    }
+    const source=new LocalAssetFrameSource(verified,1,ticket);
+    for(const budget of [0,NaN,1.5,MAX_ASSET_BATCH_BYTES+1]) assert.throws(()=>source.batch([0],budget),/bounds/);
+    for(const offsets of [[0,0],[CHUNK_BYTES,0],[0,1],[0,3*CHUNK_BYTES],[0,NaN],Array(2),[0,CHUNK_BYTES,2*CHUNK_BYTES,3*CHUNK_BYTES]]) {
+        assert.throws(()=>source.batch(offsets,1),/bounds|offsets/);
+    }
+    assert.deepEqual(source.batch([],1),{frames:[],encodedBytes:0});
+});
+
+test("maximum-size source and missing snapshot remain bounded across explicit rounds", () => {
+    const bytes=Buffer.alloc(MAX_ASSET_BYTES,0x2a), item=spec("maximum",bytes);
+    const catalog=new AssetCatalog([item]), receiver=new LocalFramedAssetReceiver(catalog,42);
+    const ticket=receiver.begin(item.id), source=new LocalAssetFrameSource(new VerifiedAsset(item,bytes),42,ticket);
+    assert.equal(receiver.missingOffsets(ticket).length,128);
+    let rounds=0, count=0;
+    while(receiver.missingOffsets(ticket).length>0 && rounds++<128) {
+        const batch=source.batch(receiver.missingOffsets(ticket),MAX_ASSET_BATCH_BYTES);
+        assert.ok(batch.frames.length>0 && batch.encodedBytes<=MAX_ASSET_BATCH_BYTES);
+        assert.equal(batch.encodedBytes,batch.frames.reduce((sum,frame)=>sum+frame.length,0));
+        count+=batch.frames.length;
+        for(const frame of batch.frames) receiver.receive(ticket,frame);
+    }
+    assert.equal(count,128);
+    assert.deepEqual(receiver.finish(ticket).bytes(),bytes);
     assert.deepEqual(receiver.stats(),{active:0,reservedBytes:0});
 });
 
