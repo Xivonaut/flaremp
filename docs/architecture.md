@@ -227,6 +227,10 @@ flowchart TD
 
 **Decision:** capture one synchronous frozen schema-1 snapshot of local visibility, residency and physical-job metrics, including current queue gauges; offer fixed terminal text and JSON with explicit local-synthetic scope and unavailable values. No identities, paths, payloads or unbounded history in the outputs. **Acceptance:** waiting/pending/ready/closed snapshot invariance, failure and empty timing, direct/framed distinction, JSON roundtrip and terminal unit labels; original headless smoke in both formats under Node CI. **Consequences:** local developer readout only, no graphical live profiler, native or remote integration, actual CPU/RSS or wire bandwidth. See [asset fixture](asset-streaming.md).
 
+## ADR-052 — Bounded local aggregate inspector history
+
+**Decision:** bind one local visibility owner to an explicit monotonic-time sampler, retain a fixed maximum 64 immutable aggregate reports in chronological ring order and report overwritten count and retained-endpoint counter deltas. Use null for unavailable/saturated deltas; no automatic sample loop or arbitrary input report import. **Acceptance:** ring rollover, invalid timestamp/capacity atomicity, exact local physical job/frame deltas across pending/ready/cache/closed lifecycle, no identities or paths, original timeline smoke. **Consequences:** bounded local aggregate observation, not authoritative replay, persistent analytics, actual wire/CPU measurements or native graphical overlay.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

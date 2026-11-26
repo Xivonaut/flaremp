@@ -425,3 +425,7 @@ Node 24.22.3, 32 synthetic slots/eight original 512 KiB contents per cold and fr
 ### 2026-11-26 — Versioned local resource inspector readout (Linux)
 
 Node 24.22.3, both terminal and JSON examples generated one original 32,768-byte asset with two synthetic presentation references. Each verified both slots, one physical job, two local encoded frames/32,832 bytes, and zero active or queued jobs at report time. Single local service observations 7.629 ms (terminal run) / 6.233 ms (JSON run), not a statistical benchmark. Existing 32-slot profile also passed, with eight physical jobs and zero final reservations in cold/warm modes; cold 256 encoded frames, warm zero frames. No new native/server tick/network or renderer measurement.
+
+### 2026-11-26 — Bounded local inspector timeline (Linux)
+
+Node 24.22.3, four explicit aggregate observations (idle, two pending slots, two ready slots, closed) of one original 32 KiB asset. Retained four, dropped zero; endpoint delta one physical load, 32,768 delivered payload bytes and 32,832 local encoded bytes. Timeline JSON output 3,734 bytes including newline in this run; elapsed 10.794 ms (one observation interval, not statistical). The 64-sample ring rollover and exact counters were independently tested; existing local asset and signed profiles also passed. No fresh native, network or server-tick evidence.

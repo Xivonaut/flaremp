@@ -29,6 +29,8 @@ jobs:
         run: node examples/asset-fixture/inspector.ts
       - name: Original local resource inspector JSON smoke test
         run: node examples/asset-fixture/inspector.ts --json
+      - name: Original local resource inspector timeline smoke test
+        run: node examples/asset-fixture/inspector.ts --timeline
   verify:
     strategy:
       fail-fast: false

@@ -14,6 +14,7 @@ import { ASSET_CHUNK_HEADER_BYTES, MAX_ASSET_FRAME_BYTES, MAX_ASSET_BATCH_BYTES,
 import { LocalFramedAssetCache, loadLocalFramedAsset } from "./framed-asset-cache.ts";
 import { AssetTimingWindow, ASSET_TIMING_WINDOW, saturatingAdd } from "./asset-metrics.ts";
 import { captureResourceReport,encodeResourceReport,formatResourceReport,RESOURCE_REPORT_VERSION } from "./asset-readout.ts";
+import { ResourceReportHistory,RESOURCE_HISTORY_LIMIT } from "./asset-history.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -896,6 +897,59 @@ test("resource readout distinguishes empty timing, direct backend and failed loc
     assert.equal(failed.jobs.service.samples,1);
     assert.equal(failed.residency.residentBytes,0);
     await owner.close();
+});
+
+test("resource history rolls over in chronological order and rejects invalid samples atomically",async t=>{
+    const {item,catalog,cacheRoot,source}=await setup(t);
+    const owner=new LocalAssetVisibility(cacheRoot,catalog,new Map([[item.id,source]]));
+    for(const capacity of [0,1.5,RESOURCE_HISTORY_LIMIT+1]) assert.throws(()=>new ResourceReportHistory(owner,capacity),/capacity/);
+    const history=new ResourceReportHistory(owner,3);
+    assert.deepEqual(history.summary(),{retained:0,dropped:0,firstSequence:null,lastSequence:null,range:null});
+    const first=history.sample(0);
+    for(const elapsed of [-1,0,NaN,Infinity]) assert.throws(()=>history.sample(elapsed),/time/);
+    assert.equal(history.summary().retained,1);
+    assert.equal(history.summary().range,null);
+    history.sample(1);history.sample(2);history.sample(3);
+    assert.deepEqual(history.samples().map(s=>s.sequence),[2,3,4]);
+    assert.equal(history.summary().dropped,1);
+    assert.equal(history.summary().range?.elapsedMs,2);
+    assert.equal(history.summary().range?.encodedBytes,null);
+    assert.equal(first.sequence,1);
+    assert.ok(Object.isFrozen(history.samples()));
+    const max=new ResourceReportHistory(owner);
+    for(let i=0;i<RESOURCE_HISTORY_LIMIT+2;i++) max.sample(i);
+    assert.equal(max.samples().length,RESOURCE_HISTORY_LIMIT);
+    assert.equal(max.summary().dropped,2);
+    await owner.close();
+});
+
+test("resource history tracks physical job and encoded-byte changes through local visibility lifecycle",async t=>{
+    const {item,bytes,catalog,cacheRoot,source}=await setup(t);
+    const owner=new LocalAssetVisibility(cacheRoot,catalog,new Map([[item.id,source]]),2,bytes.length,37);
+    const history=new ResourceReportHistory(owner,8);
+    const first=history.sample(0);
+    owner.setDesired(1,[{slot:1,id:item.id,priority:10},{slot:2,id:item.id,priority:1}]);
+    const step=owner.step();
+    history.sample(1);
+    await step.settled;
+    const ready=history.sample(2);
+    owner.setDesired(2,[]);
+    history.sample(3);
+    owner.setDesired(3,[{slot:3,id:item.id,priority:1}]);
+    await owner.step().settled;
+    history.sample(4);
+    await owner.close();
+    const closed=history.sample(5);
+    const range=history.summary().range;
+    assert.deepEqual(range,{elapsedMs:5,admitted:2,cacheHits:1,localLoads:1,failed:0,cancelledQueued:0,cancelledActive:0,
+        backpressure:0,deliveredBytes:2*bytes.length,encodedBytes:bytes.length+Math.ceil(bytes.length/CHUNK_BYTES)*(ASSET_CHUNK_HEADER_BYTES+item.id.length)});
+    assert.equal(first.report.residency.residentBytes,0);
+    assert.equal(ready.report.visibility.ready,2);
+    assert.equal(closed.report.residency.closed,true);
+    const json=history.encode(),decoded=JSON.parse(json);
+    assert.equal(decoded.scope,"local-synthetic");
+    assert.deepEqual(decoded.samples,history.samples());
+    for(const privateValue of [item.id,source,item.sha256]) assert.ok(!json.includes(privateValue));
 });
 
 test("optional framed jobs preserve FIFO, copied source map and verified warm hits",async t=>{

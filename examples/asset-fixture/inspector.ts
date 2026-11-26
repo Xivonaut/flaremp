@@ -6,10 +6,11 @@ import { join } from "node:path";
 import { AssetCatalog,MAX_TRANSFER_BYTES } from "../../sdk/fixture/assets.ts";
 import { LocalAssetVisibility } from "../../sdk/fixture/asset-visibility.ts";
 import { captureResourceReport,encodeResourceReport,formatResourceReport } from "../../sdk/fixture/asset-readout.ts";
+import { ResourceReportHistory } from "../../sdk/fixture/asset-history.ts";
 import assert from "node:assert/strict";
 
 const args=process.argv.slice(2);
-if(args.length>1||(args.length===1&&args[0]!=="--json")) throw new Error("usage: node examples/asset-fixture/inspector.ts [--json]");
+if(args.length>1||(args.length===1&&args[0]!=="--json"&&args[0]!=="--timeline")) throw new Error("usage: node examples/asset-fixture/inspector.ts [--json|--timeline]");
 const root=await mkdtemp(join(tmpdir(),"flare-resource-inspector-"));
 try {
     const cache=join(root,"cache");
@@ -20,13 +21,28 @@ try {
     const catalog=new AssetCatalog([{id:"original",length:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")}]);
     const owner=new LocalAssetVisibility(cache,catalog,new Map([["original",path]]),2,MAX_TRANSFER_BYTES,1);
     try {
+        const history=args[0]==="--timeline"?new ResourceReportHistory(owner):undefined;
+        const start=performance.now();
+        history?.sample(0);
         owner.setDesired(1,[{slot:1,id:"original",priority:255},{slot:2,id:"original",priority:1}]);
-        await owner.step().settled;
+        const step=owner.step();
+        history?.sample(performance.now()-start);
+        await step.settled;
         assert.deepEqual(owner.read(1),bytes);
         assert.deepEqual(owner.read(2),bytes);
         const report=captureResourceReport(owner);
         assert.equal(report.visibility.ready,2);
         assert.equal(report.jobs.localLoads,1);
-        console.log(args[0]==="--json"?encodeResourceReport(report):formatResourceReport(report));
+        if(history) {
+            history.sample(performance.now()-start);
+            owner.setDesired(2,[]);
+            await owner.close();
+            history.sample(performance.now()-start);
+            assert.equal(history.summary().range?.admitted,1);
+            assert.equal(history.summary().range?.encodedBytes,32832);
+            console.log(history.encode());
+        } else {
+            console.log(args[0]==="--json"?encodeResourceReport(report):formatResourceReport(report));
+        }
     } finally {await owner.close();}
 } finally {await rm(root,{recursive:true,force:true});}

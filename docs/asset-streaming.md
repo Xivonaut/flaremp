@@ -44,6 +44,12 @@ Two fixed 128-sample Float64 rings retain the latest dispatched queue-wait and s
 
 Run `node examples/asset-fixture/inspector.ts` or append `--json` to inspect a generated original 32 KiB asset shared by two synthetic presentation slots. This is an independent local headless example, not a graphical live overlay, external API or native client integration. The Node fixture CI matrix runs both formats.
 
+## Bounded local inspector timeline
+
+`ResourceReportHistory` binds exactly one local visibility owner; explicit `sample(elapsedMs)` captures an immutable aggregate report at a strictly increasing nonnegative finite caller-provided elapsed time. It retains at most 64 samples (configurable lower capacity), overwrites the oldest on overflow, and reports sequence numbers and dropped count. Invalid time/capacity is rejected without changing observations. The range summary compares only the oldest and newest retained endpoints; counter deltas become null if unavailable or saturated, and fewer than two samples produce no range. This is not an event log, remote recorder or replay of authoritative state.
+
+Run `node examples/asset-fixture/inspector.ts --timeline` for versioned JSON from the original local idle, pending, ready and closed lifecycle. No asset IDs, source paths or payloads are added, and no automatic timer, arbitrary import, external traffic or persistent history is used. The caller owns elapsed time and sampling cadence.
+
 ## Optional signed local catalog
 
 `sdk/fixture/signed-assets.ts` defines a bounded canonical format for original asset catalogs using standard Node Ed25519 verification. The payload is ASCII, at most 8,192 bytes: domain marker `FLARE-ASSET-CATALOG/1`, portable catalog ID, exact positive uint32 revision, sorted `id length sha256` records, each separated by LF (including the final LF). The existing catalog's count, byte, ID, digest and alias rules apply. Sign the exact bytes, not an alternate encoding or a reconstructed untrusted object. The detached signature must be exactly 64 bytes.
