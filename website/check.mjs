@@ -20,7 +20,7 @@ test('status snapshot has unique, explicit milestones and revision evidence',()=
   assert.ok(!Number.isNaN(Date.parse(snapshot.updated)));
   assert.ok(Number.isInteger(snapshot.localTests)&&snapshot.localTests>=0);
   assert.equal(snapshot.localTestsContext,'historical prior revision');
-  assert.deepEqual(snapshot.currentNodeTests,{passed:60,total:61,skipped:1,scope:snapshot.currentNodeTests.scope});
+  assert.deepEqual(snapshot.currentNodeTests,{passed:64,total:65,skipped:1,scope:snapshot.currentNodeTests.scope});
   assert.match(snapshot.currentNodeTests.scope,/native Rust staging activation was skipped/);
   if(snapshot.coreCi?.runId)assert.match(snapshot.coreCi.runId,/^\d+$/);
   else if(snapshot.coreCi)assert.equal(snapshot.coreCi.status,'not_observed');
@@ -300,6 +300,14 @@ test('asset flow concept changes stages without pretending to download game cont
   assetStages[4].events.click();assert.equal(ids['#asset-stage'].dataset.stage,'signature');assert.equal(assetStages[4].attrs['aria-pressed'],'true');assert.equal(assetStages[3].attrs['aria-pressed'],'false');assert.match(ids['#asset-caption'].textContent,/exact 714-byte canonical catalog/);assert.match(ids['#asset-caption'].textContent,/fresh SHA-256 read/);assert.match(ids['#asset-caption'].textContent,/no execution or update authority/);
   assert.match(html,/Move the bytes\./);assert.match(html,/Verify the truth\./);assert.match(html,/16 KiB/);assert.match(html,/24 \/ 24 WARM HITS/);assert.match(html,/8 \/ 8 VERIFIED/);assert.match(html,/CATALOG SIGNATURE VALID/);assert.match(html,/CONTENT REHASH STILL REQUIRED/);assert.match(html,/NO SOCKET · NO DOWNLOAD · NO GAME ASSETS/);
   assert.match(css,/@keyframes asset-chunk/);assert.match(css,/@keyframes asset-sign/);assert.match(css,/\.asset-stage\[data-stage="verify"\]/);assert.match(css,/\.asset-stage\[data-stage="cache"\]/);assert.match(css,/\.asset-stage\[data-stage="audit"\]/);assert.match(css,/\.asset-stage\[data-stage="signature"\]/);assert.match(css,/\.pause-motion \.asset-stage \*/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.asset-stage \*/);
+});
+
+test('framed original assets illustrate missing coverage, duplicate, explicit retry and verification separately',async()=>{
+  const {ids}=simulate();await flush();const a=ids['#status'].children.find(x=>x.className==='benchmark asset-panel'),panel=a.children.find(x=>x.className==='signed-bundle framed-story');assert.ok(panel);const group=panel.children.find(x=>x.className==='switcher'),scene=panel.children.find(x=>x.className==='framed-scene'),tiles=scene.children[0],output=scene.children[1],caption=panel.children.find(x=>x.className==='framed-caption');assert.equal(tiles.attrs['aria-hidden'],'true');
+  for(const [i,state,missing,duplicate,retry,verified,label] of [[0,'gap',1,0,0,0,'Incomplete'],[1,'duplicate',1,1,0,0,'Still incomplete'],[2,'retry',0,0,1,0,'Ready to verify'],[3,'verified',0,0,0,32,'Verified']]){group.children[i].events.click();assert.equal(scene.dataset.scenario,state);assert.equal(tiles.children.length,32);for(const [k,n] of [['gap',missing],['duplicate',duplicate],['retried',retry],['verified',verified]])assert.equal(tiles.children.filter(x=>x.dataset.state===k).length,n);assert.equal(output.children[1].textContent,label);assert.equal(group.children.filter(x=>x.attrs['aria-pressed']==='true').length,1);assert.equal(group.children[i].attrs['aria-pressed'],'true');}assert.match(caption.textContent,/No native activation or actual network transfer/);assert.equal(caption.attrs['aria-live'],'polite');
+  const f=snapshot.assetEvidence.framing;assert.deepEqual([f.tests,f.assets,f.uniqueFrames,f.payloadBytes,f.uniqueEncodedBytes,f.envelopeBytes,f.deliveredEncodedBytes,f.omissions,f.duplicates,f.explicitRetries,f.verifiedAssets,f.finalReservedBytes,f.p99Ms],[4,8,256,4194304,4203264,8960,4334616,8,8,8,8,0,4.826]);assert.ok(panel.children.some(x=>x.textContent===f.limitations));
+  for(const invalid of [{...f,uniqueFrames:257},{...f,envelopeBytes:1},{...f,explicitRetries:7},{...f,p99Ms:-1},{...f,finalReservedBytes:1}]){const {ids:bad}=simulate({data:{...snapshot,assetEvidence:{...snapshot.assetEvidence,framing:invalid}}});await flush();assert.ok(!bad['#status'].children.find(x=>x.className==='benchmark asset-panel').children.some(x=>x.className==='signed-bundle framed-story'));}
+  assert.match(evidenceCss,/@keyframes framed-arrive/);assert.match(evidenceCss,/\.pause-motion \.framed-tile/);assert.match(evidenceCss,/prefers-reduced-motion:reduce\)\{\.framed-tile/);assert.match(evidenceCss,/max-width:760px\)\{\.framed-scene\{grid-template-columns:1fr\}/);
 });
 
 test('asset fixture evidence renders exact bounded facts and rejects stale revisions',async()=>{
