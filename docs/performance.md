@@ -441,3 +441,7 @@ Repeat original eight 512 KiB assets with 2 MiB cap after preflight: four ready,
 ### 2026-11-26 — Explicit capacity denial diagnostics (Linux)
 
 Node 24.22.3, original eight 512 KiB assets with 2 MiB cap: four ready, four failures of which all four were cache capacity denials, 128 accepted local frames/2,101,632 encoded bytes, zero final job reservations. Cold and warm unrestricted profiles each recorded zero cache capacity denials. Single bounded-capacity settlement observation 32.050 ms, not a comparative benchmark. No fresh native or wire measurement.
+
+### 2026-11-26 — Explicit local presentation failure recovery (Linux)
+
+Node 24.22.3, two original 512 KiB assets, one initial missing source and one continuously ready slot. Restoring the original source, explicitly re-arming one failed membership and running one scheduler step yielded two ready slots, three admitted physical jobs (one failure, two verified local loads), 64 accepted local frames and zero final job reservations. Single local re-arm-to-settlement observation 6.838 ms, excluding source restoration; not a percentile or network/engine benchmark. Three regression tests additionally exercise both local backends, atomic rejection, retry exhaustion, and fresh digest verification. The 18-test strict bundle suite passed against the pre-existing Linux native fixture binary; no fresh native build or Windows evidence.

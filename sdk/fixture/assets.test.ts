@@ -1462,6 +1462,84 @@ test("visibility failure remains until membership changes; no implicit retry", a
     assert.equal(visibility.stats().scene.reservedBytes,0);
 });
 
+for(const epoch of [undefined,42]) test(`explicit visibility re-arm recovers only failed retained slots (${epoch===undefined?"direct":"framed"})`,async t=>{
+    const {root,cache,sources,catalog,bytes}=await jobSetup(t);
+    const absent=join(root,"restored-source");
+    sources.set("one",absent);
+    const owner=new LocalAssetVisibility(cache,catalog,sources,2,300,epoch);
+    const view=[{slot:1,id:"one",priority:255},{slot:2,id:"two",priority:1}];
+    try {
+        owner.setDesired(1,view);
+        const pending=owner.step();
+        assert.throws(()=>owner.rearmFailed(1,[1]),/membership/);
+        await pending.settled;
+        assert.equal(owner.stats().retryEligible,1);
+        assert.equal(owner.state(2),"ready");
+        owner.setDesired(2,view);
+        const before=captureResourceReport(owner);
+        for(const rejected of [[],[1,1],[1,2],[1,3],[1,NaN],Array(17).fill(1)]) {
+            assert.throws(()=>owner.rearmFailed(2,rejected),/retry/);
+            assert.deepEqual(captureResourceReport(owner),before);
+        }
+        assert.throws(()=>owner.rearmFailed(1,[1]),/revision/);
+        await writeFile(absent,bytes[0],{flag:"wx"});
+        assert.equal(owner.step().started,0);
+        assert.equal(owner.rearmFailed(2,[1]),1);
+        assert.equal(owner.state(1),"waiting");
+        assert.equal(owner.stats().retryEligible,0);
+        assert.equal(owner.stats().rearmedSlots,1);
+        assert.equal(owner.diagnostics().admitted,2); // re-arm is not physical admission
+        assert.deepEqual(owner.read(2),bytes[1]);
+        assert.throws(()=>owner.rearmFailed(2,[1]),/membership/);
+        await owner.step().settled;
+        assert.deepEqual(owner.read(1),bytes[0]);
+        assert.deepEqual(owner.read(2),bytes[1]);
+        assert.equal(owner.diagnostics().admitted,3);
+        assert.equal(owner.diagnostics().failed,1);
+        assert.equal(owner.diagnostics().current.reservedBytes,0);
+        assert.match(formatResourceReport(captureResourceReport(owner)),/1 re-armed/);
+    } finally {await owner.close();}
+    assert.throws(()=>owner.rearmFailed(2,[1]),/closed/);
+    assert.equal(owner.stats().scene.reservedBytes,0);
+});
+
+test("re-arm batch is atomic, integrity checks remain mandatory, retry allowance survives retained revisions",async t=>{
+    const {root,cache,sources,catalog,bytes}=await jobSetup(t);
+    const absent=join(root,"restored-source");
+    sources.set("one",absent);
+    sources.set("three",join(root,"still-missing"));
+    const owner=new LocalAssetVisibility(cache,catalog,sources,3,300,43);
+    const view=[{slot:1,id:"one",priority:255},{slot:2,id:"two",priority:2},{slot:3,id:"three",priority:1}];
+    try {
+        owner.setDesired(1,view);
+        await owner.step().settled;
+        assert.equal(owner.stats().retryEligible,2);
+        assert.throws(()=>owner.rearmFailed(1,[1,2,3]),/membership/);
+        assert.equal(owner.stats().retryEligible,2);
+        assert.equal(owner.rearmFailed(1,[1,3]),2);
+        await writeFile(absent,data(bytes[0].length,99),{flag:"wx"});
+        owner.setDesired(2,view);
+        await owner.step().settled;
+        assert.equal(owner.state(1),"failed");
+        assert.equal(owner.state(3),"failed");
+        assert.equal(owner.stats().retryEligible,0);
+        assert.equal(owner.stats().rearmedSlots,2);
+        assert.equal(owner.diagnostics().failed,4);
+        assert.equal(owner.diagnostics().cacheCapacityDenied,0);
+        assert.equal(owner.step().started,0);
+        assert.throws(()=>owner.rearmFailed(2,[1]),/membership/);
+        assert.equal((await new LocalAssetCache(cache,catalog).audit()).verifiedBytes,bytes[1].length);
+        await writeFile(absent,bytes[0]); // original test file only
+        owner.setDesired(3,[view[1],view[2]]);
+        owner.setDesired(4,view);
+        await owner.step().settled;
+        assert.deepEqual(owner.read(1),bytes[0]);
+        assert.deepEqual(owner.read(2),bytes[1]);
+        assert.equal(owner.stats().retryEligible,0);
+        assert.equal(owner.diagnostics().current.reservedBytes,0);
+    } finally {await owner.close();}
+});
+
 test("visibility bounded wait age lets an older low priority slot outrank newly arrived demand", async (t) => {
     const {cache,sources,catalog} = await jobSetup(t);
     const visibility = new LocalAssetVisibility(cache,catalog,sources,1,100);

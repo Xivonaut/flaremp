@@ -372,4 +372,33 @@ try {
         assert.equal((await audited.audit()).verifiedBytes,cacheLimit);
         console.log(`asset_cache_capacity limit_bytes=${cacheLimit} known_bytes=${cacheLimit} admitted=${observed.ready} rejected=${observed.failed} cache_capacity_denied=${metrics.cacheCapacityDenied} accepted_frames=${metrics.frames?.acceptedFrames} encoded_bytes=${metrics.frames?.encodedBytes} job_reserved_bytes=${metrics.current.reservedBytes} settle_ms=${elapsed.toFixed(3)}`);
     } finally {await budgetOwner.close();}
+    // Explicit local repair of a missing original source while the other slot stays resident.
+    const recoveryRoot=join(root,"recovery-cache"),restored=join(root,"restored-original.bin");
+    await mkdir(recoveryRoot);
+    const recoveryCatalog=new AssetCatalog(specs.slice(0,2));
+    const recovery=new LocalAssetVisibility(recoveryRoot,recoveryCatalog,new Map([
+        [specs[0].id,restored],[specs[1].id,join(source,`${specs[1].id}.bin`)],
+    ]),2,2*length,8);
+    try {
+        recovery.setDesired(1,[{slot:1,id:specs[0].id,priority:255},{slot:2,id:specs[1].id,priority:1}]);
+        await recovery.step().settled;
+        assert.equal(recovery.stats().retryEligible,1);
+        assert.equal(recovery.stats().ready,1);
+        await writeFile(restored,await readFile(join(source,`${specs[0].id}.bin`)),{flag:"wx"});
+        const recoveryStart=performance.now();
+        assert.equal(recovery.rearmFailed(1,[1]),1);
+        assert.equal(recovery.diagnostics().admitted,2);
+        assert.equal(recovery.state(2),"ready");
+        await recovery.step().settled;
+        const elapsed=performance.now()-recoveryStart,metrics=recovery.diagnostics();
+        assert.equal(recovery.stats().ready,2);
+        assert.equal(recovery.stats().rearmedSlots,1);
+        assert.equal(metrics.admitted,3);
+        assert.equal(metrics.failed,1);
+        assert.equal(metrics.localLoads,2);
+        assert.equal(metrics.current.reservedBytes,0);
+        assert.equal(metrics.frames?.acceptedFrames,64);
+        for(let i=0;i<2;i++) assert.equal(createHash("sha256").update(recovery.read(i+1)).digest("hex"),specs[i].sha256);
+        console.log(`asset_visibility_recovery ready_slots=${recovery.stats().ready} rearmed_slots=${recovery.stats().rearmedSlots} physical_jobs=${metrics.admitted} failed_jobs=${metrics.failed} accepted_frames=${metrics.frames?.acceptedFrames} reserved_bytes=${metrics.current.reservedBytes} recovery_ms=${elapsed.toFixed(3)}`);
+    } finally {await recovery.close();}
 } finally { await rm(root,{recursive:true,force:true}); }

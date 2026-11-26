@@ -28,6 +28,7 @@ export function formatResourceReport(report:ResourceReport):string {
     return [
         "FLAREMP RESOURCE INSPECTOR — LOCAL SYNTHETIC FIXTURE",
         `View revision ${v.revision}: desired ${v.desired}, waiting ${v.waiting}, pending ${v.pending}, ready ${v.ready}, failed ${v.failed}`,
+        `Failed memberships: ${v.retryEligible} eligible for explicit re-arm; ${v.rearmedSlots} re-armed in this local owner`,
         `Residency: ${r.resident} slots, ${r.uniqueContents} unique contents; ${r.residentBytes} logical resident bytes / ${r.reservedBytes} reserved bytes`,
         `Physical jobs (${j.backend}): active ${j.current.active}, queued ${j.current.queued}, ${j.current.reservedBytes} reserved bytes; peak ${j.peakJobs} jobs / ${j.peakReservedBytes} bytes`,
         `Outcomes: admitted ${j.admitted}, local loads ${j.localLoads}, cache hits ${j.cacheHits}, failed ${j.failed} (cache capacity denied ${j.cacheCapacityDenied}), cancelled queued ${j.cancelledQueued}, cancelled active ${j.cancelledActive}, backpressure ${j.backpressure}`,

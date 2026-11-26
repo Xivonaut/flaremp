@@ -243,6 +243,10 @@ flowchart TD
 
 **Decision:** classify typed known-cache policy errors at physical-job settlement; cancellation retains precedence and capacity denials remain a subset of failed jobs. Expose a saturating additive counter in the existing local aggregate report, terminal view and bounded history. **Acceptance:** direct and framed tests distinguish ordinary source failures, successful loads and capacity denials with no double counting or retry; cold/warm and bounded-capacity original profiles assert exact outcomes. **Consequences:** operators can distinguish logical cache exhaustion from other failures without exposing asset identities or claiming disk/RSS quotas, native integration or remote telemetry.
 
+## ADR-056 — Bounded explicit local presentation failure recovery
+
+**Decision:** permit trusted local callers to re-arm a failed retained slot once per membership with the exact current view revision and an atomic batch of at most 16 distinct slots. Keep allowance state in existing bounded desired records, preserve priority/age, do no I/O until the normal explicit scheduler step, and retain all cache/transfer integrity and byte limits. Expose current eligibility and saturating local slot re-arm count separately from physical job outcomes. **Acceptance:** both direct/framed paths recover an original repaired source without retiring a ready peer; reject stale/duplicate/mixed-state batches atomically, prevent a second re-arm through retained revisions, revalidate wrong bytes, permit fresh membership after removal, close cleanly. Original local recovery profile measures one bounded settlement. **Consequences:** no automatic retries, remote command, native engine recovery, cache eviction or filesystem repair.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.
