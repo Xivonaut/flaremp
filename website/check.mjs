@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,mkdtempSync,unlinkSync,rmdirSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {spawnSync} from 'node:child_process';
+import {makePreview} from './make-preview.mjs';
 import {runInNewContext} from 'node:vm';
 
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
@@ -70,7 +75,7 @@ test('local tick journey separates intent, authority, streaming and presentation
   assert.match(technologyCss,/@keyframes tick-packet/);assert.match(technologyCss,/@keyframes tick-packet-vertical/);assert.match(technologyCss,/\.pause-motion \.tick-link i/);assert.match(technologyCss,/prefers-reduced-motion:reduce\)\{\.tick-link i/);
 });
 
-function simulate({failure=false,reduced=false,data=snapshot}={}){
+function simulate({failure=false,reduced=false,data=snapshot,embedded}={}){
   class Element{
     constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.attrs={};this.events={};this.style={};}
     append(...children){this.children.push(...children)}
@@ -102,8 +107,9 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
   const classes=new Set();
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
-  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-tick-step]'?tickSteps:s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-asset-stage]'?assetStages:s==='[data-job-state]'?jobStates:s==='[data-demand-state]'?demandStates:s==='[data-residency-state]'?residencyStates:s==='[data-visibility-state]'?visibilityStates:s==='[data-replay-mode]'?replayModes:s==='[data-soak-layout]'?soakLayouts:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async()=>({ok:!failure,json:async()=>data})});
-  return {ids,buttons,tickSteps,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,assetStages,jobStates,demandStates,residencyStates,visibilityStates,replayModes,soakLayouts,versions,versionValues,classes};
+  const fetches=[];if(embedded!==undefined)ids['#embedded-status']={textContent:embedded};
+  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='[data-tick-step]'?tickSteps:s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-asset-stage]'?assetStages:s==='[data-job-state]'?jobStates:s==='[data-demand-state]'?demandStates:s==='[data-residency-state]'?residencyStates:s==='[data-visibility-state]'?visibilityStates:s==='[data-replay-mode]'?replayModes:s==='[data-soak-layout]'?soakLayouts:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async(...args)=>{fetches.push(args);return {ok:!failure,json:async()=>data}}});
+  return {fetches,ids,buttons,tickSteps,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,assetStages,jobStates,demandStates,residencyStates,visibilityStates,replayModes,soakLayouts,versions,versionValues,classes};
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -129,6 +135,13 @@ test('unavailable snapshot does not report fictional status; system motion prefe
   const {ids}=simulate({failure:true,reduced:true});await flush();
   assert.match(ids['#status'].children[0].textContent,/unavailable/);
   assert.equal(ids['#motion-toggle'].disabled,true);
+});
+
+test('portable preview embeds the exact saved snapshot without runtime fetch or substitution',async()=>{
+  const options={html,css:{'site.css':css,'evidence.css':evidenceCss,'technology.css':technologyCss},script,snapshot};const preview=makePreview(options);assert.match(preview,/<title>FLAREMP — Private offline preview<\/title>/);assert.match(preview,/Private offline preview · saved evidence only/);assert.equal((preview.match(/<style>/g)||[]).length,3);assert.doesNotMatch(preview,/<script[^>]+src=|<link rel="stylesheet"/);const embedded=preview.match(/<script type="application\/json" id="embedded-status">([\s\S]*?)<\/script>/)?.[1];assert.deepEqual(JSON.parse(embedded),snapshot);assert.equal((preview.match(/<script(?: |>)/g)||[]).length,2);assert.match(preview,/<meta name="robots" content="noindex,nofollow">/);
+  const hostileText={...snapshot,verification:'Text <tag> & text'};const safe=makePreview({...options,snapshot:hostileText});assert.deepEqual(JSON.parse(safe.match(/<script type="application\/json" id="embedded-status">([\s\S]*?)<\/script>/)[1]),hostileText);assert.doesNotMatch(safe,/Text <tag> & text/);assert.throws(()=>makePreview({...options,snapshot:{}}),/Invalid saved snapshot/);assert.throws(()=>makePreview({...options,html:html.replace('<link rel="stylesheet" href=".\/site.css">','')}),/Unexpected preview template/);
+  const local=simulate({embedded,failure:true});await flush();assert.equal(local.fetches.length,0);assert.equal(local.ids['#status'].children.at(-1).children.length,15);assert.equal(local.ids['#build-brief-readout'].children[1].children[0].children[1].children[0].textContent,'89 / 90 passed');const bad=simulate({embedded:'{not json'});await flush();assert.equal(bad.fetches.length,0);assert.match(bad.ids['#status'].children[0].textContent,/unavailable/);assert.equal(bad.ids['#build-brief-readout'].children.length,0);const online=simulate();await flush();assert.equal(online.fetches.length,1);assert.equal(online.fetches[0][0],'./status.json');
+  const dir=mkdtempSync(join(tmpdir(),'flaremp-preview-')),output=join(dir,'preview.html');try{const cli=fileURLToPath(new URL('make-preview.mjs',import.meta.url));assert.equal(spawnSync(process.execPath,[cli,output]).status,0);assert.equal(readFileSync(output,'utf8'),preview);assert.notEqual(spawnSync(process.execPath,[cli,output]).status,0);assert.equal(readFileSync(output,'utf8'),preview);}finally{unlinkSync(output);rmdirSync(dir)}
 });
 
 test('mobile motion controls mirror desktop state and respect the system preference',async()=>{
