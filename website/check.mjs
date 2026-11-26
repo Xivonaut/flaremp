@@ -551,6 +551,12 @@ test('creator section distinguishes all three planned package targets from avail
   assert.match(css,/creator-targets/);
 });
 
+test('creator language map distinguishes local authoring, planned runtime and optional candidates',()=>{
+  const map=html.split('<section class="language-map"')[1]?.split('</section>')[0];assert.ok(map);assert.match(map,/aria-labelledby="language-map-title"/);assert.match(map,/Reviewed roadmap at 66b84f7/);assert.match(map,/66b84f761d3a74f4aba7952ee289d8dca6a82f1f\/ROADMAP.md/);
+  const rows=[...map.matchAll(/<li data-language="([^"]+)">([\s\S]*?)<\/li>/g)];assert.deepEqual(rows.map(x=>x[1]),['typescript','javascript','web','rust','other']);assert.match(rows[0][2],/Local data authoring only[\s\S]*Public runtime planned[\s\S]*not executable mods/);assert.match(rows[1][2],/Compatibility planned[\s\S]*not supported today/);assert.match(rows[2][2],/Client UI planned[\s\S]*cannot change authoritative game state/);assert.match(rows[3][2],/Core implementation[\s\S]*arbitrary native plugins are not supported/);assert.match(rows[4][2],/Optional future candidates[\s\S]*Neither language is currently supported/);assert.ok(rows.every(x=>x[2].includes('aria-hidden="true"')));assert.match(map,/No public creator SDK, third-party script execution or game interface is available/);
+  assert.match(snapshot.milestones.find(x=>x.id==='M09').detail,/JavaScript-compatible authoring and client HTML\/CSS UI planned[\s\S]*C# and Lua optional later candidates, not supported today/);assert.match(technologyCss,/\.language-map-list>li\{grid-template-columns:46px minmax\(0,1fr\)/);assert.match(technologyCss,/max-width:420px[\s\S]*\.language-map-list p\{grid-column:1\/-1\}/);
+});
+
 test('release gates remain disabled placeholders without fictional downloads or server data',()=>{
   assert.match(html,/class="release-gates"/);assert.match(html,/AWAITING VERIFICATION/);assert.match(html,/NO ARTIFACT PUBLISHED/);assert.match(html,/REGISTRY PLANNED/);assert.match(html,/NO LIVE DATA/);assert.match(html,/no installer, launcher or production server package today/i);assert.match(html,/No listings, locations, ping values or player counts are connected yet/);
   assert.equal((html.match(/class="release-disabled" disabled/g)||[]).length,2);assert.match(html,/Original browser-local concepts · no game integration · no live service · no public deployment/);

@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-26T12:31:34Z",
+  "updated": "2026-11-26T13:29:08Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 168,
   "localTestsContext": "historical prior revision",
@@ -67,7 +67,7 @@
       "id": "M09",
       "title": "SDK",
       "status": "code",
-      "detail": "Internal TypeScript authoring, data-only fixtures, version pins, local SHA-256 staging, optional Ed25519 verification, bounded revision selection and explicit independently pinned checkpoint restore tested; public runtimes, automatic crash recovery, durable rollback, mandatory native enforcement and third-party activation planned"
+      "detail": "Internal TypeScript authoring, data-only fixtures, version pins, local SHA-256 staging, optional Ed25519 verification, bounded revision selection and explicit independently pinned checkpoint restore tested; public TypeScript-first gamemode/server/client plugin runtime, JavaScript-compatible authoring and client HTML/CSS UI planned; Rust is core implementation, C# and Lua optional later candidates, not supported today. Automatic crash recovery, durable rollback, mandatory native enforcement and third-party activation planned"
     },
     {
       "id": "M10",
