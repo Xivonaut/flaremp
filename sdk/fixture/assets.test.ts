@@ -904,6 +904,7 @@ test("job diagnostics distinguish pressure, failure, queued/active cancellation 
         {admitted:5,backpressure:1,failed:1,cancelledQueued:1,cancelledActive:1,cacheHits:1,localLoads:1,
         deliveredBytes:2*bytes[1].length,peakJobs:2,peakReservedBytes:bytes[0].length+bytes[1].length});
     assert.equal(metrics.queueWait.samples,4);
+    assert.equal(metrics.cacheCapacityDenied,0);
     assert.equal(metrics.service.samples,4);
     assert.ok(metrics.queueWait.p99Ms!>=0 && metrics.service.p99Ms!>=0);
     assert.equal(initial.admitted,0);
@@ -996,6 +997,7 @@ test("resource readout distinguishes empty timing, direct backend and failed loc
     const failed=captureResourceReport(owner);
     assert.equal(failed.visibility.failed,1);
     assert.equal(failed.jobs.failed,1);
+    assert.equal(failed.jobs.cacheCapacityDenied,0);
     assert.equal(failed.jobs.service.samples,1);
     assert.equal(failed.residency.residentBytes,0);
     await owner.close();
@@ -1043,7 +1045,7 @@ test("resource history tracks physical job and encoded-byte changes through loca
     await owner.close();
     const closed=history.sample(5);
     const range=history.summary().range;
-    assert.deepEqual(range,{elapsedMs:5,admitted:2,cacheHits:1,localLoads:1,failed:0,cancelledQueued:0,cancelledActive:0,
+    assert.deepEqual(range,{elapsedMs:5,admitted:2,cacheHits:1,localLoads:1,failed:0,cacheCapacityDenied:0,cancelledQueued:0,cancelledActive:0,
         backpressure:0,deliveredBytes:2*bytes.length,encodedBytes:bytes.length+Math.ceil(bytes.length/CHUNK_BYTES)*(ASSET_CHUNK_HEADER_BYTES+item.id.length)});
     assert.equal(first.report.residency.residentBytes,0);
     assert.equal(ready.report.visibility.ready,2);
@@ -1064,10 +1066,38 @@ test("framed visibility cache budget failure is sticky and preserves successful 
     assert.deepEqual(owner.read(1),bytes[0]);
     assert.equal(owner.step().started,0);
     assert.equal(owner.diagnostics().failed,1);
+    assert.equal(owner.diagnostics().cacheCapacityDenied,1);
     assert.equal(owner.diagnostics().current.reservedBytes,0);
     await owner.close();
     assert.equal(owner.stats().scene.reservedBytes,0);
     assert.equal((await new LocalAssetCache(cache,catalog).audit()).verifiedBytes,bytes[0].length);
+});
+
+for(const epoch of [undefined,40]) test(`cache denial diagnostics remain physical and distinct (${epoch===undefined?"direct":"framed"})`,async t=>{
+    const {cache,catalog,bytes,sources,root}=await jobSetup(t);
+    sources.set("one",join(root,"absent"));
+    const owner=new LocalAssetVisibility(cache,catalog,sources,3,1000,epoch,bytes[0].length);
+    try {
+        const history=new ResourceReportHistory(owner,4);
+        const initial=history.sample(0);
+        // An I/O failure while capacity is available, then a successful fill, then a denied miss.
+        owner.setDesired(1,[{slot:1,id:"one",priority:255},{slot:2,id:"two",priority:2},{slot:3,id:"three",priority:1}]);
+        await owner.step().settled;
+        const report=history.sample(1).report;
+        assert.equal(report.visibility.failed,2);
+        assert.equal(report.visibility.ready,1);
+        assert.equal(report.jobs.failed,2);
+        assert.equal(report.jobs.cacheCapacityDenied,1);
+        assert.equal(report.jobs.localLoads,1);
+        assert.equal(report.jobs.backpressure,0);
+        assert.equal(report.jobs.current.reservedBytes,0);
+        assert.equal(initial.report.jobs.cacheCapacityDenied,0);
+        assert.equal(history.summary().range?.failed,2);
+        assert.equal(history.summary().range?.cacheCapacityDenied,1);
+        assert.match(formatResourceReport(report),/failed 2 \(cache capacity denied 1\)/);
+        assert.equal(JSON.parse(encodeResourceReport(report)).jobs.cacheCapacityDenied,1);
+        assert.equal(owner.step().started,0);
+    } finally {await owner.close();}
 });
 
 test("optional framed jobs preserve FIFO, copied source map and verified warm hits",async t=>{

@@ -239,6 +239,10 @@ flowchart TD
 
 **Decision:** share new-publication capacity validation between a cache-first advisory preflight and final exclusive publication. Both local backends reject impossible misses before source I/O/receiver reservation while preserving verified hits and all final digest/capacity checks. **Acceptance:** zero frames/reservations for denied misses with absent sources, over-budget verified hits, intervening known occupancy rejected at finish, corrupt metadata/cancellation rejection, original bounded-capacity profile. **Consequences:** less unnecessary local work; not a globally reserved slot, filesystem quota, transport or native integration.
 
+## ADR-055 — Explicit cache capacity denial diagnostics
+
+**Decision:** classify typed known-cache policy errors at physical-job settlement; cancellation retains precedence and capacity denials remain a subset of failed jobs. Expose a saturating additive counter in the existing local aggregate report, terminal view and bounded history. **Acceptance:** direct and framed tests distinguish ordinary source failures, successful loads and capacity denials with no double counting or retry; cold/warm and bounded-capacity original profiles assert exact outcomes. **Consequences:** operators can distinguish logical cache exhaustion from other failures without exposing asset identities or claiming disk/RSS quotas, native integration or remote telemetry.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

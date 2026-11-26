@@ -1,5 +1,5 @@
 /** Bounded local development asset-job queue; no network or native engine access. */
-import { AssetCatalog, AssetReceiver, LocalAssetCache, MAX_TRANSFER_BYTES, loadLocalAsset, AssetBackpressureError } from "./assets.ts";
+import { AssetCatalog, AssetReceiver, LocalAssetCache, MAX_TRANSFER_BYTES, loadLocalAsset, AssetBackpressureError, AssetCacheCapacityError } from "./assets.ts";
 import { LocalFramedAssetCache, loadLocalFramedAsset } from "./framed-asset-cache.ts";
 import { AssetTimingWindow, saturatingAdd } from "./asset-metrics.ts";
 
@@ -7,7 +7,7 @@ export const MAX_ASSET_JOBS = 16;
 export interface AssetJobTicket { readonly id: string; readonly generation: number }
 export type AssetJobResult = Awaited<ReturnType<typeof loadLocalAsset>>;
 export interface AssetJob { readonly ticket: AssetJobTicket; readonly result: Promise<AssetJobResult> }
-type AssetJobCounts = Record<"admitted"|"backpressure"|"cacheHits"|"localLoads"|"failed"|"cancelledQueued"|"cancelledActive"|"deliveredBytes",number>;
+type AssetJobCounts = Record<"admitted"|"backpressure"|"cacheHits"|"localLoads"|"failed"|"cacheCapacityDenied"|"cancelledQueued"|"cancelledActive"|"deliveredBytes",number>;
 interface Pending {
     readonly ticket: AssetJobTicket;
     readonly length: number;
@@ -23,7 +23,7 @@ export class LocalAssetJobs {
     #catalog: AssetCatalog;
     #load: (id:string,path:string,signal:AbortSignal)=>Promise<AssetJobResult>;
     #framed:LocalFramedAssetCache|undefined;
-    #counts:AssetJobCounts={admitted:0,backpressure:0,cacheHits:0,localLoads:0,failed:0,cancelledQueued:0,cancelledActive:0,deliveredBytes:0};
+    #counts:AssetJobCounts={admitted:0,backpressure:0,cacheHits:0,localLoads:0,failed:0,cacheCapacityDenied:0,cancelledQueued:0,cancelledActive:0,deliveredBytes:0};
     #peakJobs=0;
     #peakReservedBytes=0;
     #wait=new AssetTimingWindow();
@@ -147,7 +147,12 @@ export class LocalAssetJobs {
             this.#count("deliveredBytes",result.bytes.length);
             job.resolve(result);
         } catch (error) {
-            this.#count(job.controller.signal.aborted?"cancelledActive":"failed");
+            if(job.controller.signal.aborted) this.#count("cancelledActive");
+            else {
+                this.#count("failed");
+                // Subset of failures, not an additional terminal outcome or queue rejection.
+                if(error instanceof AssetCacheCapacityError) this.#count("cacheCapacityDenied");
+            }
             job.reject(error);
         }
         finally {

@@ -340,6 +340,7 @@ try {
             assert.deepEqual(metrics.frames,{acceptedFrames:mode==="cold"?256:0,duplicateFrames:0,
                 encodedBytes:mode==="cold"?uniqueFrameBytes:0});
             assert.equal(metrics.failed+metrics.cancelledQueued+metrics.cancelledActive+metrics.backpressure,0);
+            assert.equal(metrics.cacheCapacityDenied,0);
             console.log(`asset_framed_visibility mode=${mode} ready_slots=${started} unique_contents=${residency.uniqueContents} resident_bytes=${residency.residentBytes} steps=${samples.length} step_p50_ms=${percentile(samples,50)} step_p95_ms=${percentile(samples,95)} step_p99_ms=${percentile(samples,99)} convergence_ms=${elapsed.toFixed(3)}`);
             console.log(`asset_job_diagnostics mode=${mode} ${JSON.stringify(metrics)}`);
         } finally {await owner.close();}
@@ -360,6 +361,7 @@ try {
         assert.equal(observed.failed,4);
         assert.equal(metrics.localLoads,4);
         assert.equal(metrics.failed,4);
+        assert.equal(metrics.cacheCapacityDenied,4);
         assert.deepEqual(metrics.frames,{acceptedFrames:128,duplicateFrames:0,encodedBytes:uniqueFrameBytes/2});
         for(let i=0;i<4;i++) assert.equal(createHash("sha256").update(budgetOwner.read(i+1)).digest("hex"),specs[i].sha256);
         assert.equal(budgetOwner.step().started,0);
@@ -368,6 +370,6 @@ try {
         const audited=new LocalAssetCache(budgetRoot,catalog,cacheLimit);
         assert.deepEqual(await audited.capacity(),{limitBytes:cacheLimit,knownBytes:cacheLimit,availableBytes:0,overBudget:false});
         assert.equal((await audited.audit()).verifiedBytes,cacheLimit);
-        console.log(`asset_cache_capacity limit_bytes=${cacheLimit} known_bytes=${cacheLimit} admitted=${observed.ready} rejected=${observed.failed} accepted_frames=${metrics.frames?.acceptedFrames} encoded_bytes=${metrics.frames?.encodedBytes} job_reserved_bytes=${metrics.current.reservedBytes} settle_ms=${elapsed.toFixed(3)}`);
+        console.log(`asset_cache_capacity limit_bytes=${cacheLimit} known_bytes=${cacheLimit} admitted=${observed.ready} rejected=${observed.failed} cache_capacity_denied=${metrics.cacheCapacityDenied} accepted_frames=${metrics.frames?.acceptedFrames} encoded_bytes=${metrics.frames?.encodedBytes} job_reserved_bytes=${metrics.current.reservedBytes} settle_ms=${elapsed.toFixed(3)}`);
     } finally {await budgetOwner.close();}
 } finally { await rm(root,{recursive:true,force:true}); }

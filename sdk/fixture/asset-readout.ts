@@ -30,7 +30,7 @@ export function formatResourceReport(report:ResourceReport):string {
         `View revision ${v.revision}: desired ${v.desired}, waiting ${v.waiting}, pending ${v.pending}, ready ${v.ready}, failed ${v.failed}`,
         `Residency: ${r.resident} slots, ${r.uniqueContents} unique contents; ${r.residentBytes} logical resident bytes / ${r.reservedBytes} reserved bytes`,
         `Physical jobs (${j.backend}): active ${j.current.active}, queued ${j.current.queued}, ${j.current.reservedBytes} reserved bytes; peak ${j.peakJobs} jobs / ${j.peakReservedBytes} bytes`,
-        `Outcomes: admitted ${j.admitted}, local loads ${j.localLoads}, cache hits ${j.cacheHits}, failed ${j.failed}, cancelled queued ${j.cancelledQueued}, cancelled active ${j.cancelledActive}, backpressure ${j.backpressure}`,
+        `Outcomes: admitted ${j.admitted}, local loads ${j.localLoads}, cache hits ${j.cacheHits}, failed ${j.failed} (cache capacity denied ${j.cacheCapacityDenied}), cancelled queued ${j.cancelledQueued}, cancelled active ${j.cancelledActive}, backpressure ${j.backpressure}`,
         `Delivered physical payload: ${j.deliveredBytes} bytes`,
         timing("Queue wait",j.queueWait),timing("Active service",j.service),
         f===null?"Local encoded frames: n/a (direct backend)":`Local encoded frames: ${f.acceptedFrames} accepted, ${f.duplicateFrames} duplicates, ${f.encodedBytes} encoded bytes`,

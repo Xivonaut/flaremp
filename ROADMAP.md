@@ -102,6 +102,10 @@ Optional known-catalog logical disk payload limit is enforced by a serial cache 
 
 Direct/framed cache-first loaders now avoid source I/O/receiver reservations on capacity-denied misses, with final publication recheck retained. Three new tests pass; Linux Node 24.22.3: 92 passed, 1 native-only skipped, 0 failed. Original eight-asset/2 MiB cap profile: four ready, four denied, only 128 accepted frames/2,101,632 encoded bytes and zero final reservations. No native, global quota, eviction or cross-platform CI acceptance.
 
+### Latest local cache denial diagnostics (M05/M07/M10)
+
+Both local physical-job backends classify known-cache capacity denial separately as a subset of failure, including terminal/JSON and bounded inspector timeline deltas. Two new regression tests distinguish missing sources, successful loads and capacity denial. Linux Node 24.22.3: 94 passed, one native-only skipped, zero failed. Eight original 512 KiB assets with a 2 MiB cap: four ready, four explicit capacity denials, 128 accepted frames/2,101,632 encoded bytes, zero final job reservations. Native integration, real profiler, global quota/eviction and exact-commit cross-platform CI remain pending.
+
 ## Performance acceptance
 
 Measure server simulation plus replication tick duration (P50/P95/P99), encoded bytes per client, replication latency and process memory on declared hardware. Distinguish protocol estimates from actual wire bandwidth. Separate crowded and geographically distributed original synthetic worlds. Targets (unverified): 128 concurrent players, 10,000 entities, 30 Hz, P99 <25 ms, 5% packet loss and up to 250 ms latency, 1,000 synthetic clients across test deployments, and 72-hour soak without unbounded growth. Include deterministic jitter, duplicates, reordering, reconnect, baseline expiry and ownership handover. Do not advance infrastructure acceptance until evidence exists.

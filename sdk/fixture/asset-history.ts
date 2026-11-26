@@ -47,6 +47,7 @@ export class ResourceReportHistory {
             cacheHits:delta(first.report.jobs.cacheHits,last.report.jobs.cacheHits),
             localLoads:delta(first.report.jobs.localLoads,last.report.jobs.localLoads),
             failed:delta(first.report.jobs.failed,last.report.jobs.failed),
+            cacheCapacityDenied:delta(first.report.jobs.cacheCapacityDenied,last.report.jobs.cacheCapacityDenied),
             cancelledQueued:delta(first.report.jobs.cancelledQueued,last.report.jobs.cancelledQueued),
             cancelledActive:delta(first.report.jobs.cancelledActive,last.report.jobs.cancelledActive),
             backpressure:delta(first.report.jobs.backpressure,last.report.jobs.backpressure),
