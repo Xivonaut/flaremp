@@ -32,11 +32,11 @@ export class LocalAssetDemand {
     #maxBytes: number;
 
     constructor(root: string, catalog: AssetCatalog, sources: ReadonlyMap<string,string>,
-        maxSubscribers = MAX_ASSET_DEMANDS, maxBytes = MAX_TRANSFER_BYTES) {
+        maxSubscribers = MAX_ASSET_DEMANDS, maxBytes = MAX_TRANSFER_BYTES, framingEpoch?:number) {
         if (!Number.isSafeInteger(maxSubscribers) || maxSubscribers < 1 || maxSubscribers > MAX_ASSET_DEMANDS ||
             !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_TRANSFER_BYTES) throw new Error("asset demand policy rejected");
         this.#catalog = catalog;
-        this.#jobs = new LocalAssetJobs(root,catalog,sources);
+        this.#jobs = new LocalAssetJobs(root,catalog,sources,MAX_ASSET_JOBS,MAX_TRANSFER_BYTES,framingEpoch);
         this.#maxSubscribers = maxSubscribers;
         this.#maxBytes = maxBytes;
     }

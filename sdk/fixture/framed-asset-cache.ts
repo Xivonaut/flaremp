@@ -1,6 +1,7 @@
 /** Local data-only cache/receiver owner. No network listener or external admission. */
-import { AssetCatalog, LocalAssetCache, type TransferTicket } from "./assets.ts";
-import { LocalFramedAssetReceiver } from "./asset-frame.ts";
+import { setImmediate } from "node:timers/promises";
+import { AssetCatalog, LocalAssetCache, readVerifiedLocalSource, VerifiedAsset, CHUNK_BYTES, MAX_ASSET_BYTES, type TransferTicket } from "./assets.ts";
+import { LocalFramedAssetReceiver, LocalAssetFrameSource, MAX_ASSET_FRAME_BYTES } from "./asset-frame.ts";
 
 export type CacheTransferOpen =
     | { readonly kind:"cache"; readonly bytes:Buffer }
@@ -78,4 +79,35 @@ export class LocalFramedAssetCache {
             this.#reset();
         }
     }
+}
+
+/** Optional asynchronous original local transfer path. Explicit bounded batches, no socket or retry loop. */
+export async function loadLocalFramedAsset(catalog:AssetCatalog,owner:LocalFramedAssetCache,id:string,
+    trustedSourcePath:string,signal?:AbortSignal):Promise<{source:"cache"|"local";bytes:Buffer}> {
+    signal?.throwIfAborted();
+    const spec=catalog.spec(id);
+    const opened=await owner.open(id,signal);
+    if(opened.kind==="cache") {
+        signal?.throwIfAborted();
+        return {source:"cache",bytes:new VerifiedAsset(spec,opened.bytes).bytes()};
+    }
+    const ticket=opened.ticket;
+    try {
+        const verified=await readVerifiedLocalSource(catalog,id,trustedSourcePath,signal);
+        const source=new LocalAssetFrameSource(verified,owner.epoch,ticket);
+        for(let step=0;step<MAX_ASSET_BYTES/CHUNK_BYTES;step++) {
+            signal?.throwIfAborted();
+            const missing=owner.missingOffsets(ticket);
+            if(missing.length===0) break;
+            const batch=source.batch(missing,4*MAX_ASSET_FRAME_BYTES);
+            if(batch.frames.length===0) throw new Error("framed asset batch made no progress");
+            for(const frame of batch.frames) owner.receive(ticket,frame);
+            // Yield between encoded batches without introducing an unbounded retry/timer.
+            await setImmediate(undefined,{signal});
+        }
+        const result=await owner.finish(ticket,signal);
+        signal?.throwIfAborted();
+        // Check the caller's independent pin even if the owner was built from a different catalog.
+        return {source:"local",bytes:new VerifiedAsset(spec,result.bytes).bytes()};
+    } catch(error) {owner.cancel(ticket);throw error;}
 }

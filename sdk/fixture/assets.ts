@@ -269,6 +269,44 @@ export class LocalAssetCache {
     }
 }
 
+/** Shared exact-length local read; consumers receive only a new bounded chunk at a time. */
+async function readLocalChunks(spec:AssetSpec,trustedSourcePath:string,
+    receive:(offset:number,chunk:Buffer)=>void,signal?:AbortSignal):Promise<void> {
+    const handle = await open(trustedSourcePath, "r");
+    try {
+        signal?.throwIfAborted();
+        const info = await handle.stat();
+        signal?.throwIfAborted();
+        if (!info.isFile() || info.size !== spec.length) throw new Error("asset source type or length rejected");
+        for (let offset = 0; offset < spec.length; offset += CHUNK_BYTES) {
+            signal?.throwIfAborted();
+            const chunk = Buffer.alloc(Math.min(CHUNK_BYTES, spec.length - offset));
+            let used = 0;
+            while (used < chunk.length) {
+                const { bytesRead } = await handle.read(chunk, used, chunk.length - used, offset + used);
+                signal?.throwIfAborted();
+                if (bytesRead === 0) throw new Error("asset source interrupted");
+                used += bytesRead;
+            }
+            receive(offset,chunk);
+            signal?.throwIfAborted();
+        }
+        if ((await handle.stat()).size !== spec.length) throw new Error("asset source length changed");
+    } finally { await handle.close(); }
+    signal?.throwIfAborted();
+}
+
+/** Capture a verified, bounded original local source for the optional framed fixture path. */
+export async function readVerifiedLocalSource(catalog:AssetCatalog,id:string,trustedSourcePath:string,signal?:AbortSignal):Promise<VerifiedAsset> {
+    signal?.throwIfAborted();
+    const spec=catalog.spec(id);
+    await regular(trustedSourcePath,spec.length);
+    signal?.throwIfAborted();
+    const bytes=Buffer.alloc(spec.length);
+    await readLocalChunks(spec,trustedSourcePath,(offset,chunk)=>{chunk.copy(bytes,offset);},signal);
+    return new VerifiedAsset(spec,bytes);
+}
+
 /** Sequential asynchronous source reads use the same bounded receiver, no executable paths from data. */
 export async function loadLocalAsset(catalog: AssetCatalog, cache: LocalAssetCache, receiver: AssetReceiver, id: string, trustedSourcePath: string, signal?: AbortSignal): Promise<{ source: "cache" | "local"; bytes: Buffer }> {
     signal?.throwIfAborted();
@@ -280,27 +318,7 @@ export async function loadLocalAsset(catalog: AssetCatalog, cache: LocalAssetCac
     signal?.throwIfAborted();
     const ticket = receiver.begin(id);
     try {
-        const handle = await open(trustedSourcePath, "r");
-        try {
-            signal?.throwIfAborted();
-            const info = await handle.stat();
-            signal?.throwIfAborted();
-            if (!info.isFile() || info.size !== spec.length) throw new Error("asset source type or length rejected");
-            for (let offset = 0; offset < spec.length; offset += CHUNK_BYTES) {
-                signal?.throwIfAborted();
-                const chunk = Buffer.alloc(Math.min(CHUNK_BYTES, spec.length - offset));
-                let used = 0;
-                while (used < chunk.length) {
-                    const { bytesRead } = await handle.read(chunk, used, chunk.length - used, offset + used);
-                    signal?.throwIfAborted();
-                    if (bytesRead === 0) throw new Error("asset source interrupted");
-                    used += bytesRead;
-                }
-                receiver.receive(ticket, offset, chunk);
-                signal?.throwIfAborted();
-            }
-            if ((await handle.stat()).size !== spec.length) throw new Error("asset source length changed");
-        } finally { await handle.close(); }
+        await readLocalChunks(spec,trustedSourcePath,(offset,chunk)=>receiver.receive(ticket,offset,chunk),signal);
         signal?.throwIfAborted();
         const verified = receiver.finish(ticket);
         const bytes = verified.bytes();

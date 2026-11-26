@@ -301,4 +301,35 @@ try {
     assert.equal(cacheFrames,256);
     assert.equal(cacheFrameBytes,uniqueFrameBytes);
     console.log(`asset_framed_cache stored=${stored} warm_hits=${warmHits} cold_frames=${cacheFrames} cold_encoded_bytes=${cacheFrameBytes} verified_bytes=${integratedAudit.verifiedBytes} cold_p50_ms=${percentile(integratedCold,50)} cold_p95_ms=${percentile(integratedCold,95)} cold_p99_ms=${percentile(integratedCold,99)} warm_p50_ms=${percentile(integratedWarm,50)} warm_p95_ms=${percentile(integratedWarm,95)} warm_p99_ms=${percentile(integratedWarm,99)}`);
+    const framedVisibilityRoot=join(root,"framed-visibility-cache");
+    await mkdir(framedVisibilityRoot);
+    const desired=Array.from({length:32},(_,i)=>({slot:i+1,id:specs[i%assetCount].id,priority:255-i}));
+    for(const mode of ["cold","warm"] as const) {
+        // Warm owner deliberately has no valid source paths; only verified disk cache can satisfy it.
+        const paths=new Map(specs.map(s=>[s.id,mode==="cold"?join(source,`${s.id}.bin`):join(root,"missing",s.id)]));
+        const owner=new LocalAssetVisibility(framedVisibilityRoot,catalog,paths,8,catalog.declaredBytes,mode==="cold"?5:6);
+        const samples:number[]=[];
+        const start=performance.now();
+        let started=0;
+        try {
+            owner.setDesired(1,desired);
+            for(let step=0;step<32 && owner.stats().waiting>0;step++) {
+                const before=performance.now();
+                const result=owner.step();
+                assert.ok(result.started>0 && result.started<=8);
+                assert.equal(result.deferred+result.failed,0);
+                await result.settled;
+                samples.push(performance.now()-before);
+                started+=result.started;
+            }
+            assert.equal(owner.stats().ready,32);
+            const residency=owner.stats().scene;
+            for(const entry of desired) assert.equal(createHash("sha256").update(owner.read(entry.slot)).digest("hex"),catalog.spec(entry.id).sha256);
+            const elapsed=performance.now()-start;
+            assert.equal(owner.setDesired(2,[]),32);
+            assert.equal(owner.stats().scene.reservedBytes,0);
+            console.log(`asset_framed_visibility mode=${mode} ready_slots=${started} unique_contents=${residency.uniqueContents} resident_bytes=${residency.residentBytes} steps=${samples.length} step_p50_ms=${percentile(samples,50)} step_p95_ms=${percentile(samples,95)} step_p99_ms=${percentile(samples,99)} convergence_ms=${elapsed.toFixed(3)}`);
+        } finally {await owner.close();}
+    }
+    assert.equal((await new LocalAssetCache(framedVisibilityRoot,catalog).audit()).verifiedBytes,catalog.declaredBytes);
 } finally { await rm(root,{recursive:true,force:true}); }

@@ -30,11 +30,11 @@ export class LocalAssetScene {
     #maxBytes: number;
 
     constructor(root: string, catalog: AssetCatalog, sources: ReadonlyMap<string,string>,
-        maxSlots = MAX_ASSET_DEMANDS, maxBytes = MAX_TRANSFER_BYTES) {
+        maxSlots = MAX_ASSET_DEMANDS, maxBytes = MAX_TRANSFER_BYTES, framingEpoch?:number) {
         if (!Number.isSafeInteger(maxSlots) || maxSlots < 1 || maxSlots > MAX_ASSET_DEMANDS ||
             !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_TRANSFER_BYTES) throw new Error("asset scene policy rejected");
         this.#catalog = catalog;
-        this.#demand = new LocalAssetDemand(root,catalog,sources);
+        this.#demand = new LocalAssetDemand(root,catalog,sources,MAX_ASSET_DEMANDS,MAX_TRANSFER_BYTES,framingEpoch);
         this.#maxSlots = maxSlots;
         this.#maxBytes = maxBytes;
     }

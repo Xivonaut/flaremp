@@ -11,7 +11,7 @@ import { LocalAssetDemand, MAX_ASSET_DEMANDS } from "./asset-demand.ts";
 import { LocalAssetScene } from "./asset-scene.ts";
 import { LocalAssetVisibility, MAX_VISIBILITY_STARTS } from "./asset-visibility.ts";
 import { ASSET_CHUNK_HEADER_BYTES, MAX_ASSET_FRAME_BYTES, MAX_ASSET_BATCH_BYTES, encodeAssetChunkFrame, decodeAssetChunkFrame, LocalFramedAssetReceiver, LocalAssetFrameSource } from "./asset-frame.ts";
-import { LocalFramedAssetCache } from "./framed-asset-cache.ts";
+import { LocalFramedAssetCache, loadLocalFramedAsset } from "./framed-asset-cache.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -758,6 +758,80 @@ test("asset job close cancels pending and active work, drains slots, and rejects
     assert.deepEqual(jobs.stats(), { active:0, queued:0, reservedBytes:0, closed:true });
     assert.deepEqual(await readdir(cache), []);
     await jobs.close();
+});
+
+test("optional framed jobs preserve FIFO, copied source map and verified warm hits",async t=>{
+    const {root,cache,bytes,sources,catalog}=await jobSetup(t);
+    const jobs=new LocalAssetJobs(cache,catalog,sources,3,300,21);
+    const onePath=sources.get("one")!;
+    sources.set("one",join(root,"missing"));
+    const order:string[]=[];
+    const results=["one","two","three"].map(id=>jobs.request(id).result.then(value=>{order.push(id);return value;}));
+    assert.deepEqual(jobs.stats(),{active:1,queued:2,reservedBytes:300,closed:false});
+    assert.deepEqual(await Promise.all(results),bytes.map(value=>({source:"local",bytes:value})));
+    assert.deepEqual(order,["one","two","three"]);
+    await rm(onePath);
+    assert.deepEqual(await jobs.request("one").result,{source:"cache",bytes:bytes[0]});
+    await jobs.close();
+    assert.deepEqual(jobs.stats(),{active:0,queued:0,reservedBytes:0,closed:true});
+});
+
+test("framed source rejects bad source and catalog mismatch without publishing or blocking the next job",async t=>{
+    const {cache,bytes,sources,catalog}=await jobSetup(t);
+    await writeFile(sources.get("one")!,data(bytes[0].length,9));
+    const jobs=new LocalAssetJobs(cache,catalog,sources,3,300,22);
+    const failed=jobs.request("one"),next=jobs.request("two");
+    await assert.rejects(failed.result,/integrity/);
+    assert.deepEqual(await next.result,{source:"local",bytes:bytes[1]});
+    await jobs.close();
+    const owner=new LocalFramedAssetCache(cache,catalog,23);
+    const wrong=new AssetCatalog([spec("two",data(bytes[1].length,9))]);
+    await assert.rejects(loadLocalFramedAsset(wrong,owner,"two",sources.get("two")!),/integrity/);
+    assert.equal(owner.stats().phase,"idle");
+    assert.equal((await new LocalAssetCache(cache,catalog).audit()).verifiedBytes,bytes[1].length);
+});
+
+test("framed loader cancellation after a bounded batch retires ticket and allows fresh work",async t=>{
+    const {item,bytes,catalog,cacheRoot,source,cache}=await setup(t);
+    const owner=new LocalFramedAssetCache(cacheRoot,catalog,24);
+    const controller=new AbortController();
+    const receive=owner.receive.bind(owner);
+    let calls=0;
+    owner.receive=(ticket,frame)=>{
+        const result=receive(ticket,frame);
+        if(++calls===1) controller.abort();
+        return result;
+    };
+    await assert.rejects(loadLocalFramedAsset(catalog,owner,item.id,source,controller.signal),{name:"AbortError"});
+    assert.ok(calls>=1 && calls<=4);
+    assert.deepEqual(owner.stats(),{phase:"idle",active:0,reservedBytes:0});
+    assert.equal((await cache.audit()).verifiedBytes,0);
+    owner.receive=receive;
+    assert.deepEqual(await loadLocalFramedAsset(catalog,owner,item.id,source),{source:"local",bytes});
+});
+
+test("framed visibility assembles coalesced original residency and revalidates warm cache without source",async t=>{
+    const {item,bytes,root,cacheRoot,source}=await setup(t);
+    const alias={...item,id:"alias"};
+    const catalog=new AssetCatalog([item,alias]);
+    const sources=new Map([[item.id,source],[alias.id,join(root,"absent-alias")]]);
+    const visibility=new LocalAssetVisibility(cacheRoot,catalog,sources,2,bytes.length,25);
+    const view=[{slot:1,id:item.id,priority:255},{slot:2,id:alias.id,priority:0}];
+    visibility.setDesired(1,view);
+    assert.equal(visibility.stats().ready,0);
+    await visibility.step().settled;
+    assert.deepEqual(visibility.read(1),bytes);
+    assert.deepEqual(visibility.read(2),bytes);
+    assert.equal(visibility.stats().scene.uniqueContents,1);
+    assert.equal(visibility.stats().scene.residentBytes,bytes.length);
+    visibility.setDesired(2,[]);
+    assert.equal(visibility.stats().scene.reservedBytes,0);
+    await rm(source);
+    visibility.setDesired(3,[{slot:3,id:alias.id,priority:0}]);
+    await visibility.step().settled;
+    assert.deepEqual(visibility.read(3),bytes);
+    await visibility.close();
+    assert.equal(visibility.stats().scene.reservedBytes,0);
 });
 
 test("shared presentation demand coalesces aliases, preserves independent bytes and cancels only one consumer", async (t) => {

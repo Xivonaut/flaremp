@@ -23,10 +23,10 @@ export class LocalAssetVisibility {
     #closed = false;
     #maxStarts: number;
     constructor(root: string, catalog: AssetCatalog, sources: ReadonlyMap<string,string>,
-        maxStarts = MAX_VISIBILITY_STARTS, maxResidentBytes = MAX_TRANSFER_BYTES) {
+        maxStarts = MAX_VISIBILITY_STARTS, maxResidentBytes = MAX_TRANSFER_BYTES, framingEpoch?:number) {
         if (!Number.isSafeInteger(maxStarts) || maxStarts < 1 || maxStarts > MAX_VISIBILITY_STARTS) throw new Error("visibility start budget rejected");
         this.#catalog = catalog;
-        this.#scene = new LocalAssetScene(root,catalog,sources,MAX_ASSET_DEMANDS,maxResidentBytes);
+        this.#scene = new LocalAssetScene(root,catalog,sources,MAX_ASSET_DEMANDS,maxResidentBytes,framingEpoch);
         this.#maxStarts = maxStarts;
     }
 

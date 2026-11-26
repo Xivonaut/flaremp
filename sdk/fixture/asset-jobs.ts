@@ -1,5 +1,6 @@
 /** Bounded local development asset-job queue; no network or native engine access. */
 import { AssetCatalog, AssetReceiver, LocalAssetCache, MAX_TRANSFER_BYTES, loadLocalAsset, AssetBackpressureError } from "./assets.ts";
+import { LocalFramedAssetCache, loadLocalFramedAsset } from "./framed-asset-cache.ts";
 
 export const MAX_ASSET_JOBS = 16;
 export interface AssetJobTicket { readonly id: string; readonly generation: number }
@@ -17,8 +18,7 @@ interface Pending {
 /** Owns one private cache/receiver. A cancelled active job retains its reservation until settlement. */
 export class LocalAssetJobs {
     #catalog: AssetCatalog;
-    #cache: LocalAssetCache;
-    #receiver: AssetReceiver;
+    #load: (id:string,path:string,signal:AbortSignal)=>Promise<AssetJobResult>;
     #sources = new Map<string, string>();
     #jobs = new Map<string, Pending>();
     #queue: Pending[] = [];
@@ -29,7 +29,8 @@ export class LocalAssetJobs {
     #maxJobs: number;
     #maxBytes: number;
 
-    constructor(root: string, catalog: AssetCatalog, sources: ReadonlyMap<string, string>, maxJobs = MAX_ASSET_JOBS, maxBytes = MAX_TRANSFER_BYTES) {
+    constructor(root: string, catalog: AssetCatalog, sources: ReadonlyMap<string, string>, maxJobs = MAX_ASSET_JOBS, maxBytes = MAX_TRANSFER_BYTES,
+        framingEpoch?:number) {
         if (!Number.isSafeInteger(maxJobs) || maxJobs < 1 || maxJobs > MAX_ASSET_JOBS ||
             !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_TRANSFER_BYTES) throw new Error("asset job policy rejected");
         const specs = catalog.entries();
@@ -40,8 +41,13 @@ export class LocalAssetJobs {
             this.#sources.set(id, path);
         }
         this.#catalog = catalog;
-        this.#cache = new LocalAssetCache(root, catalog);
-        this.#receiver = new AssetReceiver(catalog);
+        if(framingEpoch===undefined) {
+            const cache=new LocalAssetCache(root,catalog),receiver=new AssetReceiver(catalog);
+            this.#load=(id,path,signal)=>loadLocalAsset(catalog,cache,receiver,id,path,signal);
+        } else {
+            const owner=new LocalFramedAssetCache(root,catalog,framingEpoch);
+            this.#load=(id,path,signal)=>loadLocalFramedAsset(catalog,owner,id,path,signal);
+        }
         this.#maxJobs = maxJobs;
         this.#maxBytes = maxBytes;
     }
@@ -104,8 +110,7 @@ export class LocalAssetJobs {
 
     async #run(job: Pending): Promise<void> {
         try {
-            const result = await loadLocalAsset(this.#catalog, this.#cache, this.#receiver,
-                job.ticket.id, this.#sources.get(job.ticket.id)!, job.controller.signal);
+            const result = await this.#load(job.ticket.id, this.#sources.get(job.ticket.id)!, job.controller.signal);
             job.controller.signal.throwIfAborted();
             job.resolve(result);
         } catch (error) { job.reject(error); }
