@@ -24,3 +24,6 @@
 @media(max-width:1050px){.atlas-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:640px){.atlas-head{display:block}.atlas-head p{margin-top:10px}.atlas-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.atlas-card{grid-template-rows:70px auto auto 1fr;padding:12px 10px}.atlas-card svg{height:70px}.atlas-card:last-child{grid-column:1/-1}.atlas-target{scroll-margin-top:150px}}@media(max-width:350px){.atlas-grid{grid-template-columns:1fr}.atlas-card:last-child{grid-column:auto}}
 @media(prefers-reduced-motion:reduce){.atlas-sweep{animation:none!important}.atlas-card,.atlas-card svg{transition:none!important}.atlas-card:hover,.atlas-card:focus-visible,.atlas-card:hover svg,.atlas-card:focus-visible svg{transform:none!important}}
 
+/* Viewport-aware decorative motion; no display hiding or layout changes. */
+.motion-offscreen,.motion-offscreen *,.motion-offscreen::before,.motion-offscreen::after,.motion-offscreen *::before,.motion-offscreen *::after{animation-play-state:paused!important}
+
