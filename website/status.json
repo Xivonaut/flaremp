@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-26T11:37:10Z",
+  "updated": "2026-11-26T12:31:34Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 168,
   "localTestsContext": "historical prior revision",
@@ -9,7 +9,11 @@
     "skipped": 1,
     "scope": "Node 24 local SDK/runtime/integrity/asset verification; the native Rust staging activation was skipped because the Rust compiler/binary was unavailable."
   },
-  "verification": "At core revision 66b84f7, 89 of 90 local Node tests passed and one native Rust staging activation was intentionally skipped without a native binary. The new known-catalog cache capacity policy is a local fixture only. Native CI requires signed staging and the freshly built binary. The 168 Rust and 23 Node results belong to prior revision a48dea1 and are historical, not fresh verification. Exact-commit workflow run 45806865531 failed all four independent matrix jobs; no milestone is verified.",
+  "verification": "Reobserved unchanged core revision 66b84f7 and CI on 2026-11-26. The roadmap reports 89 of 90 local Node tests passed and one native Rust staging activation was intentionally skipped without a native binary. The known-catalog cache capacity policy is a local fixture only. Native CI requires signed staging and the freshly built binary. The 168 Rust and 23 Node results belong to prior revision a48dea1 and are historical, not fresh verification. Exact-commit workflow run 45806865531 still records all four independent matrix jobs failed; no milestone is verified.",
+  "latestIncrement": {
+    "key": "cache-capacity",
+    "sourceCommit": "66b84f761d3a74f4aba7952ee289d8dca6a82f1f"
+  },
   "milestones": [
     {
       "id": "M01",
