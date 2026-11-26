@@ -211,6 +211,10 @@ flowchart TD
 
 **Decision:** expose a current-ticket-only immutable missing-offset snapshot (max 128), and pair a privately copied verified source with a trusted local epoch and ticket scope. Validate complete sorted distinct offset lists against the source before emitting the prefix fitting an exact encoded byte budget (max 256 KiB). Keep retry and scheduling caller-driven. **Acceptance:** exact header-inclusive cap including short tails; stale/foreign/finished ticket rejection, invalid suffix rejection even under insufficient budget, independent output copies, maximum asset boundary, original local four-transfer profile with omitted frames and exact recovery. **Consequences:** a bounded local source and output, not an authenticated request, aggregate global budget, real network scheduler or automatic retry. See [asset fixture](asset-streaming.md).
 
+## ADR-048 — Serialized local framed cache owner
+
+**Decision:** compose a private framed receiver and verified disk cache against one operator catalog in an explicit idle/checking/receiving/publishing owner. Check cache first, reserve one transfer only on a genuine miss, fence all chunk/finish/cancel calls by exact local ticket, preserve incomplete progress, and release state on terminal failure. Serialize through async cache cleanup/publication; no result before verified publication or independently revalidated hit. **Acceptance:** exact cold/warm content; stale and concurrent operations; malformed/incomplete vs terminal conflict and digest failure; cancellation; corrupt existing entries and intervening publishers; original local profile. **Consequences:** local data-only single-owner path, at most 2 MiB transfer reservation, no global locking/network transport/native association or filesystem crash durability. See [asset fixture](asset-streaming.md).
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

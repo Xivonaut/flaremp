@@ -11,6 +11,7 @@ import { LocalAssetDemand, MAX_ASSET_DEMANDS } from "./asset-demand.ts";
 import { LocalAssetScene } from "./asset-scene.ts";
 import { LocalAssetVisibility, MAX_VISIBILITY_STARTS } from "./asset-visibility.ts";
 import { ASSET_CHUNK_HEADER_BYTES, MAX_ASSET_FRAME_BYTES, MAX_ASSET_BATCH_BYTES, encodeAssetChunkFrame, decodeAssetChunkFrame, LocalFramedAssetReceiver, LocalAssetFrameSource } from "./asset-frame.ts";
+import { LocalFramedAssetCache } from "./framed-asset-cache.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -268,6 +269,141 @@ test("maximum-size source and missing snapshot remain bounded across explicit ro
     assert.equal(count,128);
     assert.deepEqual(receiver.finish(ticket).bytes(),bytes);
     assert.deepEqual(receiver.stats(),{active:0,reservedBytes:0});
+});
+
+test("framed cache publishes complete verified bytes then serves independent warm hits", async t => {
+    const {item,bytes,catalog,cacheRoot,cache}=await setup(t);
+    const owner=new LocalFramedAssetCache(cacheRoot,catalog,3);
+    const opened=await owner.open(item.id);
+    assert.equal(opened.kind,"transfer");
+    if(opened.kind!=="transfer") throw new Error("expected transfer");
+    const ticket=opened.ticket;
+    const sender=new LocalAssetFrameSource(new VerifiedAsset(item,bytes),owner.epoch,ticket);
+    const frames=sender.batch(owner.missingOffsets(ticket),MAX_ASSET_BATCH_BYTES).frames;
+    for(const frame of frames.slice(1).reverse()) owner.receive(ticket,frame);
+    assert.equal(owner.receive(ticket,frames[1]),"duplicate");
+    await assert.rejects(owner.finish(ticket),/incomplete/);
+    assert.deepEqual(owner.stats(),{phase:"receiving",active:1,reservedBytes:bytes.length});
+    assert.equal((await cache.audit()).verifiedBytes,0);
+    assert.deepEqual(owner.missingOffsets(ticket),[0]);
+    owner.receive(ticket,sender.batch(owner.missingOffsets(ticket),MAX_ASSET_BATCH_BYTES).frames[0]);
+    const result=await owner.finish(ticket);
+    assert.equal(result.status,"stored");
+    assert.deepEqual(result.bytes,bytes);
+    result.bytes.fill(0);
+    assert.deepEqual(owner.stats(),{phase:"idle",active:0,reservedBytes:0});
+    await assert.rejects(owner.finish(ticket),/stale/);
+    const warm=await owner.open(item.id);
+    assert.deepEqual(warm,{kind:"cache",bytes});
+    if(warm.kind!=="cache") throw new Error("expected cache hit");
+    warm.bytes.fill(0);
+    assert.deepEqual(await owner.open(item.id),{kind:"cache",bytes});
+});
+
+test("framed cache fences concurrent and stale operations and permits explicit retry", async t=>{
+    const {item,bytes,catalog,cacheRoot}=await setup(t);
+    const owner=new LocalFramedAssetCache(cacheRoot,catalog,7);
+    const pending=owner.open(item.id);
+    assert.equal(owner.stats().phase,"checking");
+    await assert.rejects(owner.open(item.id),/busy/);
+    const opened=await pending;
+    if(opened.kind!=="transfer") throw new Error("expected transfer");
+    const old=opened.ticket;
+    assert.equal(owner.cancel({...old}),false);
+    assert.equal(owner.cancel(old),true);
+    const fresh=await owner.open(item.id);
+    if(fresh.kind!=="transfer") throw new Error("expected transfer");
+    assert.throws(()=>owner.missingOffsets(old),/stale/);
+    assert.throws(()=>owner.receive(old,Buffer.alloc(0)),/stale/);
+    assert.throws(()=>owner.receive(fresh.ticket,Buffer.alloc(0)),/length/);
+    assert.equal(owner.stats().active,1);
+    const sender=new LocalAssetFrameSource(new VerifiedAsset(item,bytes),7,fresh.ticket);
+    for(const frame of sender.batch(owner.missingOffsets(fresh.ticket),MAX_ASSET_BATCH_BYTES).frames) owner.receive(fresh.ticket,frame);
+    const finishing=owner.finish(fresh.ticket);
+    assert.equal(owner.stats().phase,"publishing");
+    await assert.rejects(owner.open(item.id),/busy/);
+    assert.equal(owner.cancel(fresh.ticket),false);
+    assert.deepEqual((await finishing).bytes,bytes);
+    assert.equal(owner.stats().phase,"idle");
+});
+
+test("framed cache never publishes conflicts or digest mismatches and rejects corrupted cache hits", async t=>{
+    const {item,bytes,catalog,cacheRoot,cache}=await setup(t);
+    const owner=new LocalFramedAssetCache(cacheRoot,catalog,9);
+    const begin=async()=>{
+        const opened=await owner.open(item.id);
+        if(opened.kind!=="transfer") throw new Error("expected transfer");
+        return opened.ticket;
+    };
+    const frame=(ticket:ReturnType<AssetReceiver["begin"]>,offset:number,payload:Buffer)=>
+        encodeAssetChunkFrame({epoch:9,...ticket,offset,bytes:payload});
+    const old=await begin();
+    const first=bytes.subarray(0,CHUNK_BYTES);
+    owner.receive(old,frame(old,0,first));
+    assert.throws(()=>owner.receive(old,frame(old,0,data(CHUNK_BYTES,1))),/conflicting/);
+    assert.deepEqual(owner.stats(),{phase:"idle",active:0,reservedBytes:0});
+    const incorrect=await begin();
+    for(const [offset,chunk] of parts(data(bytes.length,1))) owner.receive(incorrect,frame(incorrect,offset,chunk));
+    await assert.rejects(owner.finish(incorrect),/integrity/);
+    assert.equal((await cache.audit()).verifiedBytes,0);
+    assert.equal(owner.stats().phase,"idle");
+    const correct=await begin();
+    for(const [offset,chunk] of parts(bytes)) owner.receive(correct,frame(correct,offset,chunk));
+    await owner.finish(correct);
+    const path=join(cacheRoot,`sha256-${item.sha256}.bin`);
+    await writeFile(path,data(bytes.length,2));
+    await assert.rejects(owner.open(item.id),/integrity/);
+    assert.deepEqual(await readFile(path),data(bytes.length,2));
+    assert.deepEqual(owner.stats(),{phase:"idle",active:0,reservedBytes:0});
+});
+
+test("framed cache aborts checking or publication without retained reservations", async t=>{
+    const {item,bytes,catalog,cacheRoot,cache}=await setup(t);
+    const owner=new LocalFramedAssetCache(cacheRoot,catalog,10);
+    const checking=new AbortController();
+    const pending=owner.open(item.id,checking.signal);
+    checking.abort(new Error("cancel check"));
+    await assert.rejects(pending,/cancel check/);
+    assert.equal(owner.stats().phase,"idle");
+    const opened=await owner.open(item.id);
+    if(opened.kind!=="transfer") throw new Error("expected transfer");
+    const sender=new LocalAssetFrameSource(new VerifiedAsset(item,bytes),10,opened.ticket);
+    for(const frame of sender.batch(owner.missingOffsets(opened.ticket),MAX_ASSET_BATCH_BYTES).frames) owner.receive(opened.ticket,frame);
+    const publishing=new AbortController();
+    const result=owner.finish(opened.ticket,publishing.signal);
+    publishing.abort(new Error("cancel publication"));
+    await assert.rejects(result,/cancel publication/);
+    assert.deepEqual(owner.stats(),{phase:"idle",active:0,reservedBytes:0});
+    assert.equal((await cache.audit()).verifiedBytes,0);
+    const fresh=await owner.open(item.id);
+    if(fresh.kind!=="transfer") throw new Error("expected transfer");
+    const aborted=new AbortController();aborted.abort(new Error("cancel early"));
+    await assert.rejects(owner.finish(fresh.ticket,aborted.signal),/cancel early/);
+    assert.deepEqual(owner.stats(),{phase:"idle",active:0,reservedBytes:0});
+});
+
+test("framed cache handles intervening publishers without replacing existing content", async t=>{
+    const {item,bytes,catalog,cacheRoot,cache}=await setup(t);
+    const owner=new LocalFramedAssetCache(cacheRoot,catalog,11);
+    const prepare=async()=>{
+        const opened=await owner.open(item.id);
+        if(opened.kind!=="transfer") throw new Error("expected transfer");
+        const sender=new LocalAssetFrameSource(new VerifiedAsset(item,bytes),11,opened.ticket);
+        for(const frame of sender.batch(owner.missingOffsets(opened.ticket),MAX_ASSET_BATCH_BYTES).frames) owner.receive(opened.ticket,frame);
+        return opened.ticket;
+    };
+    const ticket=await prepare();
+    const path=join(cacheRoot,`sha256-${item.sha256}.bin`);
+    const corrupt=data(bytes.length,2);
+    await writeFile(path,corrupt,{flag:"wx"});
+    await assert.rejects(owner.finish(ticket),/integrity/);
+    assert.deepEqual(await readFile(path),corrupt);
+    assert.deepEqual(owner.stats(),{phase:"idle",active:0,reservedBytes:0});
+    await rm(path); // only this test's own deliberately corrupt fixture
+    const fresh=await prepare();
+    assert.equal(await cache.put(item.id,new VerifiedAsset(item,bytes)),"stored");
+    assert.deepEqual(await owner.finish(fresh),{status:"hit",bytes});
+    assert.equal(owner.stats().phase,"idle");
 });
 
 test("out-of-order exact chunks, identical duplicates and defensive copies", () => {

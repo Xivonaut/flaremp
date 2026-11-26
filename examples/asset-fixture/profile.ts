@@ -11,6 +11,7 @@ import { LocalAssetDemand } from "../../sdk/fixture/asset-demand.ts";
 import { LocalAssetScene } from "../../sdk/fixture/asset-scene.ts";
 import { LocalAssetVisibility } from "../../sdk/fixture/asset-visibility.ts";
 import { LocalFramedAssetReceiver, LocalAssetFrameSource, MAX_ASSET_FRAME_BYTES, encodeAssetChunkFrame } from "../../sdk/fixture/asset-frame.ts";
+import { LocalFramedAssetCache } from "../../sdk/fixture/framed-asset-cache.ts";
 
 const root = await mkdtemp(join(tmpdir(),"flare-asset-profile-"));
 const assetCount = 8;
@@ -259,4 +260,45 @@ try {
     assert.equal(encodedBytes-omittedBytes,uniqueFrameBytes);
     assert.deepEqual(paced.stats(),{active:0,reservedBytes:0});
     console.log(`asset_budgeted_batches assets=${assetCount} first_frames=${firstFrames} omitted=${omitted} recovered=${recovered} generated_bytes=${encodedBytes} omitted_bytes=${omittedBytes} delivered_bytes=${encodedBytes-omittedBytes} cap_bytes=${budget} peak_batch_bytes=${peakBatch} peak_receiver_reserved_bytes=${peakReserved} batches=${batchTimes.length} local_p50_ms=${percentile(batchTimes,50)} local_p95_ms=${percentile(batchTimes,95)} local_p99_ms=${percentile(batchTimes,99)}`);
+    const framedCacheRoot=join(root,"framed-cache");
+    await mkdir(framedCacheRoot);
+    const integrated=new LocalFramedAssetCache(framedCacheRoot,catalog,3);
+    const integratedCold:number[]=[], integratedWarm:number[]=[];
+    let cacheFrames=0,cacheFrameBytes=0,stored=0,warmHits=0;
+    for(const spec of specs) {
+        const bytes=await readFile(join(source,`${spec.id}.bin`));
+        const start=performance.now();
+        const opened=await integrated.open(spec.id);
+        if(opened.kind!=="transfer") throw new Error("expected fresh framed cache miss");
+        const sender=new LocalAssetFrameSource(new VerifiedAsset(spec,bytes),integrated.epoch,opened.ticket);
+        for(let step=0;step<128 && integrated.missingOffsets(opened.ticket).length>0;step++) {
+            const batch=sender.batch(integrated.missingOffsets(opened.ticket),budget);
+            assert.ok(batch.frames.length>0 && batch.encodedBytes<=budget);
+            for(const frame of [...batch.frames].reverse()) integrated.receive(opened.ticket,frame);
+            cacheFrames+=batch.frames.length;cacheFrameBytes+=batch.encodedBytes;
+        }
+        const result=await integrated.finish(opened.ticket);
+        assert.equal(result.status,"stored");stored++;
+        assert.deepEqual(result.bytes,bytes);
+        integratedCold.push(performance.now()-start);
+    }
+    const warmOwner=new LocalFramedAssetCache(framedCacheRoot,catalog,4);
+    for(let round=0;round<warmRepeats;round++) {
+        for(const spec of specs) {
+            const start=performance.now();
+            const opened=await warmOwner.open(spec.id);
+            assert.equal(opened.kind,"cache");
+            if(opened.kind!=="cache") throw new Error("expected framed cache hit");
+            assert.equal(createHash("sha256").update(opened.bytes).digest("hex"),spec.sha256);
+            integratedWarm.push(performance.now()-start);
+            warmHits++;
+        }
+    }
+    const integratedAudit=await new LocalAssetCache(framedCacheRoot,catalog).audit();
+    assert.equal(integratedAudit.verifiedBytes,catalog.declaredBytes);
+    assert.deepEqual(integrated.stats(),{phase:"idle",active:0,reservedBytes:0});
+    assert.deepEqual(warmOwner.stats(),{phase:"idle",active:0,reservedBytes:0});
+    assert.equal(cacheFrames,256);
+    assert.equal(cacheFrameBytes,uniqueFrameBytes);
+    console.log(`asset_framed_cache stored=${stored} warm_hits=${warmHits} cold_frames=${cacheFrames} cold_encoded_bytes=${cacheFrameBytes} verified_bytes=${integratedAudit.verifiedBytes} cold_p50_ms=${percentile(integratedCold,50)} cold_p95_ms=${percentile(integratedCold,95)} cold_p99_ms=${percentile(integratedCold,99)} warm_p50_ms=${percentile(integratedWarm,50)} warm_p95_ms=${percentile(integratedWarm,95)} warm_p99_ms=${percentile(integratedWarm,99)}`);
 } finally { await rm(root,{recursive:true,force:true}); }
