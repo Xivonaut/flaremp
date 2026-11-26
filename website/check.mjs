@@ -615,8 +615,21 @@ test('signal journey has three original concept scenes, a native timeline, and s
   assert.match(html,/Original concept · not gameplay/);assert.match(html,/no network measurement/);assert.match(html,/Not a live mesh or production service/);
   assert.match(css,/\.signal-screen\{display:grid;gap:12px\}/);assert.match(css,/\.js:not\(\.pause-motion\) \.signal-stage\{position:relative;min-height:245vh/);
   assert.match(css,/animation-range:contain 0% contain 100%/);assert.match(css,/@keyframes signal-camera/);
-  assert.match(css,/prefers-reduced-motion:no-preference\) and \(min-height:640px\)/);
+  assert.match(css,/prefers-reduced-motion:no-preference\) and \(min-height:700px\) and \(min-width:360px\)/);
   assert.match(css,/clip-path:circle\(0% at 72% 51%\)/);assert.match(html,/href="#signal-details"/);assert.match(html,/id="signal-details" tabindex="-1"/);
+});
+
+test('cinematic reel adds noninteractive chapter progress and preserves mobile clearance',()=>{
+  const rail=html.match(/<div class="signal-progress" aria-hidden="true">([\s\S]*?)<\/div>/)?.[1];assert.ok(rail);
+  assert.deepEqual([...rail.matchAll(/<b>([^<]+)<\/b><i><\/i>/g)].map(m=>m[1]),['01 · Client','02 · Streaming','03 · World']);
+  assert.doesNotMatch(rail,/<(?:a|button|input)|tabindex/);
+  assert.match(css,/\.signal-progress\{display:none\}/);
+  assert.match(css,/grid-template-rows:minmax\(0,1fr\) auto;gap:8px/);
+  assert.match(css,/\.signal-progress\{display:grid;grid-area:2\/1;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
+  assert.match(css,/animation-range:contain var\(--reel-from\) contain var\(--reel-to\)/);
+  assert.match(css,/--reel-from:0%;--reel-to:32%/);assert.match(css,/--reel-from:32%;--reel-to:68%/);assert.match(css,/--reel-from:68%;--reel-to:100%/);
+  assert.match(css,/max-width:800px\)\{\.js:not\(\.pause-motion\) \.signal-screen\{top:78px;height:min\(calc\(100svh - 90px\),600px\)/);
+  assert.match(css,/@keyframes signal-copy-arrive\{from\{transform:translateY\(14px\) scale\(\.97\)\}to\{transform:none\}\}/);
 });
 
 test('hero hologram retains original artwork, concept labelling and camera motion fallback',()=>{

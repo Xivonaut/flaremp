@@ -222,22 +222,34 @@ nav .brand{font-size:28px;color:#fff;text-shadow:0 0 20px #ff80a445}
 @media(max-width:700px){.signal-journey{margin:40px 0}.signal-slide{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto;align-content:center;min-height:415px;padding:22px;gap:12px}.signal-art{grid-column:1;grid-row:1;height:min(36svh,250px);margin:-8px -14px 0;align-items:center}.signal-art svg{width:100%;max-height:100%;max-width:480px}.signal-copy{grid-column:1;grid-row:2}.signal-copy h4{font-size:clamp(34px,9vw,56px);margin:10px 0}.signal-copy p{font-size:16px;margin:8px 0}.signal-note{margin-top:9px;font-size:12px}.signal-tag{font-size:11px}}
 /* Sticky frames are opt-in only when native scroll-linked animation is available. */
 @supports(animation-timeline:view()){
- @media(prefers-reduced-motion:no-preference) and (min-height:640px){
+ @media(prefers-reduced-motion:no-preference) and (min-height:700px) and (min-width:360px){
   .js:not(.pause-motion) .signal-stage{position:relative;min-height:245vh;view-timeline-name:--signal-journey;view-timeline-axis:block;view-timeline-inset:0}
-  .js:not(.pause-motion) .signal-screen{position:sticky;top:90px;height:min(78svh,700px);min-height:440px;display:grid;grid-template-columns:1fr;grid-template-rows:1fr;gap:0;isolation:isolate}
+  .js:not(.pause-motion) .signal-screen{position:sticky;top:90px;height:min(78svh,calc(100svh - 104px),700px);min-height:440px;display:grid;grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) auto;gap:8px;isolation:isolate}
   .js:not(.pause-motion) .signal-slide{grid-area:1/1;min-height:0;animation-timeline:--signal-journey;animation-range:contain 0% contain 100%;animation-fill-mode:both;animation-timing-function:linear}
   .js:not(.pause-motion) .signal-player{animation-name:signal-first}.js:not(.pause-motion) .signal-stream{animation-name:signal-middle}.js:not(.pause-motion) .signal-world{animation-name:signal-last}
   .js:not(.pause-motion) .signal-art{animation:signal-camera linear both;animation-timeline:--signal-journey;animation-range:contain 0% contain 100%}
   .js:not(.pause-motion) .signal-stream .signal-art{animation-range:contain 25% contain 70%}.js:not(.pause-motion) .signal-world .signal-art{animation-range:contain 62% contain 100%}.js:not(.pause-motion) .signal-player .signal-art{animation-range:contain 0% contain 35%}
-  .js:not(.pause-motion) .signal-progress{display:block;position:absolute;z-index:5;left:clamp(18px,3vw,38px);right:clamp(18px,3vw,38px);bottom:12px;height:3px;border-radius:5px;background:#ffffff35;overflow:hidden;pointer-events:none}.js:not(.pause-motion) .signal-progress i{display:block;width:100%;height:100%;transform-origin:left center;background:linear-gradient(90deg,#ff9bbc,#74f9dd,#c6adff);animation:signal-progress linear both;animation-timeline:--signal-journey;animation-range:contain 0% contain 100%}
+  .js:not(.pause-motion) .signal-copy{animation:signal-copy-arrive linear both;animation-timeline:--signal-journey}
+  .js:not(.pause-motion) .signal-player .signal-copy{animation-range:contain 0% contain 14%}
+  .js:not(.pause-motion) .signal-stream .signal-copy{animation-range:contain 24% contain 42%}
+  .js:not(.pause-motion) .signal-world .signal-copy{animation-range:contain 60% contain 80%}
+  .js:not(.pause-motion) .signal-progress{display:grid;grid-area:2/1;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(6px,1.5vw,16px);padding:10px 12px 12px;border:1px solid #ffffff21;border-radius:12px;background:#14172a;pointer-events:none}
+  .signal-reel-stop{position:relative;min-width:0;display:grid;gap:6px;color:#ff9bbc;--reel-from:0%;--reel-to:32%}
+  .signal-reel-stop:nth-child(2){color:#74f9dd;--reel-from:32%;--reel-to:68%}
+  .signal-reel-stop:nth-child(3){color:#c6adff;--reel-from:68%;--reel-to:100%}
+  .signal-reel-stop b{font-size:clamp(.65rem,1.4vw,.83rem);line-height:1.2;overflow-wrap:anywhere}
+  .signal-reel-stop::after{content:"";height:3px;border-radius:6px;background:#ffffff25;grid-row:2;grid-column:1}
+  .js:not(.pause-motion) .signal-progress i{position:relative;z-index:1;display:block;grid-row:2;grid-column:1;width:100%;height:3px;border-radius:6px;transform-origin:left center;background:currentColor;box-shadow:0 0 12px currentColor;animation:signal-progress linear both;animation-timeline:--signal-journey;animation-range:contain var(--reel-from) contain var(--reel-to)}
  }
- @media(prefers-reduced-motion:no-preference) and (min-height:640px) and (max-width:700px){.js:not(.pause-motion) .signal-stage{min-height:226vh}.js:not(.pause-motion) .signal-screen{top:5vh;height:min(85svh,600px);min-height:0}.js:not(.pause-motion) .signal-slide{gap:8px;padding-bottom:28px}.js:not(.pause-motion) .signal-art{height:min(35svh,230px)}}
+ @media(prefers-reduced-motion:no-preference) and (min-height:700px) and (min-width:360px) and (max-width:800px){.js:not(.pause-motion) .signal-screen{top:78px;height:min(calc(100svh - 90px),600px);min-height:0}}
+ @media(prefers-reduced-motion:no-preference) and (min-height:700px) and (min-width:360px) and (max-width:700px){.js:not(.pause-motion) .signal-stage{min-height:226vh}.js:not(.pause-motion) .signal-slide{gap:8px;padding:18px}.js:not(.pause-motion) .signal-art{height:min(30svh,218px)}}
 }
 @keyframes signal-first{0%,27%{opacity:1;transform:scale(1)}37%,100%{opacity:0;transform:scale(1.06)}}
 @keyframes signal-middle{0%,24%{opacity:0;transform:scale(.94);clip-path:circle(0% at 72% 51%)}27%{opacity:1;clip-path:circle(8% at 72% 51%)}36%,61%{opacity:1;transform:scale(1);clip-path:circle(150% at 72% 51%)}74%,100%{opacity:0;transform:scale(1.06);clip-path:circle(150% at 72% 51%)}}
 @keyframes signal-last{0%,60%{opacity:0;transform:scale(.94);clip-path:circle(0% at 72% 51%)}64%{opacity:1;clip-path:circle(9% at 72% 51%)}73%,100%{opacity:1;transform:scale(1);clip-path:circle(150% at 72% 51%)}}
 @keyframes signal-camera{0%{transform:scale(.78) translateX(4%) rotate(-4deg)}55%{transform:scale(1.05) translateX(0) rotate(0)}100%{transform:scale(1.58) translateX(-4%) rotate(3deg)}}
 @keyframes signal-progress{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes signal-copy-arrive{from{transform:translateY(14px) scale(.97)}to{transform:none}}
 
 /* Hero: original living hologram, synchronized with the cinematic camera. */
 .hero-hologram{position:absolute;z-index:0;right:2%;top:9%;width:min(47vw,680px);height:82%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;align-items:center;pointer-events:none;transform-origin:62% 50%;transform:translateY(calc(var(--camera-progress)*-58px)) scale(calc(1 + var(--camera-progress)*.27));opacity:calc(.8 + var(--camera-progress)*.2);isolation:isolate}
