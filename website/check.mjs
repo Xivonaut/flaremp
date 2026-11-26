@@ -78,7 +78,7 @@ function simulate({failure=false,reduced=false,data=snapshot}={}){
     setAttribute(k,v){this.attrs[k]=v}
     addEventListener(k,fn){this.events[k]=fn}
   }
-  const ids=Object.fromEntries(['#release-evidence','#motion-toggle','#tick-journey','#tick-caption','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#job-stage','#job-caption','#job-worker-label','#job-reserved','#job-count','#job-result','#demand-stage','#demand-group','#demand-count','#demand-delivery','#demand-result','#demand-caption','#residency-stage','#residency-count','#residency-bytes','#residency-caption','#visibility-stage','#visibility-count','#visibility-revision','#visibility-caption','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#soak-concept','#soak-stage','#soak-caption','#soak-p99','#soak-max','#soak-overruns','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
+  const ids=Object.fromEntries(['#build-brief-readout','#release-evidence','#motion-toggle','#tick-journey','#tick-caption','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#job-stage','#job-caption','#job-worker-label','#job-reserved','#job-count','#job-result','#demand-stage','#demand-group','#demand-count','#demand-delivery','#demand-result','#demand-caption','#residency-stage','#residency-count','#residency-bytes','#residency-caption','#visibility-stage','#visibility-count','#visibility-revision','#visibility-caption','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#soak-concept','#soak-stage','#soak-caption','#soak-p99','#soak-max','#soak-overruns','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
   const buttons=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
   const tickSteps=['intent','validate','replicate','present'].map(d=>Object.assign(new Element('button'),{dataset:{tickStep:d}}));
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
@@ -129,6 +129,16 @@ test('unavailable snapshot does not report fictional status; system motion prefe
   const {ids}=simulate({failure:true,reduced:true});await flush();
   assert.match(ids['#status'].children[0].textContent,/unavailable/);
   assert.equal(ids['#motion-toggle'].disabled,true);
+});
+
+test('intro build brief separates saved local checks, exact CI and verified milestones',async()=>{
+  const brief=ids=>ids['#build-brief-readout'].children;
+  const values=ids=>brief(ids)[1].children.map(x=>x.children[1].children[0].textContent);
+  const {ids}=simulate();await flush();assert.deepEqual(values(ids),['85 / 86 passed','0 / 4 successful','0 / 15']);assert.equal(brief(ids)[0].children[1].attrs.datetime,snapshot.updated);assert.ok(brief(ids)[0].children[3].href.endsWith(snapshot.coreCommit));assert.equal(brief(ids)[1].children[1].dataset.result,'blocked');assert.match(brief(ids)[1].children[0].children[1].children[1].textContent,/1 skipped · not native acceptance/);
+  const {ids:stale}=simulate({data:{...snapshot,coreCi:{...snapshot.coreCi,matrix:{...snapshot.coreCi.matrix,sourceCommit:'0'.repeat(40)}}}});await flush();assert.deepEqual(values(stale),['85 / 86 passed','Not confirmed','0 / 15']);
+  const {ids:bad}=simulate({data:{...snapshot,updated:'2026-02-31T00:00:00Z'}});await flush();assert.deepEqual(values(bad),['Not confirmed','Not confirmed','Not confirmed']);
+  const {ids:contradiction}=simulate({data:{...snapshot,currentNodeTests:{...snapshot.currentNodeTests,passed:86},milestones:snapshot.milestones.map((x,i)=>i===0?{...x,status:'verified'}:x)}});await flush();assert.deepEqual(values(contradiction),['Not confirmed','0 / 4 successful','Not confirmed']);
+  const {ids:failed}=simulate({failure:true});await flush();assert.equal(brief(failed).length,0);assert.match(html,/id="build-brief-readout" aria-live="polite"/);assert.match(html,/Current snapshot not confirmed/);assert.match(html,/Saved observations, not live telemetry or release approval/);assert.match(technologyCss,/\.brief-grid\{grid-template-columns:1fr\}/);
 });
 
 test('interactive interest illustration and local-only performance panel',async()=>{
