@@ -2264,6 +2264,49 @@ test("local presentation lifecycle report counts draining read once and bounds t
     } finally {source.destroy();await session.disconnect();}
 });
 
+test("local presentation policy is fixed across framed reconnect and bounds selection and starts",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const policy={backend:"framed" as const,maxSelected:2,maxStarts:1,maxResidentBytes:200,maxKnownCacheBytes:200};
+    const session=new LocalEntityAssetSession(cache,catalog,sources,entityBindings,policy);
+    policy.maxSelected=64;policy.maxStarts=16;policy.maxResidentBytes=800;policy.maxKnownCacheBytes=800;
+    try {
+        for(const epoch of [1n,2n]) {
+            const connection=session.connect(1n,epoch);
+            const record=encodeLocalFullViewRecord(encodeLocalFullView({epoch,tick:0n,entities:[entity(1n,0,"player"),entity(2n,1),entity(3n,2,"vehicle"),entity(4n,3,"object")]}));
+            await connection.ingest(binarySource(record));
+            assert.deepEqual(connection.applyLatest(),{selected:2,omitted:1,retired:0});
+            const first=connection.step();assert.equal(first.started,1);await first.settled;
+            const second=connection.step();assert.equal(second.started,1);await second.settled;
+            assert.deepEqual(connection.read(2n),bytes[0]);assert.deepEqual(connection.read(3n),bytes[1]);
+            assert.equal(connection.state(4n),undefined);
+            const report=session.stats().owner!.report;
+            assert.equal(report.jobs.backend,"framed");assert.equal(report.residency.residentBytes,200);
+            assert.equal(report.jobs.cacheHits,epoch===1n?0:2);
+            assert.equal(report.jobs.frames?.acceptedFrames,epoch===1n?2:0);
+            await connection.disconnect();
+        }
+        assert.equal(session.lifecycleReport().totals.cacheHits,2);
+    } finally {await session.disconnect();}
+});
+
+test("local presentation policy rejects invalid bounds and framed epoch overflow without acquiring owner",async t=>{
+    const {cache,sources,catalog}=await jobSetup(t);
+    for(const policy of [{maxSelected:0},{maxSelected:65},{maxStarts:17},{maxResidentBytes:0},{maxKnownCacheBytes:-1},{maxKnownCacheBytes:MAX_CATALOG_BYTES+1}])
+        assert.throws(()=>new LocalEntityAssetSession(cache,catalog,sources,entityBindings,policy),/policy rejected/);
+    const framed=new LocalEntityAssetSession(cache,catalog,sources,entityBindings,{backend:"framed",maxKnownCacheBytes:0});
+    const direct=new LocalEntityAssetSession(cache,catalog,sources,entityBindings);
+    try {
+        assert.throws(()=>framed.connect(1n,0x1_0000_0000n),/framed epoch exhausted/);
+        assert.equal(framed.stats().epoch,0n);
+        const handle=framed.connect(1n,0xffff_ffffn);
+        await handle.ingest(binarySource(sessionRecord(0xffff_ffffn,0n,2n)));
+        handle.applyLatest();await handle.step().settled;
+        assert.equal(handle.state(2n),"failed");assert.equal(framed.stats().owner?.report.jobs.cacheCapacityDenied,1);
+        await handle.disconnect();
+        assert.equal(direct.connect(1n,0x1_0000_0000n).epoch,0x1_0000_0000n);
+    } finally {await framed.disconnect();await direct.disconnect();}
+});
+
 const nativeClientFixtureBin=process.env.FLARE_CLIENT_FIXTURE_BIN;
 const requireNativeClientFixture=process.env.FLARE_REQUIRE_NATIVE_CLIENT==="1";
 test("native client accepted full-view export drives verified local resource readiness",{

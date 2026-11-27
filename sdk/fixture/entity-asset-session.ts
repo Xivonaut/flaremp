@@ -1,12 +1,30 @@
 /** Trusted local synthetic presentation lifecycle; no network or game interface. */
 import type { Readable } from "node:stream";
-import { AssetCatalog, MAX_ASSETS } from "./assets.ts";
+import { AssetCatalog, MAX_ASSETS, MAX_CATALOG_BYTES, MAX_TRANSFER_BYTES } from "./assets.ts";
+import { MAX_ASSET_DEMANDS } from "./asset-demand.ts";
+import { MAX_VISIBILITY_STARTS } from "./asset-visibility.ts";
 import { LocalEntityAssets, type EntityAssetBindings } from "./entity-assets.ts";
 import { readLocalFullViewStream, type LocalViewStreamPolicy } from "./entity-view-stream.ts";
 import { AssetTimingWindow, saturatingAdd } from "./asset-metrics.ts";
 
 type SessionState="disconnected"|"connected"|"faulted"|"draining";
 type ReadReport=Awaited<ReturnType<typeof readLocalFullViewStream>>;
+export interface LocalPresentationPolicy {
+    readonly backend?:"direct"|"framed";
+    readonly maxSelected?:number;
+    readonly maxStarts?:number;
+    readonly maxResidentBytes?:number;
+    readonly maxKnownCacheBytes?:number;
+}
+function normalizePolicy(policy:LocalPresentationPolicy) {
+    const {backend="direct",maxSelected=MAX_ASSET_DEMANDS,maxStarts=MAX_VISIBILITY_STARTS,
+        maxResidentBytes=MAX_TRANSFER_BYTES,maxKnownCacheBytes}=policy;
+    const inRange=(value:number,min:number,max:number)=>Number.isSafeInteger(value)&&value>=min&&value<=max;
+    if((backend!=="direct"&&backend!=="framed")||!inRange(maxSelected,1,MAX_ASSET_DEMANDS)||
+        !inRange(maxStarts,1,MAX_VISIBILITY_STARTS)||!inRange(maxResidentBytes,1,MAX_TRANSFER_BYTES)||
+        (maxKnownCacheBytes!==undefined&&!inRange(maxKnownCacheBytes,0,MAX_CATALOG_BYTES))) throw new Error("local presentation policy rejected");
+    return Object.freeze({backend,maxSelected,maxStarts,maxResidentBytes,maxKnownCacheBytes});
+}
 export interface LocalEntityAssetConnection {
     readonly epoch:bigint;
     ingest(source:Readable,policy?:LocalViewStreamPolicy):Promise<ReadReport>;
@@ -24,6 +42,7 @@ export class LocalEntityAssetSession {
     #catalog:AssetCatalog;
     #sources:ReadonlyMap<string,string>;
     #bindings:EntityAssetBindings;
+    #policy:ReturnType<typeof normalizePolicy>;
     #owner:LocalEntityAssets|null=null;
     #connection:symbol|null=null;
     #epoch=0n;
@@ -36,15 +55,19 @@ export class LocalEntityAssetSession {
     #readTime=new AssetTimingWindow();
     #drainTime=new AssetTimingWindow();
 
-    constructor(root:string,catalog:AssetCatalog,sources:ReadonlyMap<string,string>,bindings:EntityAssetBindings) {
+    constructor(root:string,catalog:AssetCatalog,sources:ReadonlyMap<string,string>,bindings:EntityAssetBindings,policy:LocalPresentationPolicy={}) {
         if(sources.size>MAX_ASSETS) throw new Error("local presentation source limit rejected");
+        this.#policy=normalizePolicy(policy);
         this.#root=root;this.#catalog=catalog;this.#sources=new Map(sources);this.#bindings=Object.freeze({...bindings});
     }
 
     connect(own:bigint,epoch:bigint):LocalEntityAssetConnection {
         if(this.#state!=="disconnected") throw new Error("local presentation must drain before connect");
         if(typeof epoch!=="bigint"||epoch<=this.#epoch) throw new Error("local presentation epoch rejected");
-        const owner=new LocalEntityAssets(this.#root,this.#catalog,this.#sources,this.#bindings,own,epoch);
+        const p=this.#policy;
+        if(p.backend==="framed"&&epoch>0xffff_ffffn) throw new Error("local presentation framed epoch exhausted");
+        const owner=new LocalEntityAssets(this.#root,this.#catalog,this.#sources,this.#bindings,own,epoch,
+            p.maxSelected,p.maxStarts,p.maxResidentBytes,p.backend==="framed"?Number(epoch):undefined,p.maxKnownCacheBytes);
         const connection=Symbol("local presentation connection");
         this.#owner=owner;this.#connection=connection;this.#epoch=epoch;this.#state="connected";
         this.#totals.connections=saturatingAdd(this.#totals.connections,1);

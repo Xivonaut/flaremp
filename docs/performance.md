@@ -489,3 +489,7 @@ The same three original 512-entity lifecycle cycles passed using scoped handles;
 ### 2026-11-27 — Bounded lifecycle diagnostics (Linux)
 
 Node 24.22.3, three original 512-entity connection cycles: after final drain, aggregate 3 completed reads/38,523 local record bytes, 12 physical jobs including 8 verified warm hits, 6,291,456 physical delivered bytes, zero failed/cancelled jobs and zero remaining owners. Three timing samples each: read P50/P95/P99 1.156/1.846/1.846 ms, already-settled drain 0.079/0.146/0.146 ms. These small local observations are not representative tail-latency benchmarks. Separate 130-cycle regression verifies both timing windows retain exactly 128 samples and aggregate counts remain exact; no network, server tick, native, CPU or RSS acceptance.
+
+### 2026-11-27 — Framed presentation session policy (Linux)
+
+Node 24.22.3, three original 512-entity reconnections with fixed 64 selected/16 starts, 2 MiB logical residency and known-catalog capacity. Each settled 64 members with four physical 512 KiB jobs. First cycle 128 original local asset frames/2,101,632 bytes, two following cycles 8 verified cache hits and no frames, zero final reservations. Individual ingest/apply-to-settlement 53.399/16.105/14.966 ms. Three local observations only; not a tick, wire bandwidth, native engine or RSS benchmark.

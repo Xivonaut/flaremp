@@ -516,7 +516,8 @@ try {
     } finally {await readerOwner.close();}
     const sessionRoot=join(root,"entity-asset-session");await mkdir(sessionRoot);
     const session=new LocalEntityAssetSession(sessionRoot,catalog,new Map(specs.map(s=>[s.id,join(source,`${s.id}.bin`)])),
-        {player:specs[0].id,vehicle:specs[1].id,npc:specs[2].id,object:specs[3].id});
+        {player:specs[0].id,vehicle:specs[1].id,npc:specs[2].id,object:specs[3].id},
+        {backend:"framed",maxSelected:64,maxStarts:16,maxResidentBytes:4*length,maxKnownCacheBytes:4*length});
     try {
         const remote:SyntheticEntity[]=Array.from({length:511},(_,i)=>({id:BigInt(i+2),kind:kinds[i%4],dimension:0,x:i+1,y:0,z:0}));
         for(let cycle=0;cycle<3;cycle++) {
@@ -530,11 +531,12 @@ try {
             const elapsed=performance.now()-start,report=session.stats().owner!.report;
             assert.equal(report.visibility.ready,64);assert.equal(report.jobs.admitted,4);
             assert.equal(report.jobs.localLoads,cycle===0?4:0);assert.equal(report.jobs.cacheHits,cycle===0?0:4);
+            assert.equal(report.jobs.backend,"framed");assert.equal(report.jobs.frames?.acceptedFrames,cycle===0?4*length/CHUNK_BYTES:0);
             assert.equal(report.jobs.current.reservedBytes,0);
             for(let i=offset;i<offset+64;i++) assert.equal(createHash("sha256").update(connection.read(remote[i].id)).digest("hex"),specs[i%4].sha256);
             const drainStart=performance.now();await connection.disconnect();const drainMs=performance.now()-drainStart;
             assert.equal(session.stats().owner,null);
-            console.log(`entity_asset_session epoch=${epoch} ready=64 local_loads=${report.jobs.localLoads} cache_hits=${report.jobs.cacheHits} final_reservations=0 ingest_apply_ms=${elapsed.toFixed(3)} disconnect_ms=${drainMs.toFixed(3)}`);
+            console.log(`entity_asset_session epoch=${epoch} backend=framed ready=64 local_loads=${report.jobs.localLoads} cache_hits=${report.jobs.cacheHits} frames=${report.jobs.frames?.acceptedFrames} encoded_bytes=${report.jobs.frames?.encodedBytes} final_reservations=0 ingest_apply_ms=${elapsed.toFixed(3)} disconnect_ms=${drainMs.toFixed(3)}`);
         }
         const lifecycle=session.lifecycleReport();
         assert.equal(lifecycle.totals.drained,3);assert.equal(lifecycle.totals.readCompleted,3);

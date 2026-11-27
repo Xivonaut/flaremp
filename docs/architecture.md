@@ -291,6 +291,10 @@ flowchart TD
 
 **Decision:** keep aggregate lifecycle counters on the trusted local operator session, not on old owners. Successful complete nonempty batches contribute record/byte counts; unsuccessful reads distinguish failures observed during drain from ordinary faults, not causal attribution. Fold retired owner aggregates after successful close exactly once. Two fixed 128-sample timing windows retain elapsed read/drain durations. Expose frozen schema-1 JSON-compatible report without identities/payloads. **Acceptance:** cold/warm reuse, failed and discarded batch totals, repeated disconnect, failed read during drain, stale disconnect no-op, 130-cycle window cap, original profile and complete suite. **Consequences:** no live native FPS, CPU/RSS/wire measurements, remote access, persistent audit or production analytics.
 
+## ADR-068 — Fixed reconnect presentation policy
+
+**Decision:** normalize and freeze trusted operator session options once; pass the exact selected limits and backend to each fresh local owner. Keep default direct behavior; framed mode maps only exact uint32 epochs into the existing frame receiver, rejecting overflow before state change. **Acceptance:** mutate caller options after construction, verify two reconnects retain selection/start/residency/cache limits, cold/warm framed delivery, invalid bounds and zero cache budget rejection, exact maximum frame epoch versus direct larger epoch, three full 512-entity framed cycles. **Consequences:** local logical resource and known-catalog limits only; no remote policy, wire authentication, actual native streaming, system-wide quota or network measurement.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.
