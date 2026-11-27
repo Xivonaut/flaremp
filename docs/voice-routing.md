@@ -8,6 +8,8 @@
 
 Optional third/fourth constructor arguments cap admitted plans per sender (1–8) and revision (1–1,024). All modes share the budget; a valid request consumes one unit even if no recipient qualifies. Unknown/stale/muted senders cannot allocate budget entries. A valid complete new snapshot resets the counters; invalid snapshots do not. Denied plans return an empty one-use result. `planBudgetStats()` exposes only aggregate per-revision counts and the number of tracked senders (max 128). Pure `route` remains a trusted diagnostic operation, not a media admission path. These are local work-count bounds, not time-based or network byte limits; actual transport admission still needs independent enforcement.
 
+`planFrame(boundSender, mode, encodedBytes)` wraps one admitted recipient plan and accounts a trusted encoded-size observation of 1–1,200 bytes. `consume()` revalidates recipients, charges their count times size against the current revision's fixed fanout budget (optional fifth constructor argument, 1–262,144 bytes), and returns an empty result if the whole fanout exceeds remaining budget. Repeated consume never charges again. `frameBudgetStats()` exposes accounted bytes and admitted/denied frame counts. New accepted snapshots reset accounting; stale/invalid ones do not. The budget models only local synthetic encoded payload copies, not packet headers, retransmissions, actual traffic or fairness; the future transport must derive size from actual encoding, not trust client-supplied metadata.
+
 Local verification (Node 24):
 
 ```sh

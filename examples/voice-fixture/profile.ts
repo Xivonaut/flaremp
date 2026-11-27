@@ -43,4 +43,9 @@ for(const dense of [false,true]) {
     const budget=router.planBudgetStats();
     assert.deepEqual(budget,{admitted:1024,senderDenied:128,revisionDenied:0,identityDenied:0,trackedSenders:128});
     console.log(`voice_fixture_budget layout=${dense?"dense":"distributed"} ${JSON.stringify(budget)}`);
+    router.replace(302n,peers);
+    for(const source of peers) router.planFrame(source,"radio",400).consume();
+    const fanout=router.frameBudgetStats();
+    assert.deepEqual(fanout,{accountedBytes:260400,admittedFrames:93,deniedFrames:35,maxBytes:262144});
+    console.log(`voice_fixture_fanout layout=${dense?"dense":"distributed"} ${JSON.stringify(fanout)}`);
 }

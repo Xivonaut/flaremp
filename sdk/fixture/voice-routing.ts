@@ -3,6 +3,8 @@ export const MAX_VOICE_PARTICIPANTS=128;
 export const MAX_VOICE_RECIPIENTS=32;
 export const MAX_VOICE_PLANS_PER_SENDER=8;
 export const MAX_VOICE_PLANS_PER_REVISION=1024;
+export const MAX_VOICE_FRAME_BYTES=1200;
+export const MAX_VOICE_FANOUT_BYTES_PER_REVISION=256*1024;
 const MAX_U64=(1n<<64n)-1n;
 const MAX_U32=0xffff_ffff;
 const WORLD_LIMIT=20_000;
@@ -18,6 +20,9 @@ export interface LocalVoiceRecipientPlan {
     readonly recipientCount:number;
     /** One local consume attempt; caller-owned, never stored by the router. */
     consume():readonly VoiceIdentity[];
+}
+export interface LocalVoiceFramePlan {
+    consume():Readonly<{recipients:readonly VoiceIdentity[];accountedBytes:number;outcome:"admitted"|"empty"|"budget"|"consumed"}>;
 }
 const u64=(value:unknown):value is bigint=>typeof value==="bigint"&&value>0n&&value<=MAX_U64;
 const u32=(value:unknown):value is number=>typeof value==="number"&&Number.isInteger(value)&&value>=0&&value<=MAX_U32;
@@ -35,14 +40,19 @@ export class LocalVoiceRouter {
     #maxPlansPerRevision:number;
     #planCounts=new Map<bigint,number>();
     #budget={admitted:0,senderDenied:0,revisionDenied:0,identityDenied:0};
-    constructor(radius=30,maxRecipients=MAX_VOICE_RECIPIENTS,maxPlansPerSender=MAX_VOICE_PLANS_PER_SENDER,maxPlansPerRevision=MAX_VOICE_PLANS_PER_REVISION) {
+    #maxFanoutBytes:number;
+    #frameBudget={accountedBytes:0,admittedFrames:0,deniedFrames:0};
+    constructor(radius=30,maxRecipients=MAX_VOICE_RECIPIENTS,maxPlansPerSender=MAX_VOICE_PLANS_PER_SENDER,maxPlansPerRevision=MAX_VOICE_PLANS_PER_REVISION,maxFanoutBytes=MAX_VOICE_FANOUT_BYTES_PER_REVISION) {
         if(!Number.isFinite(radius)||radius<1||radius>100||!Number.isInteger(maxRecipients)||maxRecipients<1||maxRecipients>MAX_VOICE_RECIPIENTS)
             throw new Error("local voice policy rejected");
         if(!Number.isInteger(maxPlansPerSender)||maxPlansPerSender<1||maxPlansPerSender>MAX_VOICE_PLANS_PER_SENDER||
             !Number.isInteger(maxPlansPerRevision)||maxPlansPerRevision<1||maxPlansPerRevision>MAX_VOICE_PLANS_PER_REVISION)
             throw new Error("local voice plan budget rejected");
+        if(!Number.isInteger(maxFanoutBytes)||maxFanoutBytes<1||maxFanoutBytes>MAX_VOICE_FANOUT_BYTES_PER_REVISION)
+            throw new Error("local voice frame budget rejected");
         this.#radiusSquared=radius*radius;this.#maxRecipients=maxRecipients;
         this.#maxPlansPerSender=maxPlansPerSender;this.#maxPlansPerRevision=maxPlansPerRevision;
+        this.#maxFanoutBytes=maxFanoutBytes;
     }
     replace(revision:bigint,participants:readonly VoiceParticipant[]):void {
         if(!u64(revision)||revision<=this.#revision||!Array.isArray(participants)||participants.length>MAX_VOICE_PARTICIPANTS)
@@ -59,6 +69,7 @@ export class LocalVoiceRouter {
         }
         this.#participants=next;this.#revision=revision;
         this.#planCounts.clear();this.#budget={admitted:0,senderDenied:0,revisionDenied:0,identityDenied:0};
+        this.#frameBudget={accountedBytes:0,admittedFrames:0,deniedFrames:0};
     }
     /** Request contains no client-selected recipient, position, membership or privilege. */
     route(sender:VoiceIdentity,mode:VoiceMode):readonly VoiceIdentity[] {
@@ -110,4 +121,25 @@ export class LocalVoiceRouter {
     }
     stats() {return Object.freeze({revision:this.#revision,participants:this.#participants.size});}
     planBudgetStats() {return Object.freeze({...this.#budget,trackedSenders:this.#planCounts.size});}
+    /** Data-only estimate: a trusted encoded-size observation, charged after recipient revalidation. */
+    planFrame(sender:VoiceIdentity,mode:VoiceMode,encodedBytes:number):LocalVoiceFramePlan {
+        if(!Number.isInteger(encodedBytes)||encodedBytes<1||encodedBytes>MAX_VOICE_FRAME_BYTES) throw new Error("local voice frame size rejected");
+        const plan=this.plan(sender,mode);
+        let consumed=false;
+        const empty=(outcome:"empty"|"budget"|"consumed")=>Object.freeze({recipients:Object.freeze([]) as readonly VoiceIdentity[],accountedBytes:0,outcome});
+        return Object.freeze({consume:()=>{
+            if(consumed) return empty("consumed");
+            consumed=true;
+            const recipients=plan.consume();
+            if(recipients.length===0) return empty("empty");
+            const cost=recipients.length*encodedBytes;
+            if(cost>this.#maxFanoutBytes-this.#frameBudget.accountedBytes) {
+                this.#frameBudget.deniedFrames++;
+                return empty("budget");
+            }
+            this.#frameBudget.accountedBytes+=cost;this.#frameBudget.admittedFrames++;
+            return Object.freeze({recipients,accountedBytes:cost,outcome:"admitted" as const});
+        }});
+    }
+    frameBudgetStats() {return Object.freeze({...this.#frameBudget,maxBytes:this.#maxFanoutBytes});}
 }

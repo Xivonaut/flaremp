@@ -112,3 +112,29 @@ test("voice budget rejects invalid configuration and tracks only current admitte
     assert.deepEqual(router.planBudgetStats(),{admitted:128,senderDenied:0,revisionDenied:0,identityDenied:128,trackedSenders:128});
     router.replace(2n,[]);assert.equal(router.planBudgetStats().trackedSenders,0);
 });
+
+test("voice frame fanout accounts exact current recipients, rejects whole over-budget delivery and consumes once",()=>{
+    const router=new LocalVoiceRouter(30,32,8,1024,1000);
+    const peers=[participant(1n),participant(2n),participant(3n)];
+    router.replace(1n,peers);
+    const first=router.planFrame(sender,"proximity",400);const denied=router.planFrame(sender,"proximity",200);
+    assert.equal(first.consume().accountedBytes,800);assert.equal(first.consume().outcome,"consumed");
+    assert.deepEqual(denied.consume(),{recipients:[],accountedBytes:0,outcome:"budget"});
+    assert.equal(router.planFrame(sender,"proximity",100).consume().accountedBytes,200);
+    assert.deepEqual(router.frameBudgetStats(),{accountedBytes:1000,admittedFrames:2,deniedFrames:1,maxBytes:1000});
+    assert.throws(()=>router.replace(2n,[peers[0],peers[0]]),/rejected/);
+    assert.equal(router.frameBudgetStats().accountedBytes,1000);
+});
+
+test("voice frame uses delivery revision budget after revalidation and rejects invalid encoded sizes",()=>{
+    const router=new LocalVoiceRouter(30,32,8,1024,500);
+    const peers=[participant(1n),participant(2n),participant(3n)];router.replace(1n,peers);
+    for(const size of [0,-1,1201,1.5,NaN]) assert.throws(()=>router.planFrame(sender,"proximity",size),/size/);
+    assert.equal(router.planBudgetStats().admitted,0);
+    const plan=router.planFrame(sender,"proximity",300);
+    router.replace(2n,[peers[0],peers[1],{...peers[2],canListen:false}]);
+    assert.deepEqual(plan.consume(),{recipients:[{id:2n,generation:1n}],accountedBytes:300,outcome:"admitted"});
+    assert.equal(router.planFrame(sender,"proximity",300).consume().outcome,"budget");
+    router.replace(3n,peers);assert.equal(router.frameBudgetStats().accountedBytes,0);
+    assert.throws(()=>new LocalVoiceRouter(30,32,8,1024,0),/frame budget/);
+});

@@ -307,6 +307,10 @@ flowchart TD
 
 **Decision:** bound plan admission by trusted snapshot revision and current sender; charge each valid admitted request once across modes even if no recipient qualifies. Reject unknown/stale/muted senders before allocating counters, and over-budget requests before recipient calculation. Only a successful snapshot replacement resets aggregate counts and the at-most-128-entry map. **Acceptance:** cross-mode sender cap, independent aggregate cap, invalid snapshot preserves budget, fresh snapshot resets, unknown identities cannot allocate entries, default 128-participant profile admits 1,024/refuses 128. **Consequences:** local plan work only, not time-based rate control, packet or byte limits, transport authentication, actual media or production admission.
 
+## ADR-072 — Local voice fanout byte accounting
+
+**Decision:** wrap one bounded recipient plan with a trusted encoded-size observation, charge all currently authorized recipients at one-use consumption against current revision's fixed byte cap, refuse whole over-budget fanout. Invalid sizes reject before work allocation; no actual media retained. **Acceptance:** exact cost/boundary, atomic refusal, repeated consumption, invalid snapshot preserves charge, revalidation changes cost, new revision reset, 128-participant original profile. **Consequences:** local logical payload-byte model only, no actual audio, media transport, packet overhead, time-based rate control, fairness or production admission.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.
