@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-27T15:35:40Z",
+  "updated": "2026-11-27T16:26:35Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 168,
   "localTestsContext": "historical prior revision",
@@ -49,7 +49,7 @@
       "id": "M06",
       "title": "World",
       "status": "code",
-      "detail": "Local vehicle/NPC creation, scoped movement leases, despawn, dimension-aware visibility, offline recovery and optional periodic file checkpoints tested; short paced fixture wrote all due revisions. Database persistence, transactional revisions/audit, traffic, weather, population budgets and instance lifecycle remain planned. Website provisioning, membership and retirement sketch is illustrative, not an implemented instance manager."
+      "detail": "Local vehicle/NPC creation, scoped movement leases, despawn, dimension-aware visibility, offline recovery and optional periodic file checkpoints tested; short paced fixture wrote all due revisions. Database persistence, transactional revisions/audit, traffic, weather, population budgets and instance lifecycle remain planned. Website shared-city geometry and exclusive illustrative markers explain visibility only; provisioning, membership and retirement sketch is illustrative, not an implemented instance manager."
     },
     {
       "id": "M07",

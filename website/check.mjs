@@ -308,6 +308,18 @@ test('cinematic dimension portal stays an original local visibility concept',asy
   assert.match(html,/dimension-demo dimension-cinematic/);assert.match(html,/ORIGINAL CONCEPT · NOT A LIVE INSTANCE/);assert.match(html,/PRIVATE EVENT LAYER/);assert.match(html,/PUBLIC CITY LAYER/);
   assert.match(css,/@keyframes dimension-wave/);assert.match(css,/\.dimension-demo\[data-active="b"\] \.dimension-player/);assert.match(css,/\.pause-motion \.dimension-rings i/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.dimension-rings i/);
 });
+test('dimension city uses identical original geometry and mutually exclusive entity marker sets',async()=>{
+  const world=html.split('<article class="studio atlas-target" id="tech-world"')[1]?.split('</article>')[0];assert.ok(world);
+  assert.equal((world.match(/id="dimension-city-geometry"/g)||[]).length,1);
+  assert.equal((world.match(/<use href="#dimension-city-geometry"\/>/g)||[]).length,2);
+  assert.match(world,/dimension-entities-a[^>]*><circle/);assert.match(world,/dimension-entities-b[^>]*><path/);
+  assert.match(world,/Other layer excluded/);
+  assert.match(technologyCss,/\.dimension-entities\{visibility:hidden\}/);
+  assert.match(technologyCss,/\.dimension-demo\[data-active="a"\] \.dimension-entities-a,\.dimension-demo\[data-active="b"\] \.dimension-entities-b\{visibility:visible\}/);
+  assert.match(technologyCss,/\.dimension-demo\[data-active="planned"\] \.dimension-entities\{visibility:hidden\}/);
+  assert.match(technologyCss,/\.dimension-demo\[data-active="planned"\] \.dimension-key\{display:none\}/);
+  const {ids,buttons}=simulate();await flush();buttons[0].events.click();assert.match(ids['#dimension-caption'].textContent,/round markers.*not entity or performance data/);buttons[1].events.click();assert.match(ids['#dimension-caption'].textContent,/diamond markers.*not entity or performance data/);buttons[2].events.click();assert.match(ids['#dimension-caption'].textContent,/Local dimension filtering is distinct from instance creation/);
+});
 test('world visualization separates local dimension filtering from planned instance lifecycle',async()=>{
   const {ids,buttons}=simulate();await flush();for(const [i,key,message] of [[0,'a',/Entities in B are excluded from A/],[1,'b',/Entities in A are excluded from B/],[2,'planned',/Planned concept only/]]){buttons[i].events.click();assert.equal(ids['#dimension-demo'].dataset.active,key);assert.equal(buttons.filter(x=>x.attrs['aria-pressed']==='true').length,1);assert.match(ids['#dimension-caption'].textContent,message)}assert.match(ids['#dimension-caption'].textContent,/does not claim a functioning instance manager/);buttons[0].events.click();assert.match(ids['#dimension-caption'].textContent,/separate instance lifecycle remains planned/);
   const world=html.split('<article class="studio atlas-target" id="tech-world"')[1]?.split('</article>')[0];assert.ok(world);assert.equal((world.match(/data-dimension=/g)||[]).length,3);assert.match(world,/PLANNED · CONCEPT ONLY/);assert.match(world,/not a running instance/);assert.match(world,new RegExp(snapshot.coreCommit+'/ROADMAP.md'));assert.match(world,/id="dimension-caption" aria-live="polite"/);assert.match(snapshot.milestones.find(x=>x.id==='M06').detail,/instance lifecycle remain planned/);assert.match(technologyCss,/\.dimension-demo\[data-active="planned"\] \.instance-planned\{display:grid\}/);assert.match(technologyCss,/\.pause-motion \.instance-icon i/);assert.match(technologyCss,/prefers-reduced-motion:reduce\)\{\.instance-icon i\{animation:none!important\}/);
