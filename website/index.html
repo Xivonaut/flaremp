@@ -541,19 +541,30 @@
 <article class="studio atlas-target" id="tech-world" tabindex="-1">
 <span class="badge">Local dimensions / planned lifecycle</span>
 <h3>One location. Different realities.</h3>
-<p>Dimension-aware visibility is present in the synthetic fixture. Separate world instances and lifecycle management remain planned.</p>
-<div class="viz dimension-demo dimension-cinematic" id="dimension-demo" data-active="a" role="img" aria-label="Original cinematic concept of two visibility dimensions sharing the same abstract city geometry. Only one layer is highlighted at a time.">
+<p>Dimension-aware visibility is present in the synthetic fixture. Switch between two illustrative city layers, or explore a separate planned instance lifecycle concept. A dedicated instance manager is not implemented.</p>
+<div class="viz dimension-demo dimension-cinematic" id="dimension-demo" data-active="a" role="img" aria-label="Original cinematic concept of two visibility dimensions sharing the same abstract city geometry, and a separate planned lifecycle sketch. The caption describes each state.">
 <div class="dimension-sun" aria-hidden="true"></div><div class="dimension-grid" aria-hidden="true"></div>
 <div class="dimension-world dimension-b" aria-hidden="true"><span class="dimension-skyline"><i></i><i></i><i></i><i></i><i></i></span><b>DIMENSION B</b><small>PRIVATE EVENT LAYER</small></div>
 <div class="dimension-world dimension-a" aria-hidden="true"><span class="dimension-skyline"><i></i><i></i><i></i><i></i><i></i></span><b>DIMENSION A</b><small>PUBLIC CITY LAYER</small></div>
 <div class="dimension-rings" aria-hidden="true"><i></i><i></i><i></i></div><span class="dimension-player" aria-hidden="true"></span>
 <div class="dimension-readout" aria-hidden="true"><strong>VISIBILITY SLICE</strong><span class="dimension-readout-a">A / ACTIVE</span><span class="dimension-readout-b">B / ACTIVE</span><small>ORIGINAL CONCEPT · NOT A LIVE INSTANCE</small></div>
+<div class="instance-planned" aria-hidden="true">
+  <div class="instance-planned-head"><b>INSTANCE LIFECYCLE</b><span>PLANNED · CONCEPT ONLY</span></div>
+  <div class="instance-phases">
+    <div class="instance-phase"><div class="instance-icon instance-provision"><i></i><i></i><i></i></div><strong>Provision</strong><small>Separate world context</small></div>
+    <div class="instance-phase"><div class="instance-icon instance-member"><i></i><i></i><i></i></div><strong>Membership</strong><small>Scoped visibility</small></div>
+    <div class="instance-phase"><div class="instance-icon instance-retire"><i></i><i></i><i></i></div><strong>Retire</strong><small>Lifecycle cleanup</small></div>
+  </div>
+  <span class="instance-planned-foot">Illustrative future workflow · not a running instance</span>
 </div>
-<div class="switcher" role="group" aria-label="Choose a world dimension">
+</div>
+<div class="switcher" role="group" aria-label="Choose local visibility or planned world lifecycle">
 <button type="button" class="control" data-dimension="a" aria-pressed="true">Dimension A</button>
 <button type="button" class="control" data-dimension="b" aria-pressed="false">Dimension B</button>
+<button type="button" class="control" data-dimension="planned" aria-pressed="false">Planned lifecycle</button>
 </div>
 <p id="dimension-caption" aria-live="polite">Local visibility concept: Dimension A highlighted. Entities in B are excluded from A; separate instance lifecycle remains planned.</p>
+<a class="dimension-roadmap" href="https://github.com/Xivonaut/flaremp/blob/71e18daf6d6cdcabfd36554b9e1e61d0af9fc5e6/ROADMAP.md">Read M06 world acceptance gates (private roadmap)</a>
 </article>
 <article class="studio atlas-target" id="tech-sdk" tabindex="-1">
 <span class="badge">Local preflight &amp; fixture lifecycle</span>
