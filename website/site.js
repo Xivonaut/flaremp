@@ -806,10 +806,14 @@ function roadmapPanel(data){
   const filters=el('div',undefined,'road-filter');filters.setAttribute('role','group');filters.setAttribute('aria-label','Filter roadmap by status');
   const label=el('p',undefined,'filter-label');label.setAttribute('aria-live','polite');const rows=el('div',undefined,'roadmap');
   const choices=[['all','All'],['code','Code present'],['verified','Verified'],['planned','Planned'],['conditional','Conditional']];
-  const buttons=choices.map(([value,title])=>{const b=el('button',title,'control');b.type='button';b.dataset.filter=value;filters.append(b);return b});
-  function show(filter){for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.filter===filter));const visible=data.milestones.filter(x=>filter==='all'||x.status===filter);label.textContent='Showing '+visible.length+' of '+data.milestones.length+' milestones';rows.replaceChildren();
+  const buttons=choices.map(([value,title])=>{const b=el('button',undefined,'control');b.type='button';b.dataset.filter=value;const count=data.milestones.filter(x=>value==='all'||x.status===value).length;b.append(el('strong',String(count),'road-filter-count'),el('span',title));filters.append(b);return b});
+  // An inventory of saved roadmap states, not a percent-complete meter or live telemetry.
+  const map=el('div',undefined,'road-status-map');const mapHead=el('div',undefined,'road-map-head');mapHead.append(el('h3','Milestone constellation'),el('p','Each tile is one saved roadmap entry, not a completion percentage. Code present is not verified.'));map.append(mapHead);
+  const grid=el('div',undefined,'road-map-grid');grid.setAttribute('aria-hidden','true');const tiles=data.milestones.map(item=>{const tile=el('div',undefined,'road-map-tile');tile.dataset.status=item.status;tile.append(el('i'),el('strong',item.id),el('span',choices.find(([key])=>key===item.status)?.[1]||'Unknown'));grid.append(tile);return tile});map.append(grid);
+  const note=el('p','Choose a status above to highlight matching tiles and filter the detailed list below.','road-map-note');map.append(note);
+  function show(filter){for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.filter===filter));for(const tile of tiles)tile.dataset.match=String(filter==='all'||tile.dataset.status===filter);const visible=data.milestones.filter(x=>filter==='all'||x.status===filter);label.textContent='Showing '+visible.length+' of '+data.milestones.length+' milestones';rows.replaceChildren();
     for(const item of visible){const row=el('article',undefined,'road-row');const title=el('div');title.append(el('strong',item.title),el('small',item.detail));row.append(el('span',item.id,'stamp'),title,el('span',item.status==='code'?'Code present':item.status==='verified'?'Verified':item.status==='conditional'?'Conditional':'Planned','badge '+(item.status==='code'||item.status==='verified'?'':'planned')));rows.append(row)}if(!visible.length)rows.append(el('p','No milestones have this status in the recorded snapshot.','notice'))}
-  for(const b of buttons)b.addEventListener('click',()=>show(b.dataset.filter));show('all');return [filters,label,rows];
+  for(const b of buttons)b.addEventListener('click',()=>show(b.dataset.filter));show('all');return [filters,map,label,rows];
 }
 // Directory links are generated exclusively from rendered evidence; no content or status is inferred.
 function directoryReturn(){
