@@ -192,9 +192,11 @@ function conceptToggle(selector,attr,target,captionId,descriptions){
   for(const b of buttons)b.addEventListener('click',()=>{const key=b.dataset[attr];if(!Object.prototype.hasOwnProperty.call(descriptions,key))return;scene.dataset[attr==='sync'?'step':attr==='sdk'?'phase':'owner']=key;for(const candidate of buttons)candidate.setAttribute('aria-pressed',String(candidate===b));document.querySelector(captionId).textContent=descriptions[key]});
 }
 conceptToggle('[data-sync]','sync','#sync-demo','#sync-caption',{
-  predict:'Prediction: the local presentation estimates movement before the next authoritative state arrives.',
-  reconcile:'Reconciliation: authoritative state corrects prediction; presentation history remains local.',
-  interpolate:'Interpolation: the presentation samples between remote snapshots. This is not game rendering or measured latency.'
+  predict:'Prediction: the local presentation estimates movement before the next authoritative state arrives. The example positions and animation are illustrative.',
+  reconcile:'Reconciliation: authoritative state corrects prediction, then unacknowledged input is replayed locally. The resulting prediction never changes server authority.',
+  smooth:'Display-only smoothing: a small accepted same-dimension correction leaves a temporary visual offset that decays toward the corrected logical pose. Large or dimension-changing corrections snap. The looping illustration is not measured frame timing.',
+  interpolate:'Interpolation: the remote presentation samples between accepted snapshots; the adaptive cursor never advances beyond the newest accepted tick. The illustration repeats a bounded interval; it is not game rendering or measured latency.',
+  hold:'Gap handling: during a prolonged outage, remote playback holds at the newest accepted tick rather than extrapolating beyond available state. This is a local fixture concept, not real network recovery.'
 });
 // Independent illustrative scenarios, not an implementation of mesh migration.
 const meshScene=document.querySelector('#mesh-demo'),meshButtons=[...document.querySelectorAll('[data-mesh]')];

@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-27T08:34:22Z",
+  "updated": "2026-11-27T09:30:15Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 168,
   "localTestsContext": "historical prior revision",
@@ -9,7 +9,7 @@
     "skipped": 2,
     "scope": "Node 24.22.3 local SDK/runtime/integrity/asset verification; two native-only integration tests skipped. Earlier strict missing-path and old-binary rejection are historical; positive native integration and fresh Rust build unverified."
   },
-  "verification": "Observed core revision 71e18da and CI on 2026-11-27 CET/UTC. The roadmap reports 126 of 128 local Node tests passed, including two new bounded lifecycle diagnostics regressions, and two native-only integration tests skipped, zero ordinary failures. Native finite batch source and direct supervised acceptance harness are present but actual native child execution is unverified. Strict missing-path and old-binary rejection at 414c32b, the prior 0bc179a 18-test bundle suite against an existing Linux binary and a48dea1 168 Rust/23 Node results are historical. Exact-commit workflow run 45963366764 records all four independent matrix jobs failed; no milestone is verified.",
+  "verification": "Re-observed unchanged core revision 71e18da and CI on 2026-11-27 CET/UTC; no local core tests or measurements were rerun during this website review. The roadmap reports 126 of 128 local Node tests passed, including two new bounded lifecycle diagnostics regressions, and two native-only integration tests skipped, zero ordinary failures. Native finite batch source and direct supervised acceptance harness are present but actual native child execution is unverified. Strict missing-path and old-binary rejection at 414c32b, the prior 0bc179a 18-test bundle suite against an existing Linux binary and a48dea1 168 Rust/23 Node results are historical. Exact-commit workflow run 45963366764 records all four independent matrix jobs failed; no milestone is verified.",
   "latestIncrement": {
     "key": "presentation-lifecycle-report",
     "sourceCommit": "71e18daf6d6cdcabfd36554b9e1e61d0af9fc5e6"
@@ -37,7 +37,7 @@
       "id": "M04",
       "title": "Synchronization",
       "status": "code",
-      "detail": "Local prediction/reconciliation/interpolation, render-only correction smoothing and adaptive remote presentation clock tested; real transport and rendered presentation acceptance pending"
+      "detail": "Local prediction/reconciliation with unacknowledged input replay, bounded render-only correction smoothing (discontinuities snap), remote interpolation and adaptive playback holding at the newest accepted tick during outages tested. Website visualizations are illustrative; no actual rendering, measured gameplay latency or real transport acceptance."
     },
     {
       "id": "M05",

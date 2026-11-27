@@ -330,44 +330,55 @@
 </article>
 <article class="card atlas-target" id="tech-sync" tabindex="-1">
 <span class="badge">Local fixture</span>
-<div class="viz sync-demo" id="sync-demo" data-step="predict">
-<svg viewBox="0 0 280 180" role="img" aria-label="Conceptual client prediction, authoritative correction and remote interpolation; the controls describe each stage.">
-<path d="M22 100H258" stroke="#43516d" stroke-width="2" stroke-dasharray="5 6"/>
-<g stroke="#33465a">
-<path d="M52 37V143M112 37V143M172 37V143M232 37V143"/>
-</g>
-<text x="12" y="25" fill="#9aa7c0" font-size="13">Illustrative positions</text>
+<div class="viz sync-demo sync-cinematic" id="sync-demo" data-step="predict">
+<svg viewBox="0 0 320 216" role="img" aria-label="Original local synchronization concept: compare prediction, reconciliation, display-only smoothing, remote interpolation and holding at the newest accepted view. Captions describe each state.">
+<defs><linearGradient id="sync-sunset" x2="0" y2="1"><stop stop-color="#59344f"/><stop offset=".55" stop-color="#172d43"/><stop offset="1" stop-color="#0a1324"/></linearGradient></defs>
+<rect x="8" y="8" width="304" height="200" rx="12" fill="url(#sync-sunset)" stroke="#a8bbc742"/>
+<circle cx="160" cy="78" r="44" fill="#ffb29d" opacity=".13"/>
+<path d="M12 92H308M12 120H308M12 148H308M32 208L134 92M288 208L186 92M90 208L148 92M230 208L172 92" fill="none" stroke="#ffb6ca" stroke-opacity=".15"/>
+<text x="160" y="28" fill="#ffe1ca" font-size="11" font-weight="700" letter-spacing=".7" text-anchor="middle">LOCAL FIXTURE · ILLUSTRATIVE</text>
+<rect x="24" y="46" width="272" height="60" rx="8" fill="#0b1728" fill-opacity=".84" stroke="#74f9dd55"/>
+<rect x="24" y="120" width="272" height="70" rx="8" fill="#23192e" fill-opacity=".91" stroke="#ff8ab080"/>
+<text x="34" y="61" font-size="11" fill="#b5ffea" font-weight="700">ACCEPTED STATE</text><text x="34" y="135" font-size="11" fill="#ffd0e2" font-weight="700">LOCAL PRESENTATION</text>
+<path d="M40 87H280M40 161H280" fill="none" stroke="#9aaec8" stroke-opacity=".5" stroke-dasharray="4 6"/>
 <g class="sync-predict">
-<circle cx="112" cy="100" r="13" fill="#74f9dd"/>
-<circle cx="172" cy="100" r="18" fill="#ff638b22" stroke="#ff638b" stroke-width="2"/>
-<path d="M125 100H154" class="sdk-path" stroke="#ff638b" stroke-width="2"/>
-<text x="112" y="136" fill="#74f9dd" text-anchor="middle" font-size="12">Server</text>
-<text x="172" y="75" fill="#ffb3c8" text-anchor="middle" font-size="12">Predicted</text>
+  <circle cx="105" cy="87" r="8" fill="#74f9dd"/><text x="105" y="77" font-size="11" fill="#b5ffea" text-anchor="middle">Last view</text>
+  <path class="sync-flow" d="M105 161H219" stroke="#ff8bad" stroke-width="3" stroke-dasharray="6 5"/><circle cx="105" cy="161" r="7" fill="#361e36" stroke="#ffb4ca"/><path d="M219 150L230 161 219 172 208 161Z" fill="#ff90b4" stroke="#ffd7e5"/>
+  <text x="219" y="183" font-size="11" fill="#ffd7e5" text-anchor="middle">Predicted pose</text>
 </g>
 <g class="sync-reconcile">
-<circle cx="151" cy="100" r="13" fill="#74f9dd"/>
-<circle cx="172" cy="100" r="18" fill="none" stroke="#ff638b" stroke-width="2" stroke-dasharray="4 4"/>
-<path d="M169 68L154 86" stroke="#ff638b" stroke-width="2"/>
-<text x="151" y="136" fill="#74f9dd" text-anchor="middle" font-size="12">Authoritative</text>
-<text x="175" y="64" fill="#ffb3c8" text-anchor="middle" font-size="12">Correction</text>
+  <circle cx="142" cy="87" r="8" fill="#74f9dd"/><text x="142" y="77" font-size="11" fill="#b5ffea" text-anchor="middle">New view</text>
+  <path d="M142 97V145" stroke="#74f9dd" stroke-width="2" stroke-dasharray="4 4"/><path d="M158 161H210" stroke="#ffacbd" stroke-dasharray="5 5" stroke-width="2"/>
+  <path d="M158 150L169 161 158 172 147 161Z" fill="#ff90b4" stroke="#ffd7e5"/><circle cx="216" cy="161" r="9" stroke="#ff8bad" fill="none" stroke-dasharray="3 3"/>
+  <text x="158" y="183" font-size="11" fill="#ffd7e5" text-anchor="middle">Reconciled pose</text>
+</g>
+<g class="sync-smooth">
+  <circle cx="142" cy="87" r="8" fill="#74f9dd"/><text x="142" y="77" font-size="11" fill="#b5ffea" text-anchor="middle">New view</text>
+  <rect x="153" y="154" width="76" height="14" rx="7" fill="#ff8bad22" stroke="#ff8bad" stroke-dasharray="4 4"/><circle cx="153" cy="161" r="8" fill="#1d493f" stroke="#74f9dd" stroke-width="2"/>
+  <g class="sync-offset"><path d="M229 150L240 161 229 172 218 161Z" fill="#ff90b4" stroke="#ffd7e5"/></g><text x="153" y="183" font-size="11" fill="#b5ffea" text-anchor="middle">Logical pose</text><text x="229" y="145" font-size="11" fill="#ffd7e5" text-anchor="middle">Display</text>
 </g>
 <g class="sync-interpolate">
-<circle cx="112" cy="100" r="9" fill="#74f9dd"/>
-<circle cx="232" cy="100" r="9" fill="#74f9dd"/>
-<rect x="112" y="85" width="120" height="30" rx="15" fill="#74f9dd19" stroke="#74f9dd" stroke-dasharray="4 4"/>
-<circle class="sync-sample" cx="172" cy="100" r="12" fill="#ff638b"/>
-<text x="172" y="137" fill="#ffb3c8" text-anchor="middle" font-size="12">Presentation sample</text>
+  <circle cx="80" cy="87" r="8" fill="#74f9dd"/><circle cx="240" cy="87" r="8" fill="#74f9dd"/><text x="80" y="77" font-size="11" fill="#b5ffea" text-anchor="middle">Earlier</text><text x="240" y="77" font-size="11" fill="#b5ffea" text-anchor="middle">Newest</text>
+  <path d="M80 97V151M240 97V151" stroke="#74f9dd" stroke-opacity=".6" stroke-dasharray="4 4"/><rect x="80" y="151" width="160" height="20" rx="10" fill="#74f9dd15" stroke="#74f9dd" stroke-dasharray="4 4"/>
+  <g class="sync-remote-marker"><path d="M160 150L171 161 160 172 149 161Z" fill="#ff90b4" stroke="#ffd7e5"/></g><text x="160" y="183" font-size="11" fill="#ffd7e5" text-anchor="middle">Between snapshots</text>
+</g>
+<g class="sync-hold">
+  <circle cx="240" cy="87" r="8" fill="#74f9dd"/><text x="240" y="77" font-size="11" fill="#b5ffea" text-anchor="middle">Newest</text>
+  <path d="M240 97V151" stroke="#74f9dd" stroke-dasharray="4 4"/><path d="M240 150L251 161 240 172 229 161Z" fill="#ff90b4" stroke="#ffd7e5"/><path d="M260 151V171" stroke="#ffbc9c" stroke-width="3"/><text x="202" y="183" font-size="11" fill="#ffd7e5" text-anchor="middle">Hold · no extrapolation</text>
 </g>
 </svg>
 </div>
 <h3>Intelligent sync</h3>
-<p>See how a client can estimate movement, reconcile with server truth and interpolate remote snapshots. Local display-only correction smoothing and adaptive playback are now tested; actual game rendering and network acceptance remain pending.</p>
+<p>Explore local prediction, correction, display-only smoothing and bounded remote playback in five independent concepts. The server remains authoritative. Actual game rendering and network acceptance remain pending.</p>
 <div class="switcher" role="group" aria-label="Synchronization concept stage">
 <button type="button" class="control" data-sync="predict" aria-pressed="true">Predict</button>
 <button type="button" class="control" data-sync="reconcile" aria-pressed="false">Reconcile</button>
+<button type="button" class="control" data-sync="smooth" aria-pressed="false">Smooth display</button>
 <button type="button" class="control" data-sync="interpolate" aria-pressed="false">Interpolate</button>
+<button type="button" class="control" data-sync="hold" aria-pressed="false">Hold on gap</button>
 </div>
-<p id="sync-caption" class="demo-caption" aria-live="polite">Prediction: the local presentation estimates movement before the next authoritative state arrives.</p>
+<p id="sync-caption" class="demo-caption" aria-live="polite">Prediction: the local presentation estimates movement before the next authoritative state arrives. The example positions and animation are illustrative.</p>
+<a class="sync-roadmap" href="https://github.com/Xivonaut/flaremp/blob/71e18daf6d6cdcabfd36554b9e1e61d0af9fc5e6/docs/client-presentation.md">Read local presentation contract (private docs)</a>
 </article>
 <article class="card atlas-target" id="tech-mesh" tabindex="-1">
 <span class="badge planned">Planned</span>
