@@ -13,6 +13,9 @@ import { LocalAssetVisibility } from "../../sdk/fixture/asset-visibility.ts";
 import { LocalEntityAssets,type SyntheticEntity,type SyntheticEntityKind } from "../../sdk/fixture/entity-assets.ts";
 import { encodeLocalFullView,syncLocalFullView,MAX_LOCAL_FULL_VIEW_BYTES } from "../../sdk/fixture/entity-view-frame.ts";
 import { encodeLocalFullViewRecord,LocalFullViewRecordIngress,MAX_LOCAL_VIEW_RECORD_BYTES } from "../../sdk/fixture/entity-view-record.ts";
+import { readLocalFullViewStream,MAX_LOCAL_VIEW_CHUNK_BYTES } from "../../sdk/fixture/entity-view-stream.ts";
+import { Readable } from "node:stream";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { LocalFramedAssetReceiver, LocalAssetFrameSource, MAX_ASSET_FRAME_BYTES, encodeAssetChunkFrame } from "../../sdk/fixture/asset-frame.ts";
 import { LocalFramedAssetCache } from "../../sdk/fixture/framed-asset-cache.ts";
 
@@ -475,4 +478,39 @@ try {
         assert.equal(peakPartialPayload,MAX_LOCAL_FULL_VIEW_BYTES);
         console.log(`entity_asset_record_mailbox offered=300 applied=30 coalesced=270 record_bytes=${recordBytes} peak_partial_payload=${peakPartialPayload} peak_pending_views=1 ready=${report.report.visibility.ready} physical_jobs=${report.report.jobs.admitted} cache_hits=${report.report.jobs.cacheHits} offer_p50_ms=${percentile(offersMs,50)} offer_p95_ms=${percentile(offersMs,95)} offer_p99_ms=${percentile(offersMs,99)} apply_settle_p50_ms=${percentile(applyMs,50)} apply_settle_p95_ms=${percentile(applyMs,95)} apply_settle_p99_ms=${percentile(applyMs,99)}`);
     } finally {ingress.close();await mailbox.close();}
+    const readerRoot=join(root,"async-view-reader");await mkdir(readerRoot);
+    const readerOwner=new LocalEntityAssets(readerRoot,catalog,new Map(specs.map(s=>[s.id,join(source,`${s.id}.bin`)])),
+        {player:specs[0].id,vehicle:specs[1].id,npc:specs[2].id,object:specs[3].id},1n,11n,64,16,4*length,11);
+    try {
+        const remotes:SyntheticEntity[]=Array.from({length:511},(_,i)=>({id:BigInt(i+2),kind:kinds[i%4],dimension:0,x:i+1,y:0,z:0}));
+        async function* originalRecords() {
+            for(let i=1;i<=300;i++) {
+                const x=i%2===0?512:0;
+                const record=encodeLocalFullViewRecord(encodeLocalFullView({epoch:11n,tick:BigInt(i),entities:[
+                    {id:1n,kind:"player",dimension:0,x,y:0,z:0},...remotes]}));
+                yield record.subarray(0,2);await nextTurn();
+                yield record.subarray(2,9);await nextTurn();
+                yield record.subarray(9);await nextTurn();
+            }
+        }
+        const readable=Readable.from(originalRecords(),{objectMode:false});
+        const started=performance.now();
+        const received=await readLocalFullViewStream(readable,readerOwner,11n,{maxRecords:300,maxBytes:300*MAX_LOCAL_VIEW_RECORD_BYTES});
+        const ingestionMs=performance.now()-started;
+        assert.equal(received.records,300);assert.equal(received.coalesced,299);
+        assert.equal(received.bytes,300*MAX_LOCAL_VIEW_RECORD_BYTES);
+        assert.ok(received.peakChunkBytes<=MAX_LOCAL_VIEW_CHUNK_BYTES);
+        assert.ok(received.peakPartialPayloadBytes<=MAX_LOCAL_FULL_VIEW_BYTES);
+        assert.ok(readable.destroyed);
+        assert.equal(readerOwner.stats().report.jobs.admitted,0);
+        assert.equal(readerOwner.mailboxStats().pending,1);
+        const appliedAt=performance.now();
+        assert.deepEqual(readerOwner.applyLatest(),{selected:64,omitted:447,retired:0});
+        for(let i=0;i<4;i++) {const step=readerOwner.step();assert.equal(step.started,16);await step.settled;}
+        const applyMs=performance.now()-appliedAt,report=readerOwner.stats().report;
+        assert.equal(report.visibility.ready,64);assert.equal(report.jobs.admitted,4);
+        assert.equal(report.jobs.current.reservedBytes,0);
+        for(let i=447;i<511;i++) assert.equal(createHash("sha256").update(readerOwner.read(remotes[i].id)).digest("hex"),specs[i%4].sha256);
+        console.log(`entity_asset_async_reader records=${received.records} coalesced=${received.coalesced} bytes=${received.bytes} chunks=${received.chunks} peak_chunk_bytes=${received.peakChunkBytes} peak_partial_payload=${received.peakPartialPayloadBytes} ready=${report.visibility.ready} physical_jobs=${report.jobs.admitted} ingest_ms=${ingestionMs.toFixed(3)} apply_settle_ms=${applyMs.toFixed(3)}`);
+    } finally {await readerOwner.close();}
 } finally { await rm(root,{recursive:true,force:true}); }

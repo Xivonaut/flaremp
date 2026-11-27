@@ -4,6 +4,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { PassThrough, Readable } from "node:stream";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 import { AssetCatalog, AssetReceiver, LocalAssetCache, VerifiedAsset, loadLocalAsset, CHUNK_BYTES, MAX_ASSET_BYTES, MAX_ASSETS, MAX_CATALOG_BYTES, MAX_TRANSFERS, AssetCacheCapacityError } from "./assets.ts";
 import { encodeAssetCatalog, verifySignedAssetCatalog, MAX_SIGNED_CATALOG_BYTES } from "./signed-assets.ts";
@@ -19,6 +21,7 @@ import { ResourceReportHistory,RESOURCE_HISTORY_LIMIT } from "./asset-history.ts
 import { LocalEntityAssets,MAX_SYNTHETIC_VIEW_ENTITIES,type SyntheticEntity,type EntityAssetBindings } from "./entity-assets.ts";
 import { decodeLocalFullView,encodeLocalFullView,syncLocalFullView,offerLocalFullView,MAX_LOCAL_FULL_VIEW_BYTES } from "./entity-view-frame.ts";
 import { encodeLocalFullViewRecord,LocalFullViewRecordIngress,MAX_LOCAL_VIEW_RECORD_BYTES } from "./entity-view-record.ts";
+import { readLocalFullViewStream,MAX_LOCAL_VIEW_CHUNK_BYTES } from "./entity-view-stream.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -1897,27 +1900,20 @@ test("local full-view ingress terminates on invalid or stale complete records wi
 });
 
 /** Fixed four-record fixture harness, shared by the local and strict native acceptance tests. */
-function stageFourFixedViews(owner:LocalEntityAssets,bytes:Buffer,epoch:bigint):void {
+async function stageFourFixedViews(owner:LocalEntityAssets,bytes:Buffer,epoch:bigint):Promise<void> {
     assert.equal(bytes.length,4*91);
-    const ingress=new LocalFullViewRecordIngress(owner,epoch);
-    try {
-        assert.deepEqual(ingress.push(bytes.subarray(0,2)),{consumed:2,outcome:null});
-        let offset=2;
-        for(let index=0;index<4;index++) {
-            const start=index*91;
-            assert.equal(bytes.readUInt32LE(start),87);
-            const view=decodeLocalFullView(bytes.subarray(start+4,start+91),epoch);
-            assert.equal(view.tick,BigInt(index+1));
-            const progress=ingress.push(bytes.subarray(offset));
-            assert.deepEqual(progress,{consumed:index===0?89:91,outcome:index===0?"queued":"replaced"});
-            offset+=progress.consumed;
-        }
-        assert.equal(offset,bytes.length);
-        ingress.finish();
-        assert.deepEqual(ingress.stats(),{closed:true,bufferedBytes:0,payloadReservedBytes:0,accepted:4,coalesced:3});
-        assert.deepEqual(owner.mailboxStats(),{offered:4,coalesced:3,applied:0,discarded:0,pending:1,pendingEntities:2});
-        assert.equal(owner.stats().report.jobs.admitted,0);
-    } finally {ingress.close();}
+    for(let index=0;index<4;index++) {
+        const start=index*91;
+        assert.equal(bytes.readUInt32LE(start),87);
+        const view=decodeLocalFullView(bytes.subarray(start+4,start+91),epoch);
+        assert.equal(view.tick,BigInt(index+1));
+    }
+    const source=Readable.from([bytes.subarray(0,2),bytes.subarray(2)],{objectMode:false});
+    const result=await readLocalFullViewStream(source,owner,epoch,{maxRecords:4,maxBytes:364});
+    assert.equal(result.records,4);assert.equal(result.coalesced,3);assert.equal(result.bytes,364);
+    assert.ok(source.destroyed);
+    assert.deepEqual(owner.mailboxStats(),{offered:4,coalesced:3,applied:0,discarded:0,pending:1,pendingEntities:2});
+    assert.equal(owner.stats().report.jobs.admitted,0);
 }
 
 test("fixed four-view local acceptance harness stages only final record and verifies the resulting asset",async t=>{
@@ -1928,13 +1924,113 @@ test("fixed four-view local acceptance harness stages only final record and veri
         const batch=Buffer.concat(Array.from({length:4},(_,index)=>encodeLocalFullViewRecord(encodeLocalFullView({
             epoch,tick:BigInt(index+1),entities:[entity(own,0,"player"),entity(BigInt(index+2),1,index===3?"vehicle":"npc")],
         }))));
-        stageFourFixedViews(owner,batch,epoch);
+        await stageFourFixedViews(owner,batch,epoch);
         assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:0});
         for(const id of [2n,3n,4n]) assert.equal(owner.state(id),undefined);
         await owner.step().settled;
         assert.deepEqual(owner.read(5n),bytes[1]);
         assert.equal(owner.stats().report.jobs.admitted,1);
         assert.equal(owner.stats().report.jobs.current.reservedBytes,0);
+    } finally {await owner.close();}
+});
+
+test("async local view reader pulls split and coalesced bytes without admission until explicit apply",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const epoch=13n,owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,1n,epoch);
+    const source=new PassThrough();
+    try {
+        const frame=(tick:bigint,id:bigint,kind:SyntheticEntity["kind"])=>encodeLocalFullViewRecord(encodeLocalFullView({epoch,tick,entities:[entity(1n,0,"player"),entity(id,1,kind)]}));
+        const first=frame(1n,2n,"npc"),second=frame(2n,3n,"vehicle");
+        const task=readLocalFullViewStream(source,owner,epoch,{maxRecords:2,maxBytes:first.length+second.length});
+        source.write(first.subarray(0,2));await nextTurn();
+        assert.equal(owner.mailboxStats().offered,0);
+        source.write(first.subarray(2,9));await nextTurn();
+        assert.equal(owner.mailboxStats().offered,0);
+        source.end(Buffer.concat([first.subarray(9),second]));
+        const report=await task;
+        assert.equal(report.records,2);assert.equal(report.coalesced,1);assert.equal(report.bytes,182);
+        assert.equal(report.peakPartialPayloadBytes,87);
+        assert.ok(source.destroyed);
+        assert.equal(owner.stats().report.jobs.admitted,0);
+        assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:0});
+        await owner.step().settled;
+        assert.deepEqual(owner.read(3n),bytes[1]);
+        assert.equal(owner.state(2n),undefined);
+    } finally {source.destroy();await owner.close();}
+});
+
+test("async local view reader enforces byte, chunk and record budgets and preserves accepted state",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const epoch=1n,owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,1n,epoch);
+    const frame=(tick:bigint,id:bigint)=>encodeLocalFullViewRecord(encodeLocalFullView({epoch,tick,entities:[entity(1n,0,"player"),entity(id,1)]}));
+    try {
+        const first=frame(1n,2n),second=frame(2n,3n);
+        const overRecords=Readable.from([Buffer.concat([first,second])],{objectMode:false});
+        await assert.rejects(readLocalFullViewStream(overRecords,owner,epoch,{maxRecords:1}),/record budget/);
+        assert.ok(overRecords.destroyed);assert.equal(owner.mailboxStats().offered,1);
+        const before=owner.stats();
+        const overBytes=Readable.from([second],{objectMode:false});
+        await assert.rejects(readLocalFullViewStream(overBytes,owner,epoch,{maxBytes:second.length-1}),/byte\/chunk budget/);
+        assert.ok(overBytes.destroyed);
+        const oversized=Readable.from([Buffer.alloc(MAX_LOCAL_VIEW_CHUNK_BYTES+1)],{objectMode:false});
+        await assert.rejects(readLocalFullViewStream(oversized,owner,epoch),/chunk rejected/);
+        assert.ok(oversized.destroyed);
+        const chunks=new PassThrough();
+        const rejected=assert.rejects(readLocalFullViewStream(chunks,owner,epoch,{maxChunks:1}),/byte\/chunk budget/);
+        chunks.write(second.subarray(0,2));await nextTurn();chunks.end(second.subarray(2));
+        await rejected;assert.ok(chunks.destroyed);
+        assert.deepEqual(owner.stats(),before);
+        assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:0});
+        await owner.step().settled;
+        assert.deepEqual(owner.read(2n),bytes[0]);
+    } finally {await owner.close();}
+});
+
+test("async local view reader times out or cancels stalled input and retains prior valid pending view",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const epoch=1n,owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,1n,epoch);
+    try {
+        const stalled=new PassThrough();
+        await assert.rejects(readLocalFullViewStream(stalled,owner,epoch,{timeoutMs:20}),/timeout/);
+        assert.ok(stalled.destroyed);assert.equal(owner.mailboxStats().offered,0);
+        const source=new PassThrough(),controller=new AbortController();
+        const record=encodeLocalFullViewRecord(encodeLocalFullView({epoch,tick:1n,entities:[entity(1n,0,"player"),entity(2n,1)]}));
+        const cancelled=assert.rejects(readLocalFullViewStream(source,owner,epoch,{signal:controller.signal}),/local cancellation/);
+        source.write(record);await nextTurn();
+        assert.equal(owner.mailboxStats().offered,1);
+        controller.abort(new Error("local cancellation"));await cancelled;
+        assert.ok(source.destroyed);
+        const before=owner.stats();
+        const partial=Readable.from([record.subarray(0,5)],{objectMode:false});
+        await assert.rejects(readLocalFullViewStream(partial,owner,epoch),/truncated/);
+        assert.ok(partial.destroyed);
+        const failed=new PassThrough();
+        const failure=assert.rejects(readLocalFullViewStream(failed,owner,epoch),/local read failure/);
+        failed.destroy(new Error("local read failure"));await failure;
+        assert.ok(failed.destroyed);
+        assert.deepEqual(owner.stats(),before);
+        assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:0});
+        await owner.step().settled;
+        assert.deepEqual(owner.read(2n),bytes[0]);
+    } finally {await owner.close();}
+});
+
+test("async local view reader rejects invalid policy and nonbinary source before taking ownership",async t=>{
+    const {cache,sources,catalog}=await jobSetup(t);
+    const owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,1n,1n);
+    try {
+        for(const policy of [{maxRecords:0},{maxRecords:301},{maxBytes:0},{maxChunks:4097},{timeoutMs:30_001}]) {
+            const source=new PassThrough();
+            await assert.rejects(readLocalFullViewStream(source,owner,1n,policy),/policy\/source/);
+            assert.equal(source.destroyed,false);source.destroy();
+        }
+        const objectSource=Readable.from([{}]);
+        await assert.rejects(readLocalFullViewStream(objectSource,owner,1n),/policy\/source/);
+        assert.equal(objectSource.destroyed,false);objectSource.destroy();
+        const preAborted=new AbortController();preAborted.abort(new Error("already cancelled"));
+        const untouched=new PassThrough();
+        await assert.rejects(readLocalFullViewStream(untouched,owner,1n,{signal:preAborted.signal}),/already cancelled/);
+        assert.equal(untouched.destroyed,false);untouched.destroy();
     } finally {await owner.close();}
 });
 
@@ -1962,7 +2058,7 @@ test("native client accepted full-view export drives verified local resource rea
     const {cache,sources,catalog,bytes}=await jobSetup(t);
     const owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,own,epoch);
     try {
-        stageFourFixedViews(owner,batch.stdout,epoch);
+        await stageFourFixedViews(owner,batch.stdout,epoch);
         assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:0});
         const step=owner.step();assert.equal(step.started,1);await step.settled;
         assert.deepEqual(owner.read(remote),bytes[0]);

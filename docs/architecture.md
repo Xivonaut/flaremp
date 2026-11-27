@@ -271,6 +271,10 @@ flowchart TD
 
 **Decision:** capture at most four strictly increasing reconstructed full views through the existing native exporter and server record encoder. Fixed logical maximum 51,364 bytes; capture cannot perform I/O. The opt-in fixture writes the batch only after the original four-tick simulation work; one-shot and diagnostics modes remain unchanged. **Acceptance:** stale/invalid capture atomicity, exact four maximum records and fifth rejection, CLI canonical tick order/binary-only output/final payload equality, strict native Node segmented ingress plus latest-only resource readiness. The shared four-record harness is locally tested with original Node data; new Rust tests and actual native batch execution remain pending. **Consequences:** finite local evidence only, not continuous IPC, background producer, runtime activation or network transport.
 
+## ADR-063 — Bounded asynchronous local full-view reader
+
+**Decision:** for one trusted fresh local binary `Readable`, pull chunks into the existing segmented ingress and latest-only owner, never apply or admit assets. Bound records to 300, total input 3,852,300 bytes, chunks to 4,096, each received chunk to 64 KiB and deadline to 30 seconds; explicit cancellation and bounded event-loop yields. Reader owns/destroys source after valid acquisition, clears partial state at EOF/error and preserves prior accepted owner state for explicit application. **Acceptance:** split/coalesced async input, record/byte/chunk and policy limits, stalled timeout, explicit cancellation, source error/truncated EOF, current four-record harness and 300-record generated stream. **Consequences:** no long-lived native producer/child supervision, socket, external transport, automatic resource scheduling or RSS claim; native tests still gated.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.
