@@ -50,7 +50,7 @@ Remove-Item Env:FLARE_REQUIRE_NATIVE_CLIENT, Env:FLARE_CLIENT_FIXTURE_BIN
 
 Use the exact checked-out commit's release binary; do not reuse an older artifact to claim exact-commit verification. Run the remaining smoke commands listed in the workflow and record hardware, commit and actual profile results separately from performance targets.
 
-The native accepted-view test captures binary stdout through a pipe (not a text shell redirect), passing only the fixed `--asset-view` argument. Both missing binary and pre-existing older fixture without that mode fail the strict test locally as intended. Positive integration and new native regression tests remain pending a fresh native build.
+The native accepted-view test captures bounded binary stdout through a pipe (not a text shell redirect), passing only the fixed `--asset-view` and `--asset-view-stream` arguments in separate finite invocations. It requires one canonical raw record and four canonical length-prefixed records with identical final payload, and drives the shared latest-view resource acceptance harness. Both missing binary and pre-existing older fixture without the raw mode fail the strict test locally as intended. The four-record harness passed on generated original Node bytes, not native output. Positive integration and new native regression tests remain pending a fresh native build.
 
 ## CI diagnosis and acceptance
 

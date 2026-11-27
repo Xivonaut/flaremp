@@ -1,4 +1,4 @@
-use flare_client::asset_view_export::export_full_view;
+use flare_client::asset_view_export::{export_full_view, AssetViewBatch, MAX_ASSET_VIEW_BATCH};
 use flare_client::diagnostic_readout::{FixtureJson, FixtureReadout};
 use flare_client::diagnostics::Diagnostics;
 use flare_client::entity_stream::{
@@ -18,6 +18,15 @@ enum OutputMode {
     Human,
     DiagnosticsJson,
     AssetView,
+    AssetViewStream,
+}
+
+fn write_binary_stdout(bytes: &[u8]) {
+    let mut stdout = io::stdout().lock();
+    if let Err(error) = stdout.write_all(bytes).and_then(|()| stdout.flush()) {
+        eprintln!("local asset view output failed: {error}");
+        std::process::exit(1);
+    }
 }
 
 fn main() {
@@ -26,12 +35,13 @@ fn main() {
         (None, None) => OutputMode::Human,
         (Some(arg), None) if arg == "--diagnostics-json" => OutputMode::DiagnosticsJson,
         (Some(arg), None) if arg == "--asset-view" => OutputMode::AssetView,
+        (Some(arg), None) if arg == "--asset-view-stream" => OutputMode::AssetViewStream,
         (Some(arg), None) if arg == "--help" => {
-            println!("FLAREMP local client fixture (no game or network)\nUsage: flare-client-fixture [--diagnostics-json | --asset-view | --help]");
+            println!("FLAREMP local client fixture (no game or network)\nUsage: flare-client-fixture [--diagnostics-json | --asset-view | --asset-view-stream | --help]");
             return;
         }
         _ => {
-            eprintln!("Usage: flare-client-fixture [--diagnostics-json | --asset-view | --help]");
+            eprintln!("Usage: flare-client-fixture [--diagnostics-json | --asset-view | --asset-view-stream | --help]");
             std::process::exit(2);
         }
     };
@@ -64,6 +74,8 @@ fn main() {
     let mut diagnostics = Diagnostics::default();
     let mut replica = ClientReplica::default();
     let mut view = ClientView::default();
+    let mut asset_view_batch =
+        matches!(mode, OutputMode::AssetViewStream).then(|| AssetViewBatch::new(own));
     for sequence in 1..=3 {
         let input = Input {
             sequence,
@@ -105,6 +117,9 @@ fn main() {
             }
         }
         assert!(replica.acknowledge(snapshot.tick));
+        if let Some(batch) = &mut asset_view_batch {
+            batch.capture(&view).expect("bounded accepted local view");
+        }
     }
     let interpolated = scene.track(remote).unwrap().sample_at(2, 0.5).unwrap();
     // Two locally predicted inputs coalesce into one server step. Prediction
@@ -162,13 +177,14 @@ fn main() {
     assert_eq!(report.snapshots.applied, 4);
     assert_eq!(report.corrections.blended, 1);
     assert_eq!(report.presentation.unwrap().stream.visible, 1);
-    if matches!(mode, OutputMode::AssetView) {
+    if let Some(mut batch) = asset_view_batch {
+        batch.capture(&view).expect("bounded accepted local view");
+        assert_eq!(batch.count(), MAX_ASSET_VIEW_BATCH);
+        // Only write after the finite simulation/presentation work has finished.
+        write_binary_stdout(batch.as_bytes());
+    } else if matches!(mode, OutputMode::AssetView) {
         let bytes = export_full_view(&view, own).expect("accepted local synthetic view");
-        let mut stdout = io::stdout().lock();
-        if let Err(error) = stdout.write_all(&bytes).and_then(|()| stdout.flush()) {
-            eprintln!("local asset view output failed: {error}");
-            std::process::exit(1);
-        }
+        write_binary_stdout(&bytes);
     } else if matches!(mode, OutputMode::DiagnosticsJson) {
         println!("{}", FixtureJson(&report));
     } else {

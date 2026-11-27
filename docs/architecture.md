@@ -267,6 +267,10 @@ flowchart TD
 
 **Decision:** reuse the existing uint32 little-endian record prefix for the local full-view subset. Validate exact permitted payload shape before allocation; retain one partial record only and complete at most one per push, returning unread tails to the trusted caller. Offer complete records through existing strictly ordered epoch-fenced mailbox, never project or admit work in ingress. Invalid complete records, invalid length and partial EOF make ingress terminal and release partial data; preserve prior valid owner state. **Acceptance:** all split points of the 91-byte fixture, maximum 12,841-byte record, coalesced tail handling, defensive copy, invalid lengths without reservation, invalid/stale complete frames and truncated/clean EOF, 300-view segmented burst profile with bounded partial/pending state. **Consequences:** no stream listener, native continuous IPC, socket, background scheduling or authority.
 
+## ADR-062 — Finite native accepted-view batch fixture
+
+**Decision:** capture at most four strictly increasing reconstructed full views through the existing native exporter and server record encoder. Fixed logical maximum 51,364 bytes; capture cannot perform I/O. The opt-in fixture writes the batch only after the original four-tick simulation work; one-shot and diagnostics modes remain unchanged. **Acceptance:** stale/invalid capture atomicity, exact four maximum records and fifth rejection, CLI canonical tick order/binary-only output/final payload equality, strict native Node segmented ingress plus latest-only resource readiness. The shared four-record harness is locally tested with original Node data; new Rust tests and actual native batch execution remain pending. **Consequences:** finite local evidence only, not continuous IPC, background producer, runtime activation or network transport.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

@@ -1896,6 +1896,48 @@ test("local full-view ingress terminates on invalid or stale complete records wi
     } finally {await owner.close();}
 });
 
+/** Fixed four-record fixture harness, shared by the local and strict native acceptance tests. */
+function stageFourFixedViews(owner:LocalEntityAssets,bytes:Buffer,epoch:bigint):void {
+    assert.equal(bytes.length,4*91);
+    const ingress=new LocalFullViewRecordIngress(owner,epoch);
+    try {
+        assert.deepEqual(ingress.push(bytes.subarray(0,2)),{consumed:2,outcome:null});
+        let offset=2;
+        for(let index=0;index<4;index++) {
+            const start=index*91;
+            assert.equal(bytes.readUInt32LE(start),87);
+            const view=decodeLocalFullView(bytes.subarray(start+4,start+91),epoch);
+            assert.equal(view.tick,BigInt(index+1));
+            const progress=ingress.push(bytes.subarray(offset));
+            assert.deepEqual(progress,{consumed:index===0?89:91,outcome:index===0?"queued":"replaced"});
+            offset+=progress.consumed;
+        }
+        assert.equal(offset,bytes.length);
+        ingress.finish();
+        assert.deepEqual(ingress.stats(),{closed:true,bufferedBytes:0,payloadReservedBytes:0,accepted:4,coalesced:3});
+        assert.deepEqual(owner.mailboxStats(),{offered:4,coalesced:3,applied:0,discarded:0,pending:1,pendingEntities:2});
+        assert.equal(owner.stats().report.jobs.admitted,0);
+    } finally {ingress.close();}
+}
+
+test("fixed four-view local acceptance harness stages only final record and verifies the resulting asset",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const epoch=77n,own=1n;
+    const owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,own,epoch);
+    try {
+        const batch=Buffer.concat(Array.from({length:4},(_,index)=>encodeLocalFullViewRecord(encodeLocalFullView({
+            epoch,tick:BigInt(index+1),entities:[entity(own,0,"player"),entity(BigInt(index+2),1,index===3?"vehicle":"npc")],
+        }))));
+        stageFourFixedViews(owner,batch,epoch);
+        assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:0});
+        for(const id of [2n,3n,4n]) assert.equal(owner.state(id),undefined);
+        await owner.step().settled;
+        assert.deepEqual(owner.read(5n),bytes[1]);
+        assert.equal(owner.stats().report.jobs.admitted,1);
+        assert.equal(owner.stats().report.jobs.current.reservedBytes,0);
+    } finally {await owner.close();}
+});
+
 const nativeClientFixtureBin=process.env.FLARE_CLIENT_FIXTURE_BIN;
 const requireNativeClientFixture=process.env.FLARE_REQUIRE_NATIVE_CLIENT==="1";
 test("native client accepted full-view export drives verified local resource readiness",{
@@ -1912,15 +1954,15 @@ test("native client accepted full-view export drives verified local resource rea
     assert.equal(view.tick,4n);
     assert.deepEqual(view.entities.map(e=>[e.id,e.kind,e.dimension]),[[own,"player",0],[remote,"player",0]]);
     assert.ok(view.entities[0].x>0&&view.entities[1].x>10);
+    const batch=spawnSync(resolve(nativeClientFixtureBin),["--asset-view-stream"],{timeout:10000,maxBuffer:4*MAX_LOCAL_VIEW_RECORD_BYTES});
+    assert.equal(batch.status,0,batch.error?.message??batch.stderr?.toString("utf8"));
+    assert.equal(batch.stderr.length,0);
+    assert.equal(batch.stdout.length,4*91);
+    assert.deepEqual(batch.stdout.subarray(3*91+4),result.stdout);
     const {cache,sources,catalog,bytes}=await jobSetup(t);
     const owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,own,epoch);
-    const ingress=new LocalFullViewRecordIngress(owner,epoch);
     try {
-        // Native fixture still emits one raw full record; the existing local framing is applied here.
-        const framed=encodeLocalFullViewRecord(result.stdout);
-        assert.deepEqual(ingress.push(framed.subarray(0,2)),{consumed:2,outcome:null});
-        assert.deepEqual(ingress.push(framed.subarray(2)),{consumed:framed.length-2,outcome:"queued"});
-        ingress.finish();
+        stageFourFixedViews(owner,batch.stdout,epoch);
         assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:0});
         const step=owner.step();assert.equal(step.started,1);await step.settled;
         assert.deepEqual(owner.read(remote),bytes[0]);
@@ -1929,5 +1971,5 @@ test("native client accepted full-view export drives verified local resource rea
         assert.equal(report.visibility.ready,1);
         assert.equal(report.jobs.admitted,1);
         assert.equal(report.jobs.current.reservedBytes,0);
-    } finally {ingress.close();await owner.close();}
+    } finally {await owner.close();}
 });
