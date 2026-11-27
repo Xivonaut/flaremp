@@ -18,6 +18,7 @@ import { captureResourceReport,encodeResourceReport,formatResourceReport,RESOURC
 import { ResourceReportHistory,RESOURCE_HISTORY_LIMIT } from "./asset-history.ts";
 import { LocalEntityAssets,MAX_SYNTHETIC_VIEW_ENTITIES,type SyntheticEntity,type EntityAssetBindings } from "./entity-assets.ts";
 import { decodeLocalFullView,encodeLocalFullView,syncLocalFullView,offerLocalFullView,MAX_LOCAL_FULL_VIEW_BYTES } from "./entity-view-frame.ts";
+import { encodeLocalFullViewRecord,LocalFullViewRecordIngress,MAX_LOCAL_VIEW_RECORD_BYTES } from "./entity-view-record.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -1796,6 +1797,105 @@ test("typed latest-view mailbox captures caller data and discards one pending vi
     assert.throws(()=>owner.applyLatest(),/closed/);
 });
 
+test("local full-view record ingress accepts every split boundary and copies partial input",async t=>{
+    const {cache,sources,catalog}=await jobSetup(t);
+    const epoch=7n,record=encodeLocalFullViewRecord(encodeLocalFullView({epoch,tick:1n,entities:[entity(1n,0,"player"),entity(2n,1)]}));
+    assert.equal(record.length,91);assert.equal(record.readUInt32LE(0),87);
+    for(let cut=0;cut<record.length;cut++) {
+        const owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,1n,epoch);
+        const ingress=new LocalFullViewRecordIngress(owner,epoch);
+        try {
+            const part=Buffer.from(record.subarray(0,cut));
+            assert.deepEqual(ingress.push(part),{consumed:cut,outcome:null});
+            assert.equal(ingress.stats().bufferedBytes,cut);
+            assert.equal(ingress.stats().payloadReservedBytes,cut<4?0:87);
+            part.fill(0); // caller storage may be reused after consumed bytes are copied
+            assert.deepEqual(ingress.push(record.subarray(cut)),{consumed:record.length-cut,outcome:"queued"});
+            assert.equal(ingress.stats().bufferedBytes,0);
+            assert.equal(ingress.stats().payloadReservedBytes,0);
+            assert.equal(owner.stats().report.jobs.admitted,0);
+            assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:0});
+            assert.equal(owner.state(2n),"waiting");
+            ingress.finish();assert.ok(ingress.stats().closed);
+        } finally {ingress.close();await owner.close();}
+    }
+});
+
+test("local full-view ingress bounds maximum records and leaves coalesced input tails to the caller",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const epoch=10n,owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,1n,epoch);
+    const ingress=new LocalFullViewRecordIngress(owner,epoch);
+    try {
+        const first=encodeLocalFullViewRecord(encodeLocalFullView({epoch,tick:1n,entities:[entity(1n,0,"player"),...Array.from({length:511},(_,i)=>entity(BigInt(i+2),i+1))]}));
+        const latest=encodeLocalFullViewRecord(encodeLocalFullView({epoch,tick:2n,entities:[entity(1n,0,"player"),entity(600n,1,"vehicle")]}));
+        assert.equal(first.length,MAX_LOCAL_VIEW_RECORD_BYTES);assert.equal(first.length,12841);
+        const coalesced=Buffer.concat([first,latest]);
+        assert.deepEqual(ingress.push(coalesced.subarray(0,4)),{consumed:4,outcome:null});
+        assert.equal(ingress.stats().payloadReservedBytes,MAX_LOCAL_FULL_VIEW_BYTES);
+        const rest=coalesced.subarray(4),progress=ingress.push(rest);
+        assert.deepEqual(progress,{consumed:first.length-4,outcome:"queued"});
+        assert.equal(owner.mailboxStats().pendingEntities,512);
+        assert.deepEqual(ingress.push(rest.subarray(progress.consumed)),{consumed:latest.length,outcome:"replaced"});
+        assert.deepEqual(ingress.stats(),{closed:false,bufferedBytes:0,payloadReservedBytes:0,accepted:2,coalesced:1});
+        ingress.finish();
+        assert.throws(()=>ingress.push(latest),/closed/);
+        assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:0});
+        assert.equal(owner.state(2n),undefined);
+        await owner.step().settled;
+        assert.deepEqual(owner.read(600n),bytes[1]);
+        assert.equal(owner.stats().report.jobs.admitted,1);
+    } finally {ingress.close();await owner.close();}
+});
+
+test("local full-view ingress rejects invalid lengths before allocation and truncated EOF is terminal",async t=>{
+    const {cache,sources,catalog}=await jobSetup(t);
+    const owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,1n,1n);
+    const valid=encodeLocalFullViewRecord(encodeLocalFullView({epoch:1n,tick:1n,entities:[entity(1n,0,"player")]}));
+    try {
+        for(const length of [0,37,61,63,12838,0xffff_ffff]) {
+            const ingress=new LocalFullViewRecordIngress(owner,1n),prefix=Buffer.alloc(4);
+            prefix.writeUInt32LE(length,0);
+            assert.throws(()=>ingress.push(prefix),/length/);
+            assert.deepEqual(ingress.stats(),{closed:true,bufferedBytes:0,payloadReservedBytes:0,accepted:0,coalesced:0});
+            assert.throws(()=>ingress.push(valid),/closed/);
+        }
+        for(const cut of [1,3,4,5,valid.length-1]) {
+            const ingress=new LocalFullViewRecordIngress(owner,1n);
+            assert.equal(ingress.push(valid.subarray(0,cut)).outcome,null);
+            assert.throws(()=>ingress.finish(),/truncated/);
+            assert.equal(ingress.stats().bufferedBytes,0);assert.equal(ingress.stats().payloadReservedBytes,0);
+            assert.throws(()=>ingress.finish(),/closed/);
+        }
+        assert.throws(()=>encodeLocalFullViewRecord(Buffer.alloc(63)),/length/);
+        assert.equal(owner.mailboxStats().offered,0);
+    } finally {await owner.close();}
+});
+
+test("local full-view ingress terminates on invalid or stale complete records without replacing prior accepted view",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const epoch=3n,owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,1n,epoch);
+    const record=(tick:bigint,remote:SyntheticEntity)=>encodeLocalFullViewRecord(encodeLocalFullView({epoch,tick,entities:[entity(1n,0,"player"),remote]}));
+    try {
+        const ingress=new LocalFullViewRecordIngress(owner,epoch);
+        const good=record(1n,entity(2n,1));
+        assert.equal(ingress.push(good).outcome,"queued");
+        const before=owner.stats();
+        const malformed=record(2n,entity(3n,1,"vehicle"));malformed[4]=0;
+        assert.throws(()=>ingress.push(malformed),/header/);
+        assert.equal(ingress.stats().accepted,1);
+        assert.ok(ingress.stats().closed);
+        for(const rejected of [record(2n,entity(3n,1,"vehicle",1)),good]) {
+            const fresh=new LocalFullViewRecordIngress(owner,epoch);
+            assert.throws(()=>fresh.push(rejected),/dimension|pending tick/);
+            assert.equal(fresh.stats().payloadReservedBytes,0);assert.ok(fresh.stats().closed);
+            assert.deepEqual(owner.stats(),before);
+        }
+        assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:0});
+        await owner.step().settled;
+        assert.deepEqual(owner.read(2n),bytes[0]);
+    } finally {await owner.close();}
+});
+
 const nativeClientFixtureBin=process.env.FLARE_CLIENT_FIXTURE_BIN;
 const requireNativeClientFixture=process.env.FLARE_REQUIRE_NATIVE_CLIENT==="1";
 test("native client accepted full-view export drives verified local resource readiness",{
@@ -1814,8 +1914,13 @@ test("native client accepted full-view export drives verified local resource rea
     assert.ok(view.entities[0].x>0&&view.entities[1].x>10);
     const {cache,sources,catalog,bytes}=await jobSetup(t);
     const owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,own,epoch);
+    const ingress=new LocalFullViewRecordIngress(owner,epoch);
     try {
-        assert.equal(offerLocalFullView(owner,result.stdout,epoch),"queued");
+        // Native fixture still emits one raw full record; the existing local framing is applied here.
+        const framed=encodeLocalFullViewRecord(result.stdout);
+        assert.deepEqual(ingress.push(framed.subarray(0,2)),{consumed:2,outcome:null});
+        assert.deepEqual(ingress.push(framed.subarray(2)),{consumed:framed.length-2,outcome:"queued"});
+        ingress.finish();
         assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:0});
         const step=owner.step();assert.equal(step.started,1);await step.settled;
         assert.deepEqual(owner.read(remote),bytes[0]);
@@ -1824,5 +1929,5 @@ test("native client accepted full-view export drives verified local resource rea
         assert.equal(report.visibility.ready,1);
         assert.equal(report.jobs.admitted,1);
         assert.equal(report.jobs.current.reservedBytes,0);
-    } finally {await owner.close();}
+    } finally {ingress.close();await owner.close();}
 });

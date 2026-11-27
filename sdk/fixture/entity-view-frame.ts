@@ -5,6 +5,13 @@ const MAGIC=Buffer.from("FLMP","ascii"), VERSION=1, SNAPSHOT_KIND=4;
 const PREFIX_BYTES=37, ENTITY_BYTES=25, WORLD_LIMIT=20_000, MAX_U64=(1n<<64n)-1n;
 const KINDS=["player","vehicle","npc","object"] as const;
 export const MAX_LOCAL_FULL_VIEW_BYTES=PREFIX_BYTES+MAX_SYNTHETIC_VIEW_ENTITIES*ENTITY_BYTES;
+export const MIN_LOCAL_FULL_VIEW_BYTES=PREFIX_BYTES+ENTITY_BYTES;
+
+/** Exact lengths permitted by the local full-view subset, before payload allocation. */
+export function isLocalFullViewLength(length:number):boolean {
+    return Number.isSafeInteger(length)&&length>=MIN_LOCAL_FULL_VIEW_BYTES&&length<=MAX_LOCAL_FULL_VIEW_BYTES&&
+        (length-PREFIX_BYTES)%ENTITY_BYTES===0;
+}
 
 function validU64(value:unknown,nonzero=false):value is bigint {
     return typeof value==="bigint"&&value>=(nonzero?1n:0n)&&value<=MAX_U64;
@@ -17,7 +24,7 @@ function validCoordinate(value:unknown):value is number {
  * Epoch is supplied separately by that caller, never inferred from bytes. Delta/baseline handling belongs to the native replica. */
 export function decodeLocalFullView(frame:Uint8Array,epoch:bigint):SyntheticAcceptedView {
     if(!validU64(epoch,true)) throw new Error("local full view epoch rejected");
-    if(!(frame instanceof Uint8Array)||frame.byteLength<PREFIX_BYTES+ENTITY_BYTES||frame.byteLength>MAX_LOCAL_FULL_VIEW_BYTES)
+    if(!(frame instanceof Uint8Array)||!isLocalFullViewLength(frame.byteLength))
         throw new Error("local full view length rejected");
     const bytes=Buffer.from(frame); // bounded owned snapshot
     if(!bytes.subarray(0,4).equals(MAGIC)||bytes.readUInt16LE(4)!==VERSION||bytes[6]!==SNAPSHOT_KIND||bytes[7]!==0)

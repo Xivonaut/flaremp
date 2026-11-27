@@ -11,7 +11,8 @@ import { LocalAssetDemand } from "../../sdk/fixture/asset-demand.ts";
 import { LocalAssetScene } from "../../sdk/fixture/asset-scene.ts";
 import { LocalAssetVisibility } from "../../sdk/fixture/asset-visibility.ts";
 import { LocalEntityAssets,type SyntheticEntity,type SyntheticEntityKind } from "../../sdk/fixture/entity-assets.ts";
-import { encodeLocalFullView,syncLocalFullView,offerLocalFullView,MAX_LOCAL_FULL_VIEW_BYTES } from "../../sdk/fixture/entity-view-frame.ts";
+import { encodeLocalFullView,syncLocalFullView,MAX_LOCAL_FULL_VIEW_BYTES } from "../../sdk/fixture/entity-view-frame.ts";
+import { encodeLocalFullViewRecord,LocalFullViewRecordIngress,MAX_LOCAL_VIEW_RECORD_BYTES } from "../../sdk/fixture/entity-view-record.ts";
 import { LocalFramedAssetReceiver, LocalAssetFrameSource, MAX_ASSET_FRAME_BYTES, encodeAssetChunkFrame } from "../../sdk/fixture/asset-frame.ts";
 import { LocalFramedAssetCache } from "../../sdk/fixture/framed-asset-cache.ts";
 
@@ -431,17 +432,24 @@ try {
     const mailboxRoot=join(root,"latest-view-mailbox");await mkdir(mailboxRoot);
     const mailbox=new LocalEntityAssets(mailboxRoot,catalog,new Map(specs.map(s=>[s.id,join(source,`${s.id}.bin`)])),
         {player:specs[0].id,vehicle:specs[1].id,npc:specs[2].id,object:specs[3].id},1n,10n,64,16,4*length,10);
+    const ingress=new LocalFullViewRecordIngress(mailbox,10n);
     try {
         const remote:SyntheticEntity[]=Array.from({length:511},(_,i)=>({id:BigInt(i+2),kind:kinds[i%4],dimension:0,x:i+1,y:0,z:0}));
         const offersMs:number[]=[],applyMs:number[]=[],bursts=30,perBurst=10;
+        let peakPartialPayload=0,recordBytes=0;
         for(let burst=0;burst<bursts;burst++) {
             const x=burst%2===0?0:512,offset=x===0?0:447;
             for(let i=0;i<perBurst;i++) {
                 const tick=BigInt(burst*perBurst+i+1);
                 const offeredX=i===perBurst-1?x:512-x;
                 const frame=encodeLocalFullView({epoch:10n,tick,entities:[{id:1n,kind:"player",dimension:0,x:offeredX,y:0,z:0},...remote]});
+                const record=encodeLocalFullViewRecord(frame);
+                assert.equal(record.length,MAX_LOCAL_VIEW_RECORD_BYTES);recordBytes+=record.length;
                 const start=performance.now();
-                assert.equal(offerLocalFullView(mailbox,frame,10n),i===0?"queued":"replaced");
+                assert.deepEqual(ingress.push(record.subarray(0,2)),{consumed:2,outcome:null});
+                assert.deepEqual(ingress.push(record.subarray(2,9)),{consumed:7,outcome:null});
+                peakPartialPayload=Math.max(peakPartialPayload,ingress.stats().payloadReservedBytes);
+                assert.deepEqual(ingress.push(record.subarray(9)),{consumed:record.length-9,outcome:i===0?"queued":"replaced"});
                 offersMs.push(performance.now()-start);
             }
             assert.equal(mailbox.mailboxStats().pending,1);
@@ -462,6 +470,9 @@ try {
         assert.equal(report.report.jobs.localLoads,4);
         assert.equal(report.report.jobs.cacheHits,116);
         assert.equal(report.report.jobs.failed,0);
-        console.log(`entity_asset_mailbox offered=300 applied=30 coalesced=270 peak_pending_views=1 ready=${report.report.visibility.ready} physical_jobs=${report.report.jobs.admitted} cache_hits=${report.report.jobs.cacheHits} offer_p50_ms=${percentile(offersMs,50)} offer_p95_ms=${percentile(offersMs,95)} offer_p99_ms=${percentile(offersMs,99)} apply_settle_p50_ms=${percentile(applyMs,50)} apply_settle_p95_ms=${percentile(applyMs,95)} apply_settle_p99_ms=${percentile(applyMs,99)}`);
-    } finally {await mailbox.close();}
+        ingress.finish();
+        assert.deepEqual(ingress.stats(),{closed:true,bufferedBytes:0,payloadReservedBytes:0,accepted:300,coalesced:270});
+        assert.equal(peakPartialPayload,MAX_LOCAL_FULL_VIEW_BYTES);
+        console.log(`entity_asset_record_mailbox offered=300 applied=30 coalesced=270 record_bytes=${recordBytes} peak_partial_payload=${peakPartialPayload} peak_pending_views=1 ready=${report.report.visibility.ready} physical_jobs=${report.report.jobs.admitted} cache_hits=${report.report.jobs.cacheHits} offer_p50_ms=${percentile(offersMs,50)} offer_p95_ms=${percentile(offersMs,95)} offer_p99_ms=${percentile(offersMs,99)} apply_settle_p50_ms=${percentile(applyMs,50)} apply_settle_p95_ms=${percentile(applyMs,95)} apply_settle_p99_ms=${percentile(applyMs,99)}`);
+    } finally {ingress.close();await mailbox.close();}
 } finally { await rm(root,{recursive:true,force:true}); }
