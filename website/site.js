@@ -811,7 +811,7 @@ function directoryReturn(){
 }
 function evidenceDirectory(panels,roadmapTarget){
   const jump=el('div',undefined,'status-jump');jump.id='section-directory';jump.setAttribute('tabindex','-1');jump.setAttribute('role','navigation');jump.setAttribute('aria-labelledby','section-directory-title');
-  const head=el('div',undefined,'directory-head'),title=el('h3','Find the evidence.');title.id='section-directory-title';head.append(title,el('p','Explore the saved evidence by topic. Each link opens a rendered section; the return links bring you back here.'));jump.append(head);
+  const head=el('div',undefined,'directory-head'),title=el('h3','Find the evidence.');title.id='section-directory-title';head.append(title,el('p','Explore the saved evidence by topic or search its section names. Each link opens a rendered section; the return links bring you back here.'));jump.append(head);
   const grid=el('div',undefined,'directory-grid'),targets=new Map(panels.map(([id,label,panel])=>[id,{label,panel}]));
   targets.set('section-roadmap',{label:'Roadmap',panel:roadmapTarget});
   const groups=[
@@ -820,13 +820,20 @@ function evidenceDirectory(panels,roadmapTarget){
     ['creator','Creator & resources',['section-resources','section-inspector','section-lifecycle']],
     ['accept','Acceptance & reading',['section-security','section-transport','section-docs','section-roadmap']]
   ];
+  const sections=[];
   for(const [key,name,ids] of groups){
     const matches=ids.filter(id=>targets.has(id));if(!matches.length)continue;
     const group=el('section',undefined,'directory-group');group.dataset.topic=key;const heading=el('h4',name);heading.id='directory-'+key;group.setAttribute('aria-labelledby',heading.id);group.append(heading);
-    for(const id of matches){const {label,panel}=targets.get(id);panel.id=id;panel.setAttribute('tabindex','-1');const a=el('a',label);a.href='#'+id;group.append(a)}
-    grid.append(group);
+    const links=[];for(const id of matches){const {label,panel}=targets.get(id);panel.id=id;panel.setAttribute('tabindex','-1');const a=el('a',label);a.href='#'+id;links.push({link:a,search:(name+' '+label).toLowerCase()})}
+    sections.push({key,name,group,heading,links});
   }
-  jump.append(grid);return jump;
+  const toolbar=el('div',undefined,'directory-toolbar'),filters=el('div',undefined,'directory-filters');filters.setAttribute('role','group');filters.setAttribute('aria-label','Filter evidence sections by topic');
+  const controls=[['all','All topics'],...sections.map(s=>[s.key,s.name])].map(([key,label])=>{const b=el('button',label,'control');b.type='button';b.dataset.directoryTopic=key;filters.append(b);return b});
+  const searchRow=el('div',undefined,'directory-search'),label=el('label','Search saved sections'),input=el('input'),clear=el('button','Clear search','control');input.id='directory-query';input.type='search';input.value='';input.maxLength=100;input.placeholder='e.g. voice, roadmap';input.setAttribute('autocomplete','off');label.setAttribute('for',input.id);clear.type='button';searchRow.append(label,input,clear);
+  const count=el('p',undefined,'directory-count');count.setAttribute('aria-live','polite');const total=sections.reduce((n,s)=>n+s.links.length,0);let topic='all';
+  function show(){const terms=input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);let shown=0;const visible=[];for(const s of sections){if(topic!=='all'&&s.key!==topic)continue;const links=s.links.filter(r=>terms.every(t=>r.search.includes(t)));if(!links.length)continue;s.group.replaceChildren(s.heading,...links.map(r=>r.link));visible.push(s.group);shown+=links.length}for(const b of controls)b.setAttribute('aria-pressed',String(b.dataset.directoryTopic===topic));grid.replaceChildren(...visible);count.textContent=shown?'Showing '+shown+' of '+total+' saved sections':'No matching sections. Clear search or choose another topic.';}
+  for(const b of controls)b.addEventListener('click',()=>{topic=b.dataset.directoryTopic;show()});input.addEventListener('input',show);clear.addEventListener('click',()=>{input.value='';show()});
+  toolbar.append(searchRow,filters,count);jump.append(toolbar,grid);show();return jump;
 }
 // HTTP previews read the tracked snapshot; portable previews never fetch or substitute data.
 async function loadStatusSnapshot(){
