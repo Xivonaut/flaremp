@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-27T06:27:23Z",
+  "updated": "2026-11-27T07:27:06Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 168,
   "localTestsContext": "historical prior revision",
@@ -9,7 +9,7 @@
     "skipped": 2,
     "scope": "Node 24.22.3 local SDK/runtime/integrity/asset verification; two native-only integration tests skipped. Earlier strict missing-path and old-binary rejection are historical; positive native integration and fresh Rust build unverified."
   },
-  "verification": "Observed core revision 3028f54 and CI on 2026-11-27 CET/UTC. The roadmap reports 124 of 126 local Node tests passed, including one new connection-scoped handle regression, and two native-only integration tests skipped, zero ordinary failures. Native finite batch source and direct supervised acceptance harness are present but actual native child execution is unverified. Strict missing-path and old-binary rejection at 414c32b, the prior 0bc179a 18-test bundle suite against an existing Linux binary and a48dea1 168 Rust/23 Node results are historical. Exact-commit workflow run 45949841712 records all four independent matrix jobs failed; no milestone is verified.",
+  "verification": "Re-observed unchanged core revision 3028f54 and the same CI result on 2026-11-27 CET/UTC; the local tests and measurements below were not rerun during this website review. The roadmap reports 124 of 126 local Node tests passed, including one new connection-scoped handle regression, and two native-only integration tests skipped, zero ordinary failures. Native finite batch source and direct supervised acceptance harness are present but actual native child execution is unverified. Strict missing-path and old-binary rejection at 414c32b, the prior 0bc179a 18-test bundle suite against an existing Linux binary and a48dea1 168 Rust/23 Node results are historical. Exact-commit workflow run 45949841712 records all four independent matrix jobs failed; no milestone is verified.",
   "latestIncrement": {
     "key": "presentation-scoped-handles",
     "sourceCommit": "3028f54f9ba046ed23c83f5ee82608abc8e5b0d1"
@@ -85,7 +85,7 @@
       "id": "M12",
       "title": "Mesh",
       "status": "planned",
-      "detail": "Sharding and authoritative handover"
+      "detail": "Planned single-authority sharding and generation-fenced handover; interrupted transitions, duplicate/delayed messages, correct-shard reconnect and no dual authority require synthetic multi-process verification. Website scenarios are illustrative only; no production mesh is implemented."
     },
     {
       "id": "M13",

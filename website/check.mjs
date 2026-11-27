@@ -91,7 +91,7 @@ function simulate({failure=false,reduced=false,data=snapshot,embedded}={}){
   const interests=['near','wide'].map(d=>Object.assign(new Element('button'),{dataset:{interest:d}}));
   const positions=['downtown','west'].map(d=>Object.assign(new Element('button'),{dataset:{position:d}}));
   const syncs=['predict','reconcile','interpolate'].map(d=>Object.assign(new Element('button'),{dataset:{sync:d}}));
-  const meshes=['a','b'].map(d=>Object.assign(new Element('button'),{dataset:{mesh:d}}));
+  const meshes=['a','prepare','blocked','b'].map(d=>Object.assign(new Element('button'),{dataset:{mesh:d}}));
   const sdks=['preflight','lifecycle','runtime'].map(d=>Object.assign(new Element('button'),{dataset:{sdk:d}}));
   const diagnostics=['local','future'].map(d=>Object.assign(new Element('button'),{dataset:{diagnostics:d}}));
   const authorities=['intent','claim'].map(d=>Object.assign(new Element('button'),{dataset:{authority:d}}));
@@ -262,7 +262,11 @@ test('retained paced evidence is visibly historical rather than a new measuremen
 });
 
 test('sync stages and planned mesh toggle update their concept captions and pressed state',async()=>{
-  const {ids,syncs,meshes}=simulate();await flush();syncs[1].events.click();assert.equal(ids['#sync-demo'].dataset.step,'reconcile');assert.match(ids['#sync-caption'].textContent,/authoritative state corrects/);syncs[2].events.click();assert.equal(syncs[2].attrs['aria-pressed'],'true');assert.equal(syncs[1].attrs['aria-pressed'],'false');assert.match(ids['#sync-caption'].textContent,/not game rendering/);meshes[1].events.click();assert.equal(ids['#mesh-demo'].dataset.owner,'b');assert.equal(meshes[1].attrs['aria-pressed'],'true');assert.match(ids['#mesh-caption'].textContent,/No live mesh is implemented/);
+  const {ids,syncs,meshes}=simulate();await flush();syncs[1].events.click();assert.equal(ids['#sync-demo'].dataset.step,'reconcile');assert.match(ids['#sync-caption'].textContent,/authoritative state corrects/);syncs[2].events.click();assert.equal(syncs[2].attrs['aria-pressed'],'true');assert.equal(syncs[1].attrs['aria-pressed'],'false');assert.match(ids['#sync-caption'].textContent,/not game rendering/);for(const [i,phase,owner,caption] of [[0,'a','a',/single authority/],[1,'prepare','a',/only authority until a validated cutover/],[2,'blocked','a',/interruption before cutover/],[3,'b','b',/shard B alone would be authoritative/]]){meshes[i].events.click();assert.equal(ids['#mesh-demo'].dataset.phase,phase);assert.equal(ids['#mesh-demo'].dataset.owner,owner);assert.equal(meshes.filter(x=>x.attrs['aria-pressed']==='true').length,1);assert.equal(meshes[i].attrs['aria-pressed'],'true');assert.match(ids['#mesh-caption'].textContent,caption);assert.match(ids['#mesh-caption'].textContent,/Planned concept/);}assert.match(ids['#mesh-caption'].textContent,/No live mesh is implemented/);
+});
+test('cinematic mesh stages remain planned with exactly one visible authority label',()=>{
+  const mesh=html.split('<article class="card atlas-target" id="tech-mesh"')[1]?.split('</article>')[0];assert.ok(mesh);assert.match(mesh,/class="badge planned">Planned/);assert.match(mesh,/data-owner="a" data-phase="a"/);assert.equal((mesh.match(/data-mesh=/g)||[]).length,4);assert.equal((mesh.match(/aria-pressed="true"/g)||[]).length,1);assert.match(mesh,/id="mesh-caption" class="demo-caption" aria-live="polite"/);assert.match(mesh,/PLANNED · ONE WRITER/);assert.match(mesh,/class="mesh-interrupted"/);assert.match(mesh,new RegExp(snapshot.coreCommit+'/ROADMAP.md'));assert.equal(snapshot.milestones.find(x=>x.id==='M12').status,'planned');
+  assert.match(technologyCss,/\.mesh-cinematic\[data-owner="a"\] \.mesh-token-a,\.mesh-cinematic\[data-owner="a"\] \.mesh-standby-b,\.mesh-cinematic\[data-owner="b"\] \.mesh-token-b,\.mesh-cinematic\[data-owner="b"\] \.mesh-standby-a\{visibility:visible\}/);assert.match(technologyCss,/\.mesh-cinematic\[data-phase="blocked"\] \.mesh-interrupted\{visibility:visible\}/);assert.match(technologyCss,/\.pause-motion \.mesh-cinematic \.mesh-route/);assert.match(technologyCss,/prefers-reduced-motion:reduce\)\{\.mesh-cinematic \.mesh-route\{animation:none!important\}/);
 });
 test('cinematic dimension portal stays an original local visibility concept',async()=>{
   const {ids,buttons}=simulate();await flush();buttons[1].events.click();

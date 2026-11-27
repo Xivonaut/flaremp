@@ -196,10 +196,15 @@ conceptToggle('[data-sync]','sync','#sync-demo','#sync-caption',{
   reconcile:'Reconciliation: authoritative state corrects prediction; presentation history remains local.',
   interpolate:'Interpolation: the presentation samples between remote snapshots. This is not game rendering or measured latency.'
 });
-conceptToggle('[data-mesh]','mesh','#mesh-demo','#mesh-caption',{
-  a:'Planned concept: shard A is the single authority. Cross-world handover is not implemented.',
-  b:'Planned concept: after a successful handover, shard B alone would be authoritative. No live mesh is implemented.'
-});
+// Independent illustrative scenarios, not an implementation of mesh migration.
+const meshScene=document.querySelector('#mesh-demo'),meshButtons=[...document.querySelectorAll('[data-mesh]')];
+const meshStates={
+  a:{owner:'a',caption:'Planned concept: shard A is the single authority. Shard B is on standby. Cross-world handover is not implemented.'},
+  prepare:{owner:'a',caption:'Planned concept: shard B prepares for a possible handover. Shard A remains the only authority until a validated cutover. No live mesh is implemented.'},
+  blocked:{owner:'a',caption:'Planned concept: an interruption before cutover must not grant shard B authority. Shard A remains the only writer in this illustrative scenario; recovery and interrupted-transition tests are pending. No live mesh is implemented.'},
+  b:{owner:'b',caption:'Planned concept: after a successful validated cutover, shard B alone would be authoritative and A would be on standby. No live mesh is implemented.'}
+};
+for(const button of meshButtons)button.addEventListener('click',()=>{const phase=button.dataset.mesh;if(!Object.hasOwn(meshStates,phase))return;const state=meshStates[phase];meshScene.dataset.phase=phase;meshScene.dataset.owner=state.owner;meshButtons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)));document.querySelector('#mesh-caption').textContent=state.caption;});
 conceptToggle('[data-sdk]','sdk','#sdk-demo','#sdk-caption',{
   preflight:'Implemented locally: internal TypeScript authoring can generate bounded data-only records; metadata, exact pins and permissions are checked before a plan is returned. Nothing is executed or activated.',
   lifecycle:'Implemented local fixture: start, tick and stop stages use fixed operations, bounded logical work and staged state. This is not a general script engine or public host activation.',
