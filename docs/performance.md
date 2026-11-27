@@ -481,3 +481,7 @@ Four new supervisor tests passed, including 364-byte/four-record actual local No
 ### 2026-11-27 — Local presentation connection lifecycle (Linux)
 
 Node 24.22.3, three explicit connection/disconnect cycles using increasing local epochs and reset tick 0. Each cycle reads one original 512-entity full view, applies 64 members (447 omitted), settles four unique 512 KiB content jobs and validates every ready member digest. First cycle four local loads, second and third four verified cache hits each; zero final reservations and no retained owner after disconnect. Individual ingest-to-settlement observations 36.894/13.410/17.198 ms; disconnect 0.125/0.055/0.102 ms for already-settled owners. Four deterministic lifecycle regressions also pass, including active-reader/asset-work drain; no distribution, native or network reconnect latency, tick duration or RSS claim.
+
+### 2026-11-27 — Connection-scoped presentation handles (Linux)
+
+The same three original 512-entity lifecycle cycles passed using scoped handles; each had 64 ready members and four physical jobs, first cold then two warm cycles, zero final reservations. Individual ingest-to-settlement observations 39.470/13.201/17.341 ms, already-settled disconnect 0.170/0.055/0.048 ms. Old-handle regression rejects late source, scheduling/read/retry and harmless late disconnect against a replacement owner. No new network/native/tick/RSS or percentile claim.

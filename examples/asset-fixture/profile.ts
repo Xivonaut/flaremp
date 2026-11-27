@@ -521,18 +521,18 @@ try {
         const remote:SyntheticEntity[]=Array.from({length:511},(_,i)=>({id:BigInt(i+2),kind:kinds[i%4],dimension:0,x:i+1,y:0,z:0}));
         for(let cycle=0;cycle<3;cycle++) {
             const epoch=BigInt(cycle+1),x=cycle%2===0?0:512,offset=x===0?0:447;
-            session.connect(1n,epoch);
+            const connection=session.connect(1n,epoch);
             const record=encodeLocalFullViewRecord(encodeLocalFullView({epoch,tick:0n,entities:[{id:1n,kind:"player",dimension:0,x,y:0,z:0},...remote]}));
             const start=performance.now();
-            await session.ingest(Readable.from([record.subarray(0,2),record.subarray(2)],{objectMode:false}));
-            assert.deepEqual(session.applyLatest(),{selected:64,omitted:447,retired:0});
-            for(let i=0;i<4;i++) {const step=session.step();assert.equal(step.started,16);await step.settled;}
+            await connection.ingest(Readable.from([record.subarray(0,2),record.subarray(2)],{objectMode:false}));
+            assert.deepEqual(connection.applyLatest(),{selected:64,omitted:447,retired:0});
+            for(let i=0;i<4;i++) {const step=connection.step();assert.equal(step.started,16);await step.settled;}
             const elapsed=performance.now()-start,report=session.stats().owner!.report;
             assert.equal(report.visibility.ready,64);assert.equal(report.jobs.admitted,4);
             assert.equal(report.jobs.localLoads,cycle===0?4:0);assert.equal(report.jobs.cacheHits,cycle===0?0:4);
             assert.equal(report.jobs.current.reservedBytes,0);
-            for(let i=offset;i<offset+64;i++) assert.equal(createHash("sha256").update(session.read(remote[i].id)).digest("hex"),specs[i%4].sha256);
-            const drainStart=performance.now();await session.disconnect();const drainMs=performance.now()-drainStart;
+            for(let i=offset;i<offset+64;i++) assert.equal(createHash("sha256").update(connection.read(remote[i].id)).digest("hex"),specs[i%4].sha256);
+            const drainStart=performance.now();await connection.disconnect();const drainMs=performance.now()-drainStart;
             assert.equal(session.stats().owner,null);
             console.log(`entity_asset_session epoch=${epoch} ready=64 local_loads=${report.jobs.localLoads} cache_hits=${report.jobs.cacheHits} final_reservations=0 ingest_apply_ms=${elapsed.toFixed(3)} disconnect_ms=${drainMs.toFixed(3)}`);
         }
