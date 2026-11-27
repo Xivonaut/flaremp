@@ -23,6 +23,7 @@ import { decodeLocalFullView,encodeLocalFullView,syncLocalFullView,offerLocalFul
 import { encodeLocalFullViewRecord,LocalFullViewRecordIngress,MAX_LOCAL_VIEW_RECORD_BYTES } from "./entity-view-record.ts";
 import { readLocalFullViewStream,MAX_LOCAL_VIEW_CHUNK_BYTES } from "./entity-view-stream.ts";
 import { readFourFixturePipe } from "./entity-view-pipe-test-support.ts";
+import { LocalEntityAssetSession } from "./entity-asset-session.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -2098,6 +2099,97 @@ test("supervised local fixture deadline terminates child even after complete std
         assert.ok(child.exitCode!==null||child.signalCode!==null);
         assert.equal(owner.stats().report.jobs.admitted,0);
     } finally {await owner.close();}
+});
+
+function sessionRecord(epoch:bigint,tick:bigint,id:bigint,kind:SyntheticEntity["kind"]="npc"):Buffer {
+    return encodeLocalFullViewRecord(encodeLocalFullView({epoch,tick,entities:[entity(1n,0,"player"),entity(id,1,kind)]}));
+}
+function binarySource(...chunks:Buffer[]):Readable {return Readable.from(chunks,{objectMode:false});}
+
+test("local presentation session serializes readers and explicitly applies only the latest accepted batch",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const session=new LocalEntityAssetSession(cache,catalog,sources,entityBindings);
+    session.connect(1n,77n);
+    const source=new PassThrough(),rejectedSource=binarySource(sessionRecord(77n,3n,4n));
+    try {
+        const task=session.ingest(source);
+        source.write(sessionRecord(77n,1n,2n));await nextTurn();
+        assert.equal(session.stats().reading,true);assert.equal(session.stats().owner?.mailbox.pending,1);
+        await assert.rejects(session.ingest(rejectedSource),/reader active/);
+        assert.equal(rejectedSource.destroyed,false);
+        assert.throws(()=>session.applyLatest(),/reader active/);assert.throws(()=>session.step(),/reader active/);
+        source.end(sessionRecord(77n,2n,3n,"vehicle"));
+        assert.equal((await task).records,2);
+        assert.equal(session.stats().owner?.report.jobs.admitted,0);
+        await session.ingest(binarySource(sessionRecord(77n,3n,4n,"vehicle")));
+        assert.equal(session.stats().owner?.mailbox.coalesced,2);
+        assert.deepEqual(session.applyLatest(),{selected:1,omitted:0,retired:0});
+        await session.step().settled;
+        assert.equal(session.state(2n),undefined);assert.equal(session.state(3n),undefined);
+        assert.deepEqual(session.read(4n),bytes[1]);
+    } finally {source.destroy();rejectedSource.destroy();await session.disconnect();}
+});
+
+test("failed local presentation batch fences reads and resource application until a fresh epoch",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const session=new LocalEntityAssetSession(cache,catalog,sources,entityBindings);
+    session.connect(1n,5n);
+    try {
+        await session.ingest(binarySource(sessionRecord(5n,8n,2n)));
+        session.applyLatest();await session.step().settled;assert.deepEqual(session.read(2n),bytes[0]);
+        await assert.rejects(session.ingest(binarySource(sessionRecord(5n,9n,3n),Buffer.from([1,2]))),/truncated/);
+        assert.equal(session.stats().state,"faulted");assert.equal(session.stats().owner?.mailbox.pending,1);
+        assert.throws(()=>session.applyLatest(),/not connected/);assert.throws(()=>session.read(2n),/not connected/);
+        assert.throws(()=>session.connect(1n,6n),/drain/);
+        await session.disconnect();assert.equal(session.stats().owner,null);
+        assert.throws(()=>session.connect(1n,5n),/epoch/);
+        assert.throws(()=>session.connect(1n,4n),/epoch/);
+        session.connect(1n,6n);
+        await session.ingest(binarySource(sessionRecord(6n,0n,4n)));
+        session.applyLatest();await session.step().settled;
+        assert.equal(session.state(2n),undefined);assert.equal(session.state(3n),undefined);
+        assert.deepEqual(session.read(4n),bytes[0]);
+        assert.equal(session.stats().owner?.report.jobs.cacheHits,1);
+    } finally {await session.disconnect();}
+});
+
+test("local presentation disconnect cancels a stalled reader and waits before reconnect",async t=>{
+    const {cache,sources,catalog}=await jobSetup(t);
+    const session=new LocalEntityAssetSession(cache,catalog,sources,entityBindings);
+    session.connect(1n,1n);
+    const source=new PassThrough();
+    try {
+        const task=session.ingest(source);
+        const rejected=assert.rejects(task,/disconnected/);
+        source.write(sessionRecord(1n,1n,2n));await nextTurn();
+        const draining=session.disconnect();assert.equal(session.disconnect(),draining);
+        assert.equal(session.stats().state,"draining");assert.throws(()=>session.connect(1n,2n),/drain/);
+        await rejected;await draining;
+        assert.ok(source.destroyed);assert.deepEqual(session.stats(),{state:"disconnected",epoch:1n,reading:false,owner:null});
+        session.connect(1n,2n);
+        await session.ingest(binarySource(sessionRecord(2n,1n,3n)));
+        session.applyLatest();const step=session.step();assert.equal(step.started,1);
+        await session.disconnect();await step.settled;
+        assert.equal(session.stats().owner,null);
+        session.connect(1n,3n);assert.equal(session.state(3n),undefined);
+    } finally {source.destroy();await session.disconnect();}
+});
+
+test("local presentation requires a nonempty valid batch and keeps epoch high-water after rejection",async t=>{
+    const {cache,sources,catalog}=await jobSetup(t);
+    const session=new LocalEntityAssetSession(cache,catalog,sources,entityBindings);
+    try {
+        assert.throws(()=>session.connect(0n,1n),/identity/);assert.equal(session.stats().epoch,0n);
+        session.connect(1n,1n);
+        await assert.rejects(session.ingest(binarySource()),/empty batch/);
+        assert.equal(session.stats().state,"faulted");await session.disconnect();
+        session.connect(1n,2n);
+        const cancel=new AbortController();cancel.abort(new Error("operator cancellation"));
+        const source=binarySource(sessionRecord(2n,1n,2n));
+        await assert.rejects(session.ingest(source,{signal:cancel.signal}),/operator cancellation/);
+        assert.equal(source.destroyed,false);source.destroy();assert.equal(session.stats().state,"faulted");
+        await session.disconnect();assert.throws(()=>session.connect(1n,2n),/epoch/);
+    } finally {await session.disconnect();}
 });
 
 const nativeClientFixtureBin=process.env.FLARE_CLIENT_FIXTURE_BIN;

@@ -14,6 +14,7 @@ import { LocalEntityAssets,type SyntheticEntity,type SyntheticEntityKind } from 
 import { encodeLocalFullView,syncLocalFullView,MAX_LOCAL_FULL_VIEW_BYTES } from "../../sdk/fixture/entity-view-frame.ts";
 import { encodeLocalFullViewRecord,LocalFullViewRecordIngress,MAX_LOCAL_VIEW_RECORD_BYTES } from "../../sdk/fixture/entity-view-record.ts";
 import { readLocalFullViewStream,MAX_LOCAL_VIEW_CHUNK_BYTES } from "../../sdk/fixture/entity-view-stream.ts";
+import { LocalEntityAssetSession } from "../../sdk/fixture/entity-asset-session.ts";
 import { Readable } from "node:stream";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { LocalFramedAssetReceiver, LocalAssetFrameSource, MAX_ASSET_FRAME_BYTES, encodeAssetChunkFrame } from "../../sdk/fixture/asset-frame.ts";
@@ -513,4 +514,27 @@ try {
         for(let i=447;i<511;i++) assert.equal(createHash("sha256").update(readerOwner.read(remotes[i].id)).digest("hex"),specs[i%4].sha256);
         console.log(`entity_asset_async_reader records=${received.records} coalesced=${received.coalesced} bytes=${received.bytes} chunks=${received.chunks} peak_chunk_bytes=${received.peakChunkBytes} peak_partial_payload=${received.peakPartialPayloadBytes} ready=${report.visibility.ready} physical_jobs=${report.jobs.admitted} ingest_ms=${ingestionMs.toFixed(3)} apply_settle_ms=${applyMs.toFixed(3)}`);
     } finally {await readerOwner.close();}
+    const sessionRoot=join(root,"entity-asset-session");await mkdir(sessionRoot);
+    const session=new LocalEntityAssetSession(sessionRoot,catalog,new Map(specs.map(s=>[s.id,join(source,`${s.id}.bin`)])),
+        {player:specs[0].id,vehicle:specs[1].id,npc:specs[2].id,object:specs[3].id});
+    try {
+        const remote:SyntheticEntity[]=Array.from({length:511},(_,i)=>({id:BigInt(i+2),kind:kinds[i%4],dimension:0,x:i+1,y:0,z:0}));
+        for(let cycle=0;cycle<3;cycle++) {
+            const epoch=BigInt(cycle+1),x=cycle%2===0?0:512,offset=x===0?0:447;
+            session.connect(1n,epoch);
+            const record=encodeLocalFullViewRecord(encodeLocalFullView({epoch,tick:0n,entities:[{id:1n,kind:"player",dimension:0,x,y:0,z:0},...remote]}));
+            const start=performance.now();
+            await session.ingest(Readable.from([record.subarray(0,2),record.subarray(2)],{objectMode:false}));
+            assert.deepEqual(session.applyLatest(),{selected:64,omitted:447,retired:0});
+            for(let i=0;i<4;i++) {const step=session.step();assert.equal(step.started,16);await step.settled;}
+            const elapsed=performance.now()-start,report=session.stats().owner!.report;
+            assert.equal(report.visibility.ready,64);assert.equal(report.jobs.admitted,4);
+            assert.equal(report.jobs.localLoads,cycle===0?4:0);assert.equal(report.jobs.cacheHits,cycle===0?0:4);
+            assert.equal(report.jobs.current.reservedBytes,0);
+            for(let i=offset;i<offset+64;i++) assert.equal(createHash("sha256").update(session.read(remote[i].id)).digest("hex"),specs[i%4].sha256);
+            const drainStart=performance.now();await session.disconnect();const drainMs=performance.now()-drainStart;
+            assert.equal(session.stats().owner,null);
+            console.log(`entity_asset_session epoch=${epoch} ready=64 local_loads=${report.jobs.localLoads} cache_hits=${report.jobs.cacheHits} final_reservations=0 ingest_apply_ms=${elapsed.toFixed(3)} disconnect_ms=${drainMs.toFixed(3)}`);
+        }
+    } finally {await session.disconnect();}
 } finally { await rm(root,{recursive:true,force:true}); }

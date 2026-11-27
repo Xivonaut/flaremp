@@ -1,0 +1,78 @@
+/** Trusted local synthetic presentation lifecycle; no network or game interface. */
+import type { Readable } from "node:stream";
+import { AssetCatalog, MAX_ASSETS } from "./assets.ts";
+import { LocalEntityAssets, type EntityAssetBindings } from "./entity-assets.ts";
+import { readLocalFullViewStream, type LocalViewStreamPolicy } from "./entity-view-stream.ts";
+
+type SessionState="disconnected"|"connected"|"faulted"|"draining";
+type ReadReport=Awaited<ReturnType<typeof readLocalFullViewStream>>;
+
+/** One locally trusted connection at a time; disconnect drains before a higher epoch opens. */
+export class LocalEntityAssetSession {
+    #root:string;
+    #catalog:AssetCatalog;
+    #sources:ReadonlyMap<string,string>;
+    #bindings:EntityAssetBindings;
+    #owner:LocalEntityAssets|null=null;
+    #epoch=0n;
+    #state:SessionState="disconnected";
+    #reader:Promise<ReadReport>|null=null;
+    #cancel:AbortController|null=null;
+    #drain:Promise<void>|null=null;
+
+    constructor(root:string,catalog:AssetCatalog,sources:ReadonlyMap<string,string>,bindings:EntityAssetBindings) {
+        if(sources.size>MAX_ASSETS) throw new Error("local presentation source limit rejected");
+        this.#root=root;this.#catalog=catalog;this.#sources=new Map(sources);this.#bindings=Object.freeze({...bindings});
+    }
+
+    connect(own:bigint,epoch:bigint):void {
+        if(this.#state!=="disconnected") throw new Error("local presentation must drain before connect");
+        if(typeof epoch!=="bigint"||epoch<=this.#epoch) throw new Error("local presentation epoch rejected");
+        const owner=new LocalEntityAssets(this.#root,this.#catalog,this.#sources,this.#bindings,own,epoch);
+        this.#owner=owner;this.#epoch=epoch;this.#state="connected";
+    }
+
+    #idleOwner():LocalEntityAssets {
+        if(this.#state!=="connected"||!this.#owner) throw new Error("local presentation not connected");
+        if(this.#reader) throw new Error("local presentation reader active");
+        return this.#owner;
+    }
+
+    /** One finite read at a time. Any failed batch fences the connection until explicit disconnect. */
+    async ingest(source:Readable,policy:LocalViewStreamPolicy={}):Promise<ReadReport> {
+        const owner=this.#idleOwner();
+        const cancel=new AbortController();
+        const signal=policy.signal?AbortSignal.any([policy.signal,cancel.signal]):cancel.signal;
+        this.#cancel=cancel;
+        const task=readLocalFullViewStream(source,owner,this.#epoch,{...policy,signal}).then(report=>{
+            if(report.records===0) throw new Error("local presentation empty batch");
+            return report;
+        });
+        this.#reader=task;
+        try {return await task;}
+        catch(error) {if(this.#state==="connected") this.#state="faulted";throw error;}
+        finally {this.#reader=null;this.#cancel=null;}
+    }
+
+    applyLatest() {return this.#idleOwner().applyLatest();}
+    step() {return this.#idleOwner().step();}
+    state(id:bigint) {return this.#idleOwner().state(id);}
+    read(id:bigint) {return this.#idleOwner().read(id);}
+    rearmFailed(tick:bigint,ids:readonly bigint[]) {return this.#idleOwner().rearmFailed(tick,ids);}
+    stats() {return Object.freeze({state:this.#state,epoch:this.#epoch,reading:this.#reader!==null,owner:this.#owner?.stats()??null});}
+
+    /** Reject new work immediately, abort/destroy any acquired source, then drain old asset work. */
+    disconnect():Promise<void> {
+        if(this.#drain) return this.#drain;
+        if(!this.#owner) return Promise.resolve();
+        const owner=this.#owner,reader=this.#reader;
+        this.#state="draining";
+        this.#cancel?.abort(new Error("local presentation disconnected"));
+        this.#drain=(async()=>{
+            await reader?.catch(()=>{});
+            await owner.close();
+            this.#owner=null;this.#state="disconnected";this.#drain=null;
+        })();
+        return this.#drain;
+    }
+}

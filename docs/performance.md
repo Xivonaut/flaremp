@@ -477,3 +477,7 @@ Node 24.22.3, 300 original 512-record full views generated on demand in three ch
 ### 2026-11-27 — Supervised finite fixture pipe (Linux, Node child only)
 
 Four new supervisor tests passed, including 364-byte/four-record actual local Node child output, three coalesced/one explicitly applied view, one verified asset and zero final reservations. No admission on rejected or timed-out batches. The 300-record generator smoke profile again passed (900 chunks, 3,852,300 bytes, 299 coalesced, 64 ready, four physical jobs); one local ingest observation 163.080 ms and final apply-to-settlement 39.169 ms. These are not native-process, tick, wire, RSS or percentile measurements. Fresh native execution and cross-platform CI remain pending.
+
+### 2026-11-27 — Local presentation connection lifecycle (Linux)
+
+Node 24.22.3, three explicit connection/disconnect cycles using increasing local epochs and reset tick 0. Each cycle reads one original 512-entity full view, applies 64 members (447 omitted), settles four unique 512 KiB content jobs and validates every ready member digest. First cycle four local loads, second and third four verified cache hits each; zero final reservations and no retained owner after disconnect. Individual ingest-to-settlement observations 36.894/13.410/17.198 ms; disconnect 0.125/0.055/0.102 ms for already-settled owners. Four deterministic lifecycle regressions also pass, including active-reader/asset-work drain; no distribution, native or network reconnect latency, tick duration or RSS claim.
