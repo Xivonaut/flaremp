@@ -17,7 +17,7 @@ import { AssetTimingWindow, ASSET_TIMING_WINDOW, saturatingAdd } from "./asset-m
 import { captureResourceReport,encodeResourceReport,formatResourceReport,RESOURCE_REPORT_VERSION } from "./asset-readout.ts";
 import { ResourceReportHistory,RESOURCE_HISTORY_LIMIT } from "./asset-history.ts";
 import { LocalEntityAssets,MAX_SYNTHETIC_VIEW_ENTITIES,type SyntheticEntity,type EntityAssetBindings } from "./entity-assets.ts";
-import { decodeLocalFullView,encodeLocalFullView,syncLocalFullView,MAX_LOCAL_FULL_VIEW_BYTES } from "./entity-view-frame.ts";
+import { decodeLocalFullView,encodeLocalFullView,syncLocalFullView,offerLocalFullView,MAX_LOCAL_FULL_VIEW_BYTES } from "./entity-view-frame.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -1715,6 +1715,87 @@ test("bounded full-frame projection rejects stale/foreign/invalid views before m
     } finally {await owner.close();}
 });
 
+test("latest full-view mailbox coalesces only valid newer frames before resource admission",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const epoch=8n,own=1n,owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,own,epoch,1);
+    const frame=(tick:bigint,remote:SyntheticEntity)=>encodeLocalFullView({epoch,tick,entities:[entity(own,0,"player"),remote]});
+    try {
+        assert.equal(owner.applyLatest(),null);
+        assert.equal(offerLocalFullView(owner,frame(1n,entity(2n,1)),epoch),"queued");
+        assert.equal(offerLocalFullView(owner,frame(2n,entity(3n,1,"vehicle")),epoch),"replaced");
+        const latest=frame(3n,entity(4n,1,"object"));
+        assert.equal(offerLocalFullView(owner,latest,epoch),"replaced");
+        latest.fill(0); // the pending DTO owns its validated records
+        const before=owner.stats();
+        assert.deepEqual(before.mailbox,{offered:3,coalesced:2,applied:0,discarded:0,pending:1,pendingEntities:2});
+        assert.equal(before.report.jobs.admitted,0);
+        assert.throws(()=>offerLocalFullView(owner,frame(2n,entity(2n,1)),epoch),/pending tick/);
+        assert.throws(()=>offerLocalFullView(owner,frame(3n,entity(2n,1)),epoch),/pending tick/);
+        assert.throws(()=>offerLocalFullView(owner,frame(4n,entity(2n,1)),epoch+1n),/epoch/);
+        assert.throws(()=>offerLocalFullView(owner,frame(4n,entity(2n,1,"npc",1)),epoch),/dimension/);
+        assert.throws(()=>offerLocalFullView(owner,Buffer.alloc(62),epoch),/header/);
+        assert.throws(()=>owner.step(),/pending view/);
+        assert.throws(()=>syncLocalFullView(owner,frame(4n,entity(2n,1)),epoch),/pending view/);
+        assert.throws(()=>owner.rearmFailed(3n,[4n]),/pending view/);
+        assert.deepEqual(owner.stats(),before);
+        assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:0});
+        assert.equal(owner.applyLatest(),null);
+        assert.equal(owner.state(2n),undefined);assert.equal(owner.state(3n),undefined);
+        assert.equal(owner.state(4n),"waiting");
+        await owner.step().settled;
+        assert.deepEqual(owner.read(4n),bytes[2]);
+        assert.equal(owner.stats().report.jobs.admitted,1);
+        assert.deepEqual(owner.mailboxStats(),{offered:3,coalesced:2,applied:1,discarded:0,pending:0,pendingEntities:0});
+        assert.throws(()=>offerLocalFullView(owner,frame(3n,entity(2n,1)),epoch),/epoch\/tick/);
+    } finally {await owner.close();}
+});
+
+test("latest-view application retires old pending memberships and keeps physical cancellation bounded",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const epoch=9n,own=1n,owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,own,epoch,1,1,300,9);
+    const view=(tick:bigint,remote:bigint)=>({epoch,tick,entities:[entity(own,0,"player"),entity(remote,1)]});
+    try {
+        owner.sync(view(1n,2n));
+        const old=owner.step();
+        assert.equal(owner.state(2n),"pending");
+        assert.equal(owner.offer(view(2n,3n)),"queued");
+        assert.equal(owner.offer(view(3n,4n)),"replaced");
+        assert.equal(owner.state(2n),"pending"); // staged is not yet applied
+        assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:1});
+        assert.equal(owner.state(2n),undefined);assert.equal(owner.state(3n),undefined);
+        const deferred=owner.step();assert.equal(deferred.started,0);assert.equal(deferred.deferred,1);
+        await old.settled;
+        assert.equal(owner.state(4n),"waiting");
+        await owner.settlePhysical();
+        assert.equal(owner.stats().report.jobs.current.reservedBytes,0);
+        await owner.step().settled;
+        assert.deepEqual(owner.read(4n),bytes[0]);
+        const report=owner.stats();
+        assert.equal(report.report.jobs.admitted,2);
+        assert.equal(report.report.jobs.cancelledActive,1);
+        assert.equal(report.report.jobs.current.reservedBytes,0);
+        assert.equal(report.mailbox.coalesced,1);
+    } finally {await owner.close();}
+});
+
+test("typed latest-view mailbox captures caller data and discards one pending view on close",async t=>{
+    const {cache,sources,catalog}=await jobSetup(t);
+    const owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,1n,1n);
+    const mutable={id:2n,kind:"npc" as const,dimension:0,x:1,y:0,z:0};
+    const offered={epoch:1n,tick:1n,entities:[entity(1n,0,"player"),mutable]};
+    assert.equal(owner.offer(offered),"queued");
+    mutable.id=3n;mutable.dimension=1;offered.entities.length=1;offered.tick=9n;
+    assert.equal(owner.applyLatest()?.selected,1);
+    assert.equal(owner.state(2n),"waiting");assert.equal(owner.state(3n),undefined);
+    assert.equal(owner.offer({epoch:1n,tick:2n,entities:[entity(1n,0,"player")]}),"queued");
+    await owner.close();await owner.close();
+    assert.deepEqual(owner.mailboxStats(),{offered:2,coalesced:0,applied:1,discarded:1,pending:0,pendingEntities:0});
+    assert.equal(owner.stats().selected,0);
+    assert.equal(owner.stats().report.jobs.admitted,0);
+    assert.throws(()=>owner.offer({epoch:1n,tick:3n,entities:[entity(1n,0,"player")]}),/closed/);
+    assert.throws(()=>owner.applyLatest(),/closed/);
+});
+
 const nativeClientFixtureBin=process.env.FLARE_CLIENT_FIXTURE_BIN;
 const requireNativeClientFixture=process.env.FLARE_REQUIRE_NATIVE_CLIENT==="1";
 test("native client accepted full-view export drives verified local resource readiness",{
@@ -1734,7 +1815,8 @@ test("native client accepted full-view export drives verified local resource rea
     const {cache,sources,catalog,bytes}=await jobSetup(t);
     const owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,own,epoch);
     try {
-        assert.deepEqual(syncLocalFullView(owner,result.stdout,epoch),{selected:1,omitted:0,retired:0});
+        assert.equal(offerLocalFullView(owner,result.stdout,epoch),"queued");
+        assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:0});
         const step=owner.step();assert.equal(step.started,1);await step.settled;
         assert.deepEqual(owner.read(remote),bytes[0]);
         assert.throws(()=>owner.read(own),/not selected/);

@@ -3,6 +3,7 @@ import { AssetCatalog, MAX_TRANSFER_BYTES } from "./assets.ts";
 import { MAX_ASSET_DEMANDS } from "./asset-demand.ts";
 import { LocalAssetVisibility, MAX_VISIBILITY_STARTS, type DesiredAsset } from "./asset-visibility.ts";
 import { captureResourceReport } from "./asset-readout.ts";
+import { saturatingAdd } from "./asset-metrics.ts";
 
 export const MAX_SYNTHETIC_VIEW_ENTITIES=512;
 const MAX_U64=(1n<<64n)-1n, MAX_U32=0xffff_ffff, WORLD_LIMIT=20_000;
@@ -43,6 +44,11 @@ export class LocalEntityAssets {
     #selected=new Map<bigint,Membership>();
     #omitted=0;
     #closed=false;
+    #pending: SyntheticAcceptedView|null=null;
+    #offered=0;
+    #coalesced=0;
+    #applied=0;
+    #discarded=0;
 
     constructor(root:string,catalog:AssetCatalog,sources:ReadonlyMap<string,string>,bindings:EntityAssetBindings,
         own:bigint,epoch:bigint,maxSelected=MAX_ASSET_DEMANDS,maxStarts=MAX_VISIBILITY_STARTS,maxResidentBytes=MAX_TRANSFER_BYTES,
@@ -57,11 +63,14 @@ export class LocalEntityAssets {
         this.#visibility=new LocalAssetVisibility(root,catalog,sources,maxStarts,maxResidentBytes,framingEpoch,maxKnownCacheBytes);
     }
 
-    /** Validate an entire same-dimension view before atomically projecting the nearest bounded subset. */
-    sync(view:SyntheticAcceptedView):{selected:number;omitted:number;retired:number} {
+    #validateHeader(view:SyntheticAcceptedView):void {
         if(this.#closed) throw new Error("entity assets closed");
         if(!view||view.epoch!==this.#epoch||!u64(view.tick,false)||(this.#tick!==null&&view.tick<=this.#tick)) throw new Error("entity asset view epoch/tick rejected");
         if(!Array.isArray(view.entities)||view.entities.length<1||view.entities.length>MAX_SYNTHETIC_VIEW_ENTITIES) throw new Error("entity asset view limit rejected");
+    }
+
+    #validateView(view:SyntheticAcceptedView):SyntheticEntity {
+        this.#validateHeader(view);
         const seen=new Set<bigint>();
         let own:SyntheticEntity|undefined;
         for(const e of view.entities) {
@@ -69,7 +78,44 @@ export class LocalEntityAssets {
             seen.add(e.id);if(e.id===this.#own) own=e;
         }
         if(!own||own.kind!=="player"||view.entities.some(e=>e.dimension!==own!.dimension)) throw new Error("entity asset own/dimension rejected");
-        const observer=own;
+        return own;
+    }
+
+    /** Retain only the newest fully validated local view. No membership mutation or I/O. */
+    offer(view:SyntheticAcceptedView):"queued"|"replaced" {
+        this.#validateHeader(view);
+        if(this.#pending&&view.tick<=this.#pending.tick) throw new Error("entity asset pending tick rejected");
+        const snapshot=Object.freeze({epoch:view.epoch,tick:view.tick,entities:Object.freeze(Array.from(view.entities,e=>{
+            if(!e) throw new Error("entity asset view record rejected");
+            return Object.freeze({id:e.id,kind:e.kind,dimension:e.dimension,x:e.x,y:e.y,z:e.z});
+        }))});
+        this.#validateView(snapshot);
+        if(this.#pending&&snapshot.tick<=this.#pending.tick) throw new Error("entity asset pending tick rejected");
+        const replaced=this.#pending!==null;
+        this.#pending=snapshot;
+        this.#offered=saturatingAdd(this.#offered,1);
+        if(replaced) this.#coalesced=saturatingAdd(this.#coalesced,1);
+        return replaced?"replaced":"queued";
+    }
+
+    /** Apply at most one retained view per caller scheduling turn. */
+    applyLatest():ReturnType<LocalEntityAssets["sync"]>|null {
+        if(this.#closed) throw new Error("entity assets closed");
+        if(!this.#pending) return null;
+        const projection=this.#project(this.#pending);
+        this.#pending=null;
+        this.#applied=saturatingAdd(this.#applied,1);
+        return projection;
+    }
+
+    /** Validate an entire same-dimension view before atomically projecting the nearest bounded subset. */
+    sync(view:SyntheticAcceptedView):{selected:number;omitted:number;retired:number} {
+        if(this.#pending) throw new Error("entity asset pending view must be applied first");
+        return this.#project(view);
+    }
+
+    #project(view:SyntheticAcceptedView):{selected:number;omitted:number;retired:number} {
+        const observer=this.#validateView(view);
         const candidates=view.entities.filter(e=>e.id!==this.#own).map(e=>({e,distance:(e.x-observer.x)**2+(e.y-observer.y)**2+(e.z-observer.z)**2}));
         candidates.sort((a,b)=>a.distance-b.distance||(a.e.id<b.e.id?-1:a.e.id>b.e.id?1:0));
         const next=new Map<bigint,Membership>(),desired:DesiredAsset[]=[];
@@ -92,7 +138,10 @@ export class LocalEntityAssets {
         return Object.freeze({selected:next.size,omitted:this.#omitted,retired});
     }
 
-    step():ReturnType<LocalAssetVisibility["step"]> {return this.#visibility.step();}
+    step():ReturnType<LocalAssetVisibility["step"]> {
+        if(this.#pending) throw new Error("entity asset pending view must be applied first");
+        return this.#visibility.step();
+    }
     settlePhysical():Promise<void> {return this.#visibility.settlePhysical();}
     state(id:bigint):ReturnType<LocalAssetVisibility["state"]> {
         const member=this.#selected.get(id);
@@ -104,6 +153,7 @@ export class LocalEntityAssets {
         return this.#visibility.read(member.slot);
     }
     rearmFailed(tick:bigint,ids:readonly bigint[]):number {
+        if(this.#pending) throw new Error("entity asset pending view must be applied first");
         if(this.#closed||this.#tick===null||tick!==this.#tick) throw new Error("entity asset retry tick rejected");
         if(!Array.isArray(ids)||ids.length<1||ids.length>MAX_VISIBILITY_STARTS) throw new Error("entity asset retry batch rejected");
         const slots=Array.from(ids,id=>{
@@ -113,9 +163,12 @@ export class LocalEntityAssets {
         });
         return this.#visibility.rearmFailed(this.#revision,slots);
     }
-    stats() {return Object.freeze({selected:this.#selected.size,omitted:this.#omitted,report:captureResourceReport(this.#visibility)});}
+    mailboxStats() {return Object.freeze({offered:this.#offered,coalesced:this.#coalesced,applied:this.#applied,discarded:this.#discarded,
+        pending:this.#pending?1:0,pendingEntities:this.#pending?.entities.length??0});}
+    stats() {return Object.freeze({selected:this.#selected.size,omitted:this.#omitted,mailbox:this.mailboxStats(),report:captureResourceReport(this.#visibility)});}
     async close():Promise<void> {
         this.#closed=true;this.#selected.clear();this.#omitted=0;
+        if(this.#pending) {this.#discarded=saturatingAdd(this.#discarded,1);this.#pending=null;}
         await this.#visibility.close();
     }
 }

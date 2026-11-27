@@ -11,7 +11,7 @@ import { LocalAssetDemand } from "../../sdk/fixture/asset-demand.ts";
 import { LocalAssetScene } from "../../sdk/fixture/asset-scene.ts";
 import { LocalAssetVisibility } from "../../sdk/fixture/asset-visibility.ts";
 import { LocalEntityAssets,type SyntheticEntity,type SyntheticEntityKind } from "../../sdk/fixture/entity-assets.ts";
-import { encodeLocalFullView,syncLocalFullView,MAX_LOCAL_FULL_VIEW_BYTES } from "../../sdk/fixture/entity-view-frame.ts";
+import { encodeLocalFullView,syncLocalFullView,offerLocalFullView,MAX_LOCAL_FULL_VIEW_BYTES } from "../../sdk/fixture/entity-view-frame.ts";
 import { LocalFramedAssetReceiver, LocalAssetFrameSource, MAX_ASSET_FRAME_BYTES, encodeAssetChunkFrame } from "../../sdk/fixture/asset-frame.ts";
 import { LocalFramedAssetCache } from "../../sdk/fixture/framed-asset-cache.ts";
 
@@ -428,4 +428,40 @@ try {
             console.log(`entity_asset_projection tick=${tick} view_entities=512 local_full_view_bytes=${encoded.length} selected=${projection.selected} omitted=${projection.omitted} retired=${projection.retired} ready=${report.visibility.ready} physical_jobs=${report.jobs.admitted} cache_hits=${report.jobs.cacheHits} resident_bytes=${report.residency.residentBytes} settle_ms=${settled.toFixed(3)}`);
         }
     } finally {await entityOwner.close();}
+    const mailboxRoot=join(root,"latest-view-mailbox");await mkdir(mailboxRoot);
+    const mailbox=new LocalEntityAssets(mailboxRoot,catalog,new Map(specs.map(s=>[s.id,join(source,`${s.id}.bin`)])),
+        {player:specs[0].id,vehicle:specs[1].id,npc:specs[2].id,object:specs[3].id},1n,10n,64,16,4*length,10);
+    try {
+        const remote:SyntheticEntity[]=Array.from({length:511},(_,i)=>({id:BigInt(i+2),kind:kinds[i%4],dimension:0,x:i+1,y:0,z:0}));
+        const offersMs:number[]=[],applyMs:number[]=[],bursts=30,perBurst=10;
+        for(let burst=0;burst<bursts;burst++) {
+            const x=burst%2===0?0:512,offset=x===0?0:447;
+            for(let i=0;i<perBurst;i++) {
+                const tick=BigInt(burst*perBurst+i+1);
+                const offeredX=i===perBurst-1?x:512-x;
+                const frame=encodeLocalFullView({epoch:10n,tick,entities:[{id:1n,kind:"player",dimension:0,x:offeredX,y:0,z:0},...remote]});
+                const start=performance.now();
+                assert.equal(offerLocalFullView(mailbox,frame,10n),i===0?"queued":"replaced");
+                offersMs.push(performance.now()-start);
+            }
+            assert.equal(mailbox.mailboxStats().pending,1);
+            assert.equal(mailbox.mailboxStats().pendingEntities,512);
+            const start=performance.now();
+            assert.deepEqual(mailbox.applyLatest(),{selected:64,omitted:447,retired:burst===0?0:64});
+            for(let i=0;i<4;i++) {const step=mailbox.step();assert.equal(step.started,16);await step.settled;}
+            applyMs.push(performance.now()-start);
+            const report=mailbox.stats().report;
+            assert.equal(report.visibility.ready,64);
+            assert.equal(report.jobs.current.reservedBytes,0);
+            for(let i=offset;i<offset+64;i++) assert.equal(createHash("sha256").update(mailbox.read(remote[i].id)).digest("hex"),specs[i%4].sha256);
+            assert.equal(mailbox.state(remote[x===0?510:0].id),undefined);
+        }
+        const report=mailbox.stats();
+        assert.deepEqual(report.mailbox,{offered:300,coalesced:270,applied:30,discarded:0,pending:0,pendingEntities:0});
+        assert.equal(report.report.jobs.admitted,120);
+        assert.equal(report.report.jobs.localLoads,4);
+        assert.equal(report.report.jobs.cacheHits,116);
+        assert.equal(report.report.jobs.failed,0);
+        console.log(`entity_asset_mailbox offered=300 applied=30 coalesced=270 peak_pending_views=1 ready=${report.report.visibility.ready} physical_jobs=${report.report.jobs.admitted} cache_hits=${report.report.jobs.cacheHits} offer_p50_ms=${percentile(offersMs,50)} offer_p95_ms=${percentile(offersMs,95)} offer_p99_ms=${percentile(offersMs,99)} apply_settle_p50_ms=${percentile(applyMs,50)} apply_settle_p95_ms=${percentile(applyMs,95)} apply_settle_p99_ms=${percentile(applyMs,99)}`);
+    } finally {await mailbox.close();}
 } finally { await rm(root,{recursive:true,force:true}); }

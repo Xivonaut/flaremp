@@ -66,3 +66,8 @@ export function encodeLocalFullView(view:SyntheticAcceptedView,lastInput=0n):Buf
 export function syncLocalFullView(owner:LocalEntityAssets,frame:Uint8Array,epoch:bigint):ReturnType<LocalEntityAssets["sync"]> {
     return owner.sync(decodeLocalFullView(frame,epoch));
 }
+
+/** Retain at most one validated latest full view for explicit subsequent projection. */
+export function offerLocalFullView(owner:LocalEntityAssets,frame:Uint8Array,epoch:bigint):ReturnType<LocalEntityAssets["offer"]> {
+    return owner.offer(decodeLocalFullView(frame,epoch));
+}
