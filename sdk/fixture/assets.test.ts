@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -22,6 +22,7 @@ import { LocalEntityAssets,MAX_SYNTHETIC_VIEW_ENTITIES,type SyntheticEntity,type
 import { decodeLocalFullView,encodeLocalFullView,syncLocalFullView,offerLocalFullView,MAX_LOCAL_FULL_VIEW_BYTES } from "./entity-view-frame.ts";
 import { encodeLocalFullViewRecord,LocalFullViewRecordIngress,MAX_LOCAL_VIEW_RECORD_BYTES } from "./entity-view-record.ts";
 import { readLocalFullViewStream,MAX_LOCAL_VIEW_CHUNK_BYTES } from "./entity-view-stream.ts";
+import { readFourFixturePipe } from "./entity-view-pipe-test-support.ts";
 
 function data(length = CHUNK_BYTES * 3 + 7, seed = 0): Buffer { return Buffer.from(Array.from({ length }, (_, i) => (i * 31 + (i >>> 8) + seed) & 255)); }
 function spec(id: string, bytes: Buffer) { return { id, length: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; }
@@ -2034,6 +2035,71 @@ test("async local view reader rejects invalid policy and nonbinary source before
     } finally {await owner.close();}
 });
 
+function fourOriginalPipeViews(epoch:bigint):Buffer {
+    return Buffer.concat(Array.from({length:4},(_,index)=>encodeLocalFullViewRecord(encodeLocalFullView({
+        epoch,tick:BigInt(index+1),entities:[entity(1n,0,"player"),entity(BigInt(index+2),1,"npc")],
+    }))));
+}
+
+test("supervised local fixture stdout stages four views and waits for clean process close",async t=>{
+    const {cache,sources,catalog,bytes}=await jobSetup(t);
+    const epoch=77n,owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,1n,epoch);
+    const batch=fourOriginalPipeViews(epoch);
+    const child=spawn(process.execPath,["-e","const b=Buffer.from(process.argv[1],'base64');process.stdout.write(b.subarray(0,2));setImmediate(()=>process.stdout.end(b.subarray(2)));",batch.toString("base64")],{stdio:["ignore","pipe","pipe"]});
+    try {
+        const {report,captured}=await readFourFixturePipe(child,owner,epoch);
+        assert.equal(child.exitCode,0);assert.equal(report.records,4);assert.equal(report.coalesced,3);
+        assert.deepEqual(captured,batch);assert.equal(owner.stats().report.jobs.admitted,0);
+        assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:0});
+        await owner.step().settled;assert.deepEqual(owner.read(5n),bytes[0]);
+        assert.equal(owner.stats().report.jobs.current.reservedBytes,0);
+    } finally {await owner.close();}
+});
+
+test("supervised local fixture rejects incomplete output, excess bytes, stderr and nonzero exit",async t=>{
+    const {cache,sources,catalog}=await jobSetup(t);
+    const epoch=77n,batch=fourOriginalPipeViews(epoch);
+    const cases=[
+        ["process.stdout.end(Buffer.from(process.argv[1],'base64').subarray(0,91));",/incomplete batch/],
+        ["process.stdout.end(Buffer.from(process.argv[1],'base64').subarray(0,5));",/truncated/],
+        ["process.stdout.end(Buffer.alloc(365));",/byte budget/],
+        ["process.stderr.end('unexpected fixture diagnostic');",/stderr/],
+        ["process.stdout.end(Buffer.from(process.argv[1],'base64'));process.exitCode=2;",/unsuccessful exit/],
+    ] as const;
+    for(const [program,pattern] of cases) {
+        const owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,1n,epoch);
+        const child=spawn(process.execPath,["-e",program,batch.toString("base64")],{stdio:["ignore","pipe","pipe"]});
+        try {
+            await assert.rejects(readFourFixturePipe(child,owner,epoch),pattern);
+            assert.ok(child.exitCode!==null||child.signalCode!==null);
+            assert.equal(owner.stats().report.jobs.admitted,0);
+        } finally {await owner.close();}
+    }
+});
+
+test("supervised local fixture reports a missing owned binary without admission",async t=>{
+    const {cache,sources,catalog}=await jobSetup(t);
+    const owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,1n,77n);
+    const empty=await mkdtemp(join(tmpdir(),"flare-pipe-empty-"));
+    try {
+        const child=spawn(join(empty,"missing-fixture"),[],{stdio:["ignore","pipe","pipe"]});
+        await assert.rejects(readFourFixturePipe(child,owner,77n),/failed to start/);
+        assert.equal(owner.mailboxStats().offered,0);
+        assert.equal(owner.stats().report.jobs.admitted,0);
+    } finally {await owner.close();await rm(empty,{recursive:true,force:true});}
+});
+
+test("supervised local fixture deadline terminates child even after complete stdout EOF",async t=>{
+    const {cache,sources,catalog}=await jobSetup(t);
+    const epoch=77n,owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,1n,epoch);
+    const child=spawn(process.execPath,["-e","process.stdout.end(Buffer.from(process.argv[1],'base64'));setInterval(()=>{},1000);",fourOriginalPipeViews(epoch).toString("base64")],{stdio:["ignore","pipe","pipe"]});
+    try {
+        await assert.rejects(readFourFixturePipe(child,owner,epoch,1000),/timeout/);
+        assert.ok(child.exitCode!==null||child.signalCode!==null);
+        assert.equal(owner.stats().report.jobs.admitted,0);
+    } finally {await owner.close();}
+});
+
 const nativeClientFixtureBin=process.env.FLARE_CLIENT_FIXTURE_BIN;
 const requireNativeClientFixture=process.env.FLARE_REQUIRE_NATIVE_CLIENT==="1";
 test("native client accepted full-view export drives verified local resource readiness",{
@@ -2050,15 +2116,19 @@ test("native client accepted full-view export drives verified local resource rea
     assert.equal(view.tick,4n);
     assert.deepEqual(view.entities.map(e=>[e.id,e.kind,e.dimension]),[[own,"player",0],[remote,"player",0]]);
     assert.ok(view.entities[0].x>0&&view.entities[1].x>10);
-    const batch=spawnSync(resolve(nativeClientFixtureBin),["--asset-view-stream"],{timeout:10000,maxBuffer:4*MAX_LOCAL_VIEW_RECORD_BYTES});
-    assert.equal(batch.status,0,batch.error?.message??batch.stderr?.toString("utf8"));
-    assert.equal(batch.stderr.length,0);
-    assert.equal(batch.stdout.length,4*91);
-    assert.deepEqual(batch.stdout.subarray(3*91+4),result.stdout);
     const {cache,sources,catalog,bytes}=await jobSetup(t);
     const owner=new LocalEntityAssets(cache,catalog,sources,entityBindings,own,epoch);
     try {
-        await stageFourFixedViews(owner,batch.stdout,epoch);
+        const child=spawn(resolve(nativeClientFixtureBin),["--asset-view-stream"],{stdio:["ignore","pipe","pipe"]});
+        const {report:pipeReport,captured}=await readFourFixturePipe(child,owner,epoch);
+        assert.equal(pipeReport.records,4);assert.equal(pipeReport.coalesced,3);
+        for(let index=0;index<4;index++) {
+            const start=index*91;
+            assert.equal(captured.readUInt32LE(start),87);
+            assert.equal(decodeLocalFullView(captured.subarray(start+4,start+91),epoch).tick,BigInt(index+1));
+        }
+        assert.deepEqual(captured.subarray(3*91+4),result.stdout);
+        assert.equal(owner.stats().report.jobs.admitted,0);
         assert.deepEqual(owner.applyLatest(),{selected:1,omitted:0,retired:0});
         const step=owner.step();assert.equal(step.started,1);await step.settled;
         assert.deepEqual(owner.read(remote),bytes[0]);

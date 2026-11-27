@@ -473,3 +473,7 @@ The shared four-record harness passed with original Node-produced two-entity ful
 ### 2026-11-27 — Asynchronous local full-view reader (Linux)
 
 Node 24.22.3, 300 original 512-record full views generated on demand in three chunks each: observed 900 received chunks, 3,852,300 total record bytes, peak chunk 12,832 bytes and incomplete payload reservation 12,837 bytes. 299 coalesced and one pending final view, no physical admission before explicit apply. Final application settled 64 ready/447 omitted in four bounded steps on four original 512 KiB asset loads, zero final reservations. One complete async read sample 208.428 ms including fixture generation and yields; one final apply-to-settlement sample 41.385 ms excluding final digest assertions. Existing 300-burst profile also passed. No percentile claim for these single observations, actual native pipe, network, tick or RSS measurement.
+
+### 2026-11-27 — Supervised finite fixture pipe (Linux, Node child only)
+
+Four new supervisor tests passed, including 364-byte/four-record actual local Node child output, three coalesced/one explicitly applied view, one verified asset and zero final reservations. No admission on rejected or timed-out batches. The 300-record generator smoke profile again passed (900 chunks, 3,852,300 bytes, 299 coalesced, 64 ready, four physical jobs); one local ingest observation 163.080 ms and final apply-to-settlement 39.169 ms. These are not native-process, tick, wire, RSS or percentile measurements. Fresh native execution and cross-platform CI remain pending.
