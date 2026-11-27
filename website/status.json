@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-27T22:33:05Z",
+  "updated": "2026-11-27T23:30:32Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 168,
   "localTestsContext": "historical prior revision",
@@ -9,7 +9,7 @@
     "skipped": 2,
     "scope": "Node 24.22.3 local SDK/runtime/integrity/asset/voice-recipient verification; two native-only integration tests skipped. Earlier strict missing-path and old-binary rejection are historical; positive native integration and fresh Rust build unverified."
   },
-  "verification": "Observed core revision 882a254 and CI on 2026-11-27 CET/UTC; no local core tests or measurements were rerun during this website review. The roadmap reports 140 of 142 local Node tests passed, including two new voice fanout accounting regressions, and two native-only integration tests skipped, zero ordinary failures. Native finite batch source and direct supervised acceptance harness are present but actual native child execution is unverified. Strict missing-path and old-binary rejection at 414c32b, the prior 0bc179a 18-test bundle suite against an existing Linux binary and a48dea1 168 Rust/23 Node results are historical. Exact-commit workflow run 46073991092 records all four independent matrix jobs failed; no milestone is verified.",
+  "verification": "Re-observed unchanged core revision 882a254 and CI on 2026-11-28 CET (2026-11-27 UTC); no local core tests or measurements were rerun during this website review. The roadmap reports 140 of 142 local Node tests passed, including two voice fanout accounting regressions, and two native-only integration tests skipped, zero ordinary failures. Native finite batch source and direct supervised acceptance harness are present but actual native child execution is unverified. Strict missing-path and old-binary rejection at 414c32b, the prior 0bc179a 18-test bundle suite against an existing Linux binary and a48dea1 168 Rust/23 Node results are historical. Exact-commit workflow run 46073991092 records all four independent matrix jobs failed; no milestone is verified.",
   "latestIncrement": {
     "key": "local-voice-fanout-accounting",
     "sourceCommit": "882a254fd3830bfb94a34e12b8213fa53c5f85c3"
