@@ -2212,6 +2212,58 @@ test("obsolete presentation handle cannot ingest, schedule, read or disconnect a
     } finally {stale.destroy();await session.disconnect();}
 });
 
+test("local presentation lifecycle report retains drained aggregate outcomes without identities",async t=>{
+    const {cache,sources,catalog}=await jobSetup(t);
+    const session=new LocalEntityAssetSession(cache,catalog,sources,entityBindings);
+    const initial=session.lifecycleReport();
+    try {
+        let connection=session.connect(1n,1n);
+        await connection.ingest(binarySource(sessionRecord(1n,1n,2n)));
+        connection.applyLatest();await connection.step().settled;
+        assert.equal(session.lifecycleReport().totals.physicalJobs,0); // current owner not rolled up yet
+        await connection.disconnect();
+        connection=session.connect(1n,2n);
+        await connection.ingest(binarySource(sessionRecord(2n,1n,2n)));
+        connection.applyLatest();await connection.step().settled;
+        await connection.ingest(binarySource(sessionRecord(2n,2n,3n)));
+        await connection.disconnect();
+        connection=session.connect(1n,3n);
+        await assert.rejects(connection.ingest(binarySource(sessionRecord(3n,1n,2n),Buffer.from([1]))),/truncated/);
+        await connection.disconnect();
+        const report=session.lifecycleReport();
+        assert.deepEqual(report.totals,{connections:3,drained:3,readCompleted:3,readFailed:1,readFailedWhileDraining:0,
+            acceptedRecords:3,acceptedBytes:273,discardedPending:2,physicalJobs:2,cacheHits:1,failedJobs:0,cancelledJobs:0,deliveredBytes:200});
+        assert.equal(report.state,"disconnected");assert.equal(report.readTime.samples,4);assert.equal(report.drainTime.samples,3);
+        assert.ok(Object.isFrozen(report)&&Object.isFrozen(report.totals));
+        assert.equal(initial.totals.connections,0);assert.equal(initial.readTime.samples,0);
+        const json=JSON.stringify(report);assert.ok(!json.includes("epoch")&&!json.includes("owner")&&!json.includes(cache)&&!json.includes("truncated"));
+    } finally {await session.disconnect();}
+});
+
+test("local presentation lifecycle report counts draining read once and bounds timing samples",async t=>{
+    const {cache,sources,catalog}=await jobSetup(t);
+    const session=new LocalEntityAssetSession(cache,catalog,sources,entityBindings);
+    const source=new PassThrough();
+    try {
+        const first=session.connect(1n,1n);
+        const task=first.ingest(source),rejected=assert.rejects(task,/disconnected/);
+        source.write(sessionRecord(1n,1n,2n));await nextTurn();
+        const drain=first.disconnect();assert.equal(first.disconnect(),drain);await rejected;await drain;
+        assert.equal(session.lifecycleReport().totals.readFailedWhileDraining,1);
+        for(let epoch=2n;epoch<=130n;epoch++) {
+            const connection=session.connect(1n,epoch);
+            await connection.ingest(binarySource(sessionRecord(epoch,0n,2n)));
+            await connection.disconnect();
+        }
+        const report=session.lifecycleReport();
+        assert.equal(report.totals.connections,130);assert.equal(report.totals.drained,130);
+        assert.equal(report.totals.readCompleted,129);assert.equal(report.totals.acceptedBytes,129*91);
+        assert.equal(report.totals.discardedPending,130);assert.equal(report.totals.physicalJobs,0);
+        assert.equal(report.readTime.samples,128);assert.equal(report.drainTime.samples,128);
+        await first.disconnect();assert.deepEqual(session.lifecycleReport(),report);
+    } finally {source.destroy();await session.disconnect();}
+});
+
 const nativeClientFixtureBin=process.env.FLARE_CLIENT_FIXTURE_BIN;
 const requireNativeClientFixture=process.env.FLARE_REQUIRE_NATIVE_CLIENT==="1";
 test("native client accepted full-view export drives verified local resource readiness",{

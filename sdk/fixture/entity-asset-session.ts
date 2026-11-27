@@ -3,6 +3,7 @@ import type { Readable } from "node:stream";
 import { AssetCatalog, MAX_ASSETS } from "./assets.ts";
 import { LocalEntityAssets, type EntityAssetBindings } from "./entity-assets.ts";
 import { readLocalFullViewStream, type LocalViewStreamPolicy } from "./entity-view-stream.ts";
+import { AssetTimingWindow, saturatingAdd } from "./asset-metrics.ts";
 
 type SessionState="disconnected"|"connected"|"faulted"|"draining";
 type ReadReport=Awaited<ReturnType<typeof readLocalFullViewStream>>;
@@ -30,6 +31,10 @@ export class LocalEntityAssetSession {
     #reader:Promise<ReadReport>|null=null;
     #cancel:AbortController|null=null;
     #drain:Promise<void>|null=null;
+    #totals={connections:0,drained:0,readCompleted:0,readFailed:0,readFailedWhileDraining:0,
+        acceptedRecords:0,acceptedBytes:0,discardedPending:0,physicalJobs:0,cacheHits:0,failedJobs:0,cancelledJobs:0,deliveredBytes:0};
+    #readTime=new AssetTimingWindow();
+    #drainTime=new AssetTimingWindow();
 
     constructor(root:string,catalog:AssetCatalog,sources:ReadonlyMap<string,string>,bindings:EntityAssetBindings) {
         if(sources.size>MAX_ASSETS) throw new Error("local presentation source limit rejected");
@@ -42,6 +47,7 @@ export class LocalEntityAssetSession {
         const owner=new LocalEntityAssets(this.#root,this.#catalog,this.#sources,this.#bindings,own,epoch);
         const connection=Symbol("local presentation connection");
         this.#owner=owner;this.#connection=connection;this.#epoch=epoch;this.#state="connected";
+        this.#totals.connections=saturatingAdd(this.#totals.connections,1);
         // Bind every consumer operation to this exact owner, never to the latest epoch.
         return Object.freeze({epoch,
             ingest:(source:Readable,policy?:LocalViewStreamPolicy)=>this.#ingest(connection,source,policy),
@@ -71,17 +77,34 @@ export class LocalEntityAssetSession {
         const cancel=new AbortController();
         const signal=policy.signal?AbortSignal.any([policy.signal,cancel.signal]):cancel.signal;
         this.#cancel=cancel;
+        const started=performance.now();
         const task=readLocalFullViewStream(source,owner,this.#epoch,{...policy,signal}).then(report=>{
             if(report.records===0) throw new Error("local presentation empty batch");
             return report;
         });
         this.#reader=task;
-        try {return await task;}
-        catch(error) {if(this.#state==="connected") this.#state="faulted";throw error;}
-        finally {this.#reader=null;this.#cancel=null;}
+        try {
+            const report=await task;
+            this.#totals.readCompleted=saturatingAdd(this.#totals.readCompleted,1);
+            this.#totals.acceptedRecords=saturatingAdd(this.#totals.acceptedRecords,report.records);
+            this.#totals.acceptedBytes=saturatingAdd(this.#totals.acceptedBytes,report.bytes);
+            return report;
+        }
+        catch(error) {
+            if(this.#state==="connected") {
+                this.#state="faulted";this.#totals.readFailed=saturatingAdd(this.#totals.readFailed,1);
+            } else this.#totals.readFailedWhileDraining=saturatingAdd(this.#totals.readFailedWhileDraining,1);
+            throw error;
+        }
+        finally {this.#readTime.record(performance.now()-started);this.#reader=null;this.#cancel=null;}
     }
 
     stats() {return Object.freeze({state:this.#state,epoch:this.#epoch,reading:this.#reader!==null,owner:this.#owner?.stats()??null});}
+    /** Aggregate local diagnostics only; no retained owner, epoch, identities, errors or payloads. */
+    lifecycleReport() {
+        return Object.freeze({schemaVersion:1 as const,scope:"local-synthetic" as const,state:this.#state,reading:this.#reader!==null,
+            totals:Object.freeze({...this.#totals}),readTime:this.#readTime.summary(),drainTime:this.#drainTime.summary()});
+    }
 
     /** Reject new work immediately, abort/destroy any acquired source, then drain old asset work. */
     disconnect():Promise<void> {
@@ -89,10 +112,20 @@ export class LocalEntityAssetSession {
         if(!this.#owner) return Promise.resolve();
         const owner=this.#owner,reader=this.#reader;
         this.#state="draining";
+        const started=performance.now();
         this.#cancel?.abort(new Error("local presentation disconnected"));
         this.#drain=(async()=>{
             await reader?.catch(()=>{});
             await owner.close();
+            const final=owner.stats(),jobs=final.report.jobs;
+            this.#totals.drained=saturatingAdd(this.#totals.drained,1);
+            this.#totals.discardedPending=saturatingAdd(this.#totals.discardedPending,final.mailbox.discarded);
+            this.#totals.physicalJobs=saturatingAdd(this.#totals.physicalJobs,jobs.admitted);
+            this.#totals.cacheHits=saturatingAdd(this.#totals.cacheHits,jobs.cacheHits);
+            this.#totals.failedJobs=saturatingAdd(this.#totals.failedJobs,jobs.failed);
+            this.#totals.cancelledJobs=saturatingAdd(this.#totals.cancelledJobs,saturatingAdd(jobs.cancelledActive,jobs.cancelledQueued));
+            this.#totals.deliveredBytes=saturatingAdd(this.#totals.deliveredBytes,jobs.deliveredBytes);
+            this.#drainTime.record(performance.now()-started);
             this.#owner=null;this.#connection=null;this.#state="disconnected";this.#drain=null;
         })();
         return this.#drain;

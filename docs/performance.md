@@ -485,3 +485,7 @@ Node 24.22.3, three explicit connection/disconnect cycles using increasing local
 ### 2026-11-27 — Connection-scoped presentation handles (Linux)
 
 The same three original 512-entity lifecycle cycles passed using scoped handles; each had 64 ready members and four physical jobs, first cold then two warm cycles, zero final reservations. Individual ingest-to-settlement observations 39.470/13.201/17.341 ms, already-settled disconnect 0.170/0.055/0.048 ms. Old-handle regression rejects late source, scheduling/read/retry and harmless late disconnect against a replacement owner. No new network/native/tick/RSS or percentile claim.
+
+### 2026-11-27 — Bounded lifecycle diagnostics (Linux)
+
+Node 24.22.3, three original 512-entity connection cycles: after final drain, aggregate 3 completed reads/38,523 local record bytes, 12 physical jobs including 8 verified warm hits, 6,291,456 physical delivered bytes, zero failed/cancelled jobs and zero remaining owners. Three timing samples each: read P50/P95/P99 1.156/1.846/1.846 ms, already-settled drain 0.079/0.146/0.146 ms. These small local observations are not representative tail-latency benchmarks. Separate 130-cycle regression verifies both timing windows retain exactly 128 samples and aggregate counts remain exact; no network, server tick, native, CPU or RSS acceptance.

@@ -536,5 +536,10 @@ try {
             assert.equal(session.stats().owner,null);
             console.log(`entity_asset_session epoch=${epoch} ready=64 local_loads=${report.jobs.localLoads} cache_hits=${report.jobs.cacheHits} final_reservations=0 ingest_apply_ms=${elapsed.toFixed(3)} disconnect_ms=${drainMs.toFixed(3)}`);
         }
+        const lifecycle=session.lifecycleReport();
+        assert.equal(lifecycle.totals.drained,3);assert.equal(lifecycle.totals.readCompleted,3);
+        assert.equal(lifecycle.totals.physicalJobs,12);assert.equal(lifecycle.totals.cacheHits,8);
+        assert.equal(lifecycle.totals.acceptedBytes,3*MAX_LOCAL_VIEW_RECORD_BYTES);
+        console.log(`entity_asset_session_lifecycle ${JSON.stringify(lifecycle)}`);
     } finally {await session.disconnect();}
 } finally { await rm(root,{recursive:true,force:true}); }

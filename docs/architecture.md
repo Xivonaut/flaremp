@@ -287,6 +287,10 @@ flowchart TD
 
 **Decision:** return a frozen typed handle from local `connect`, capturing one private symbol instead of retaining the old owner or looking up whichever connection is current. Every consumer operation checks identity before source acquisition, scheduling or content access. A stale disconnect is a no-op so a delayed cancellation cannot retire the replacement; the explicit session-level operator retains shutdown control. **Acceptance:** after draining epoch 1 and opening epoch 2, old high-tick input leaves its `Readable` untouched, all old reads/apply/step/retry calls reject, late old disconnect preserves the new pending view, and the new owner independently verifies the resource of a reused entity ID. Three-cycle original profile remains green. **Consequences:** local trusted API only; tokens are not wire credentials, there is no external admission, peer authentication, native engine or network reconnect implementation.
 
+## ADR-067 — Bounded local lifecycle diagnostics
+
+**Decision:** keep aggregate lifecycle counters on the trusted local operator session, not on old owners. Successful complete nonempty batches contribute record/byte counts; unsuccessful reads distinguish failures observed during drain from ordinary faults, not causal attribution. Fold retired owner aggregates after successful close exactly once. Two fixed 128-sample timing windows retain elapsed read/drain durations. Expose frozen schema-1 JSON-compatible report without identities/payloads. **Acceptance:** cold/warm reuse, failed and discarded batch totals, repeated disconnect, failed read during drain, stale disconnect no-op, 130-cycle window cap, original profile and complete suite. **Consequences:** no live native FPS, CPU/RSS/wire measurements, remote access, persistent audit or production analytics.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.
