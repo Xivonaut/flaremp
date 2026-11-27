@@ -160,10 +160,10 @@
 <div class="hero-chapter" aria-hidden="true"><small>THE WORLD CONCEPT</small><strong>Beyond<br><em>the horizon.</em></strong></div>
 </section>
 </div>
-<section class="platform-strip" aria-label="Platform vision">
-<a href="#technology"><span class="platform-icon">◈</span><div><strong>FLARE Client</strong><small>Responsive presentation</small></div></a>
-<a href="#technology"><span class="platform-icon">▣</span><div><strong>FLARE Server</strong><small>Authoritative simulation</small></div></a>
-<a href="#creators"><span class="platform-icon">⌘</span><div><strong>FLARE SDK</strong><small>Creator vision · planned</small></div></a>
+<section class="platform-strip" id="platform-overview" role="navigation" aria-label="Explore platform concepts" tabindex="-1">
+<a class="platform-route platform-client" href="#platform-client"><svg class="platform-glyph" viewBox="0 0 72 72" aria-hidden="true" focusable="false"><path d="M9 15h54v36H9zM29 51v8m14-8v8M21 59h30" fill="#16243b" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M15 43 35 25l7 10 7-5 9 13" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="51" cy="23" r="5" fill="#ffb9a4"/><path d="M36 34v10M31 39h10" stroke="#a9ffe7" stroke-width="2"/></svg><div class="platform-route-copy"><span class="platform-audience">FOR PLAYERS</span><strong>FLARE Client</strong><small>Explore prediction, sync and responsive presentation.</small><span class="platform-route-state">Local fixture · launcher planned</span></div><span class="platform-route-cta">Explore client</span></a>
+<a class="platform-route platform-server" href="#platform-server"><svg class="platform-glyph" viewBox="0 0 72 72" aria-hidden="true" focusable="false"><path d="M13 14h46v13H13zM13 30h46v13H13zM13 46h46v13H13z" fill="#18333e" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M20 20h6m-6 16h6m-6 16h6M40 20h12m-12 16h12m-12 16h12" stroke="#a9ffe7" stroke-width="2" stroke-linecap="round"/><circle cx="32" cy="20" r="2" fill="#ffb9a4"/><circle cx="32" cy="36" r="2" fill="#ffb9a4"/><circle cx="32" cy="52" r="2" fill="#ffb9a4"/></svg><div class="platform-route-copy"><span class="platform-audience">FOR HOSTS</span><strong>FLARE Server</strong><small>Explore single authority, world state and streaming.</small><span class="platform-route-state">Local fixture · release pending</span></div><span class="platform-route-cta">Explore server</span></a>
+<a class="platform-route platform-sdk" href="#platform-creator"><svg class="platform-glyph" viewBox="0 0 72 72" aria-hidden="true" focusable="false"><rect x="9" y="14" width="54" height="44" rx="5" fill="#29243e" stroke="currentColor" stroke-width="2"/><path d="M9 24h54M25 34l-8 7 8 7m22-14 8 7-8 7m-6-15-10 16" fill="none" stroke="#a9ffe7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="19" r="2" fill="#ffb9a4"/><circle cx="23" cy="19" r="2" fill="#ffb9a4"/></svg><div class="platform-route-copy"><span class="platform-audience">FOR CREATORS</span><strong>FLARE SDK</strong><small>Explore gamemodes, TypeScript and modular plugins.</small><span class="platform-route-state">Local data tools · runtime planned</span></div><span class="platform-route-cta">Explore SDK</span></a>
 </section>
 <section class="build-brief" aria-labelledby="build-brief-title">
 <div class="brief-heading"><div><span class="kicker">Development pulse · saved evidence</span><h2 id="build-brief-title" tabindex="-1">Explore the vision. Know the facts.</h2></div><a href="#progress">Full development evidence</a></div>
@@ -244,8 +244,8 @@
 </div>
 </section>
 <div class="system-story" id="signal-details" tabindex="-1">
-<article class="system-panel client-panel">
-<div class="system-content"><span class="badge">Local presentation fixture · planned launcher</span><h3>Your client.<br><em>Close to the action.</em></h3><p>Player input is represented locally, then reconciled with authoritative state. A future native client and launcher would make the experience accessible.</p></div>
+<article class="system-panel client-panel platform-destination" id="platform-client" tabindex="-1">
+<div class="system-content"><span class="badge">Local presentation fixture · planned launcher</span><h3>Your client.<br><em>Close to the action.</em></h3><p>Player input is represented locally, then reconciled with authoritative state. A future native client and launcher would make the experience accessible.</p><div class="platform-next"><a href="#tech-sync">Explore synchronization</a><a href="#access">Planned download access</a><a href="#platform-overview">Platform overview</a></div></div>
 <div class="client-screen" role="img" aria-label="Original concept of a city road with animated player marker and predicted path. Not a game screenshot.">
 <svg viewBox="0 0 480 280" aria-hidden="true">
 <defs><linearGradient id="client-sky" x2="0" y2="1"><stop stop-color="#d75391"/><stop offset="1" stop-color="#ffb28a"/></linearGradient><linearGradient id="client-road" x2="0" y2="1"><stop stop-color="#323453"/><stop offset="1" stop-color="#101b37"/></linearGradient></defs>
@@ -258,8 +258,8 @@
 <path class="sdk-path" d="M240 197L240 143" stroke="#74f9dd" stroke-width="3" opacity=".85" fill="none"/>
 </svg><span class="screen-label">CLIENT PRESENTATION / CONCEPT</span><div class="screen-hud"><span>INPUT</span><b>Local</b><span>STATE</span><b>Predicted</b></div></div>
 </article>
-<article class="system-panel server-panel">
-<div class="system-content"><span class="badge">Local authoritative core fixture</span><h3>Your server.<br><em>In control of the world.</em></h3><p>One authoritative simulation validates inputs, advances world state and prepares bounded snapshots. Production network services remain an acceptance gate.</p></div>
+<article class="system-panel server-panel platform-destination" id="platform-server" tabindex="-1">
+<div class="system-content"><span class="badge">Local authoritative core fixture</span><h3>Your server.<br><em>In control of the world.</em></h3><p>One authoritative simulation validates inputs, advances world state and prepares bounded snapshots. Production network services remain an acceptance gate.</p><div class="platform-next"><a href="#tech-streaming">Explore streaming</a><a href="#access">Planned server access</a><a href="#platform-overview">Platform overview</a></div></div>
 <div class="server-screen" role="img" aria-label="Conceptual server dashboard showing an animated data flow from synthetic client inputs through validation and world simulation to snapshots.">
 <div class="server-flow" aria-hidden="true">
 <div class="server-inputs"><span>CLIENT A</span><span>CLIENT B</span><span>CLIENT C</span></div>
@@ -742,7 +742,7 @@
 <div class="kicker">For builders</div>
 <h2>Your world. Your rules.</h2>
 <p class="intro">A planned modular SDK, resource manifests, developer tooling and configurable gamemodes. The official Reallife experience is planned after the infrastructure passes its acceptance gates.</p>
-<article class="creator-platform" aria-labelledby="creator-platform-title">
+<article class="creator-platform platform-destination" id="platform-creator" tabindex="-1" aria-labelledby="creator-platform-title">
 <div class="creator-platform-head"><div><span class="badge planned">Mandatory platform roadmap · planned</span><h3 id="creator-platform-title">Create. Extend.<br><em>Make it yours.</em></h3></div><div class="creator-language"><span class="ts-symbol" aria-hidden="true">TS</span><div><strong>TypeScript first</strong><p>JavaScript compatibility planned. No Rust expertise required for creator packages.</p></div></div></div>
 <div class="creator-targets">
 <article class="creator-target"><div class="creator-graphic game-graphic" aria-hidden="true"><span class="creator-hub">WORLD</span><span class="creator-satellite">01</span><span class="creator-satellite">02</span><span class="creator-satellite">03</span></div><span class="badge planned">Planned runtime</span><h4>Gamemodes</h4><p>Design the entire experience: rules, jobs, economy and progression. Server operators choose one gamemode and compose it from reusable plugins.</p><span class="creator-chip">TypeScript</span></article>
@@ -762,8 +762,9 @@
   <p class="language-map-note">No public creator SDK, third-party script execution or game interface is available. Shared typed contracts, explicit permissions, isolation and reviewed releases remain acceptance gates.</p>
 </section>
 <div class="creator-contract"><div><strong>One ecosystem. Separate permissions.</strong><p>Shared typed contracts, versioned packages, explicit grants, isolation and reviewed releases are planned acceptance requirements.</p></div><div><strong>Current foundation</strong><p>Internal TypeScript authoring generates local data-only fixtures. No public SDK or third-party runtime is available yet.</p><a href="#progress">Follow development evidence</a></div></div>
+<div class="platform-next"><a href="#creator-blueprint">Explore the planned creator blueprint</a><a href="#tech-sdk">Explore local SDK concept</a><a href="#platform-overview">Platform overview</a></div>
 </article>
-<article class="blueprint" id="creator-blueprint" data-mode="reallife" data-inventory="on" data-jobs="off" data-hud="on" aria-labelledby="blueprint-title">
+<article class="blueprint" id="creator-blueprint" tabindex="-1" data-mode="reallife" data-inventory="on" data-jobs="off" data-hud="on" aria-labelledby="blueprint-title">
 <div class="blueprint-head"><div><span class="badge planned">Interactive vision · planned platform</span><h3 id="blueprint-title">Build your own<br><em>multiplayer universe.</em></h3><p>Imagine composing a world from one gamemode, reusable server plugins and a separate client UI. This browser-only concept does not load or execute resources.</p></div><span class="blueprint-stamp">FLARE / CREATOR BLUEPRINT<br><small>Illustration, not configuration syntax</small></span></div>
 <div class="blueprint-layout">
 <div class="blueprint-controls">
