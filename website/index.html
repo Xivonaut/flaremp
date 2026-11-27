@@ -18,6 +18,7 @@
 <div class="links">
 <a href="#technology">Technology</a>
 <a href="#creators">Creators</a>
+<a href="#access">Access</a>
 <a href="#progress">Development</a>
 <button type="button" class="control motion-control" id="motion-toggle" aria-pressed="false">Pause animation</button>
 </div>
@@ -833,7 +834,7 @@
 </article>
 </div>
 </article>
-<section class="release-gates" aria-labelledby="release-gates-title">
+<section class="release-gates" id="access" tabindex="-1" aria-labelledby="release-gates-title">
 <div class="release-head"><div><span class="badge planned">Future platform surface · unavailable</span><h3 id="release-gates-title">When the gates<br><em>open.</em></h3></div><p>Downloads and discovery will appear only after their acceptance gates are backed by verified releases and live platform services. Until then, this remains an original interface concept.</p></div>
 <div class="release-grid">
 <article class="release-card download-gate">
@@ -842,7 +843,12 @@
 <div class="release-screen" aria-hidden="true"><small>RELEASE CHANNEL</small><strong>AWAITING VERIFICATION</strong><span>NO ARTIFACT PUBLISHED</span></div>
 </div>
 <span class="release-kicker">CLIENT &amp; SERVER</span><h4>Downloads</h4><p>Windows and Linux links stay disabled until a verified release exists. There is no installer, launcher or production server package today.</p>
-<div class="release-status"><span>Windows client</span><strong>NOT AVAILABLE</strong><span>Linux server</span><strong>NOT AVAILABLE</strong></div>
+<div class="access-console" aria-label="Planned download targets">
+<div class="access-console-head"><strong>Release channels</strong><span>UNAVAILABLE</span></div>
+<div class="access-package"><span class="access-package-icon" aria-hidden="true">C</span><div><strong>Windows client</strong><span>Primary client / launcher target · planned</span></div><span class="access-package-state">NOT AVAILABLE</span></div>
+<div class="access-package"><span class="access-package-icon" aria-hidden="true">S</span><div><strong>Linux server</strong><span>Dedicated server target · planned release</span></div><span class="access-package-state">NOT AVAILABLE</span></div>
+<p class="access-console-note">No release version, checksum, package size or file link is available. Private CI fixtures are not release packages.</p>
+</div>
 <button type="button" class="release-disabled" disabled>Downloads unavailable</button>
 </article>
 <article class="release-card browser-gate">
@@ -850,7 +856,21 @@
 <div class="radar-rings" aria-hidden="true"><i></i><i></i><i></i><b></b></div><div class="radar-readout" aria-hidden="true"><small>DISCOVERY SIGNAL</small><strong>REGISTRY PLANNED</strong><span>NO LIVE DATA</span></div>
 </div>
 <span class="release-kicker">PLATFORM · M11</span><h4>Server browser</h4><p>A future registry can make compatible communities discoverable. No listings, locations, ping values or player counts are connected yet.</p>
-<div class="empty-list" aria-hidden="true"><span>SERVER REGISTRY</span><strong>NO LISTINGS</strong><span>PLAYER COUNTS</span><strong>NO DATA</strong></div>
+<section class="access-console discovery-console" aria-labelledby="discovery-console-title">
+<div class="access-console-head"><strong id="discovery-console-title">Discovery preview</strong><span>CONCEPT ONLY</span></div>
+<p class="access-console-note" id="discovery-unavailable">Inactive preview of a possible future interface. No registry or query is connected; filters are illustrative and disabled.</p>
+<div class="discovery-filters" aria-describedby="discovery-unavailable">
+<label>Search communities<input type="search" disabled placeholder="Search unavailable"></label>
+<label>Region<select disabled><option>Unavailable</option></select></label>
+<label>Gamemode<select disabled><option>Unavailable</option></select></label>
+</div>
+<div class="discovery-table-wrap">
+<table class="discovery-table" aria-label="Planned server list, no data available">
+<thead><tr><th scope="col">Server</th><th scope="col">Mode</th><th scope="col">Players</th><th scope="col">Ping</th></tr></thead>
+<tbody><tr><td colspan="4"><span class="discovery-empty-icon" aria-hidden="true"></span><strong>No listings available</strong><span>Registry planned · no live data</span></td></tr></tbody>
+</table>
+</div>
+</section>
 <button type="button" class="release-disabled" disabled>Server browser planned</button>
 </article>
 </div>

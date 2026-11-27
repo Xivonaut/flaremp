@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-27T12:33:38Z",
+  "updated": "2026-11-27T13:34:55Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 168,
   "localTestsContext": "historical prior revision",
@@ -9,7 +9,7 @@
     "skipped": 2,
     "scope": "Node 24.22.3 local SDK/runtime/integrity/asset verification; two native-only integration tests skipped. Earlier strict missing-path and old-binary rejection are historical; positive native integration and fresh Rust build unverified."
   },
-  "verification": "Observed new core revision 0ff42ce and CI on 2026-11-27 CET/UTC; no local core tests or measurements were rerun during this website review. The roadmap reports 128 of 130 local Node tests passed, including two new fixed local presentation policy regressions, and two native-only integration tests skipped, zero ordinary failures. Native finite batch source and direct supervised acceptance harness are present but actual native child execution is unverified. Strict missing-path and old-binary rejection at 414c32b, the prior 0bc179a 18-test bundle suite against an existing Linux binary and a48dea1 168 Rust/23 Node results are historical. Exact-commit workflow run 45995923147 records all four independent matrix jobs failed; no milestone is verified.",
+  "verification": "Re-observed unchanged core revision 0ff42ce and CI on 2026-11-27 CET/UTC; no local core tests or measurements were rerun during this website review. The roadmap reports 128 of 130 local Node tests passed, including two new fixed local presentation policy regressions, and two native-only integration tests skipped, zero ordinary failures. Native finite batch source and direct supervised acceptance harness are present but actual native child execution is unverified. Strict missing-path and old-binary rejection at 414c32b, the prior 0bc179a 18-test bundle suite against an existing Linux binary and a48dea1 168 Rust/23 Node results are historical. Exact-commit workflow run 45995923147 records all four independent matrix jobs failed; no milestone is verified.",
   "latestIncrement": {
     "key": "fixed-presentation-policy",
     "sourceCommit": "0ff42ce31295de988bd2b58b785d744d42746082"
@@ -79,7 +79,7 @@
       "id": "M11",
       "title": "Platform",
       "status": "planned",
-      "detail": "Registry, marketplace and server browser"
+      "detail": "Registry, account management, optional privacy-friendly cross-server identity, server browser, native localization, signed/reviewed resource marketplace and FLARE Insights aggregated analytics planned. Website discovery filters and empty list are inactive concept placeholders; no registry query, real listings, player counts or latency data."
     },
     {
       "id": "M12",
