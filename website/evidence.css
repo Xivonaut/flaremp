@@ -134,3 +134,8 @@
 @keyframes ingress-sweep{0%,100%{transform:translateX(-100%)}50%{transform:translateX(100%)}}.pause-motion .ingress-transport i::before{animation-play-state:paused!important}.pause-motion .ingress-transport i{transition:none!important}
 @media(max-width:760px){.ingress-story{scroll-margin-top:150px}.ingress-scene{grid-template-columns:1fr}.ingress-transport i{min-height:56px}}@media(prefers-reduced-motion:reduce){.ingress-transport i::before{animation:none!important}.ingress-transport i{transition:none!important}}
 
+/* Finite batch concept: native source and local fixture evidence stay separate. */
+.finite-batch-story{scroll-margin-top:100px}.finite-batch-story:focus{outline:2px solid #a9ffe7;outline-offset:3px}.batch-rack{grid-template-columns:repeat(4,minmax(0,1fr));min-width:0}.batch-rack i{min-width:0;min-height:88px;font-size:clamp(.875rem,1.5vw,1rem);text-align:center;overflow-wrap:anywhere}.batch-rack i[data-result="coalesced"]{border:1px dashed #8995b2;background:#24283c;color:#bdc6dc;text-decoration:line-through}.finite-batch-scene[data-state="source"] .capacity-meter>strong,.finite-batch-scene[data-state="gate"] .capacity-meter>strong{color:#ffe1b8}.finite-batch-scene .capacity-meter>strong{font-size:clamp(22px,3vw,34px)}
+.finite-batch-scene[data-state="source"] .batch-rack i[data-result="candidate"]{animation:mailbox-pulse 3.5s ease-in-out infinite}.finite-batch-scene[data-state="gate"] .batch-rack i{opacity:.78}.pause-motion .batch-rack i{animation-play-state:paused!important}
+@media(max-width:760px){.finite-batch-story{scroll-margin-top:150px}.batch-rack{grid-template-columns:repeat(2,minmax(0,1fr))}.batch-rack i{min-height:58px}}@media(prefers-reduced-motion:reduce){.batch-rack i{animation:none!important}}
+
