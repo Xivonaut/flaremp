@@ -295,6 +295,10 @@ flowchart TD
 
 **Decision:** normalize and freeze trusted operator session options once; pass the exact selected limits and backend to each fresh local owner. Keep default direct behavior; framed mode maps only exact uint32 epochs into the existing frame receiver, rejecting overflow before state change. **Acceptance:** mutate caller options after construction, verify two reconnects retain selection/start/residency/cache limits, cold/warm framed delivery, invalid bounds and zero cache budget rejection, exact maximum frame epoch versus direct larger epoch, three full 512-entity framed cycles. **Consequences:** local logical resource and known-catalog limits only; no remote policy, wire authentication, actual native streaming, system-wide quota or network measurement.
 
+## ADR-069 — Original data-only voice recipient routing
+
+**Decision:** separate pure local recipient selection from future authenticated media/control transport. A trusted single writer replaces complete increasing snapshots (max 128 participants); require finite coordinates, exact local uint64 identity/generation, dimensions, server-provided permissions and membership. Proximity is same-dimension radius-limited, nearest then ID; radio uses a matching channel across dimensions, ordered by ID; phone requires reciprocal exact-generation peers, across dimensions. Cap recipients at 32 and exclude self. **Acceptance:** validate/copy snapshots atomically, stale and muted sender, listener permissions, distance/ties, radio membership, reciprocal phone generation/removal, max population/cap and dense/distributed profile. **Consequences:** no audio, peer discovery, network, signaling, encryption or game access. Radio/call authorization and recipient revalidation at delivery remain future work; policy defaults are synthetic, not production tuning.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

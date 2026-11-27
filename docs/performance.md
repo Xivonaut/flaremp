@@ -493,3 +493,7 @@ Node 24.22.3, three original 512-entity connection cycles: after final drain, ag
 ### 2026-11-27 — Framed presentation session policy (Linux)
 
 Node 24.22.3, three original 512-entity reconnections with fixed 64 selected/16 starts, 2 MiB logical residency and known-catalog capacity. Each settled 64 members with four physical 512 KiB jobs. First cycle 128 original local asset frames/2,101,632 bytes, two following cycles 8 verified cache hits and no frames, zero final reservations. Individual ingest/apply-to-settlement 53.399/16.105/14.966 ms. Three local observations only; not a tick, wire bandwidth, native engine or RSS benchmark.
+
+### 2026-11-27 — Local synthetic voice recipient selection (Linux)
+
+Node 24.22.3, 128 participants, 100 complete snapshots per layout, 38,400 route calls per layout (three modes per participant). Distributed: 0 proximity, 89,600 radio, 12,800 phone recipient results; dense: 409,600 proximity, 89,600 radio, 12,800 phone. Per-snapshot computation of the 384 route calls P50/P95/P99 distributed 0.630/1.915/2.090 ms, dense 2.591/3.475/6.632 ms, excluding snapshot replacement. No audio encoding, network, simulation tick, actual media bandwidth or RSS measurement.

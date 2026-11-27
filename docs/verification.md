@@ -14,7 +14,8 @@ Do not merge on either job alone. The native job sets `FLARE_REQUIRE_NATIVE=1` a
 From the repository root, Node 24:
 
 ```sh
-node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/assets.test.ts
+node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/assets.test.ts sdk/fixture/voice-routing.test.ts
+node examples/voice-fixture/profile.ts
 node examples/asset-fixture/profile.ts
 node examples/sdk-fixture/signed-profile.ts
 ```
