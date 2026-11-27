@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-27T17:33:07Z",
+  "updated": "2026-11-27T18:28:18Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 168,
   "localTestsContext": "historical prior revision",
@@ -9,7 +9,7 @@
     "skipped": 2,
     "scope": "Node 24.22.3 local SDK/runtime/integrity/asset/voice-recipient verification; two native-only integration tests skipped. Earlier strict missing-path and old-binary rejection are historical; positive native integration and fresh Rust build unverified."
   },
-  "verification": "Observed core revision afedf9c and CI on 2026-11-27 CET/UTC; no local core tests or measurements were rerun during this website review. The roadmap reports 136 of 138 local Node tests passed, including three new one-use voice recipient-plan revalidation regressions, and two native-only integration tests skipped, zero ordinary failures. Native finite batch source and direct supervised acceptance harness are present but actual native child execution is unverified. Strict missing-path and old-binary rejection at 414c32b, the prior 0bc179a 18-test bundle suite against an existing Linux binary and a48dea1 168 Rust/23 Node results are historical. Exact-commit workflow run 46039253697 records all four independent matrix jobs failed; no milestone is verified.",
+  "verification": "Re-observed unchanged core revision afedf9c and CI on 2026-11-27 CET/UTC; no local core tests or measurements were rerun during this website review. The roadmap reports 136 of 138 local Node tests passed, including three one-use voice recipient-plan revalidation regressions, and two native-only integration tests skipped, zero ordinary failures. Native finite batch source and direct supervised acceptance harness are present but actual native child execution is unverified. Strict missing-path and old-binary rejection at 414c32b, the prior 0bc179a 18-test bundle suite against an existing Linux binary and a48dea1 168 Rust/23 Node results are historical. Exact-commit workflow run 46039253697 records all four independent matrix jobs failed; no milestone is verified.",
   "latestIncrement": {
     "key": "local-voice-plan-revalidation",
     "sourceCommit": "afedf9cc024d056e42f12a0a4467cc6d0e33afbb"
@@ -91,7 +91,7 @@
       "id": "M13",
       "title": "Reallife",
       "status": "planned",
-      "detail": "Modular persistent life simulation"
+      "detail": "Planned first official modular gamemode after infrastructure and SDK acceptance: characters, housing, government, elections, laws, treasury, taxes, weather, jobs, qualifications, companies, trade, associations, inventory and persistent player-driven economy. Website city routes are imagined concept scenarios, not gameplay; no real-money transactions."
     },
     {
       "id": "M14",
