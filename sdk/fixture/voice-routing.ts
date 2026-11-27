@@ -12,6 +12,11 @@ export interface VoiceParticipant extends VoiceIdentity {
     readonly phonePeer?:VoiceIdentity;
 }
 export type VoiceMode="proximity"|"radio"|"phone";
+export interface LocalVoiceRecipientPlan {
+    readonly recipientCount:number;
+    /** One local consume attempt; caller-owned, never stored by the router. */
+    consume():readonly VoiceIdentity[];
+}
 const u64=(value:unknown):value is bigint=>typeof value==="bigint"&&value>0n&&value<=MAX_U64;
 const u32=(value:unknown):value is number=>typeof value==="number"&&Number.isInteger(value)&&value>=0&&value<=MAX_U32;
 const identity=(value:VoiceIdentity|undefined):value is VoiceIdentity=>!!value&&u64(value.id)&&u64(value.generation);
@@ -60,6 +65,27 @@ export class LocalVoiceRouter {
         }
         eligible.sort((a,b)=>a.distance-b.distance||order(a.participant,b.participant));
         return Object.freeze(eligible.slice(0,this.#maxRecipients).map(({participant:p})=>Object.freeze({id:p.id,generation:p.generation})));
+    }
+    /** A finite one-use preview; never expand recipients or cross changed sender scope. */
+    plan(sender:VoiceIdentity,mode:VoiceMode):LocalVoiceRecipientPlan {
+        const original=this.route(sender,mode);
+        const bound=Object.freeze({id:sender.id,generation:sender.generation});
+        const actor=this.#participants.get(bound.id),revision=this.#revision;
+        const dimension=actor?.dimension,channel=actor?.radioChannel,peer=actor?.phonePeer;
+        let consumed=false;
+        return Object.freeze({recipientCount:original.length,consume:()=>{
+            if(consumed) return Object.freeze([]);
+            consumed=true;
+            if(original.length===0||this.#revision-revision>1n) return Object.freeze([]);
+            const current=this.#participants.get(bound.id);
+            if(!current||!equal(current,bound)||!current.canSpeak||
+                (mode==="proximity"&&current.dimension!==dimension)||
+                (mode==="radio"&&current.radioChannel!==channel)||
+                (mode==="phone"&&(!peer||!equal(current.phonePeer,peer)))) return Object.freeze([]);
+            // Recompute current bounded selection; only previously selected exact generations survive.
+            const allowed=this.route(bound,mode);
+            return Object.freeze(original.filter(p=>allowed.some(candidate=>equal(candidate,p))));
+        }});
     }
     stats() {return Object.freeze({revision:this.#revision,participants:this.#participants.size});}
 }

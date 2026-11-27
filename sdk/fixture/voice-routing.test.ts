@@ -55,3 +55,34 @@ test("full synthetic 128-participant snapshot never emits more than 32 recipient
     assert.deepEqual(ids(router.route(sender,"radio")),expected);assert.deepEqual(ids(router.route(sender,"proximity")),expected);
     router.replace(2n,[]);assert.deepEqual(router.route(sender,"radio"),[]);
 });
+
+test("one-use voice plan rechecks grants, current generation and bounded selection without adding recipients",()=>{
+    const router=new LocalVoiceRouter(30,3);
+    router.replace(1n,[participant(1n),participant(2n,{x:1}),participant(3n,{x:2}),participant(4n,{x:3})]);
+    const plan=router.plan(sender,"proximity");assert.equal(plan.recipientCount,3);assert.ok(Object.isFrozen(plan));
+    router.replace(2n,[participant(1n),participant(2n,{x:1,generation:2n}),participant(3n,{x:2,canListen:false}),
+        participant(4n,{x:3}),participant(5n,{x:0})]);
+    assert.deepEqual(plan.consume(),[{id:4n,generation:1n}]);assert.deepEqual(plan.consume(),[]);
+});
+
+test("voice plans expire, cannot survive a sender scope switch or sender generation change",()=>{
+    const router=new LocalVoiceRouter();
+    const from=[participant(1n,{radioChannel:1}),participant(2n,{radioChannel:1})];
+    router.replace(1n,from);
+    const radio=router.plan(sender,"radio"),proximity=router.plan(sender,"proximity"),expired=router.plan(sender,"radio");
+    router.replace(2n,from.map(p=>({...p,radioChannel:2,dimension:1})));
+    assert.deepEqual(radio.consume(),[]);assert.deepEqual(proximity.consume(),[]);
+    router.replace(3n,from);assert.deepEqual(expired.consume(),[]);
+    const stale=router.plan(sender,"radio");router.replace(4n,[{...from[0],generation:2n},from[1]]);
+    assert.deepEqual(stale.consume(),[]);
+});
+
+test("phone plan never redirects an original call to another peer and a revoked sender cannot deliver",()=>{
+    const router=new LocalVoiceRouter();
+    const a=participant(1n,{phonePeer:{id:2n,generation:1n}}),b=participant(2n,{phonePeer:sender});
+    router.replace(1n,[a,b]);const phone=router.plan(sender,"phone");
+    router.replace(2n,[{...a,phonePeer:{id:3n,generation:1n}},participant(3n,{phonePeer:sender})]);
+    assert.deepEqual(phone.consume(),[]);
+    const permitted=router.plan(sender,"phone");assert.deepEqual(permitted.consume(),[{id:3n,generation:1n}]);
+    const revoked=router.plan(sender,"phone");router.replace(3n,[{...a,canSpeak:false},b]);assert.deepEqual(revoked.consume(),[]);
+});

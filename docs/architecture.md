@@ -299,6 +299,10 @@ flowchart TD
 
 **Decision:** separate pure local recipient selection from future authenticated media/control transport. A trusted single writer replaces complete increasing snapshots (max 128 participants); require finite coordinates, exact local uint64 identity/generation, dimensions, server-provided permissions and membership. Proximity is same-dimension radius-limited, nearest then ID; radio uses a matching channel across dimensions, ordered by ID; phone requires reciprocal exact-generation peers, across dimensions. Cap recipients at 32 and exclude self. **Acceptance:** validate/copy snapshots atomically, stale and muted sender, listener permissions, distance/ties, radio membership, reciprocal phone generation/removal, max population/cap and dense/distributed profile. **Consequences:** no audio, peer discovery, network, signaling, encryption or game access. Radio/call authorization and recipient revalidation at delivery remain future work; policy defaults are synthetic, not production tuning.
 
+## ADR-070 — One-use local voice recipient revalidation
+
+**Decision:** capture an original capped selection in a caller-owned one-use closure; no internal queue. Consume only at the same or next numeric revision, require current sender generation and unchanged mode scope, then intersect with the current bounded authorized selection. Stale, revoked, redirected or already-consumed plans return nothing. **Acceptance:** listener generation/grant revocation, no newly eligible recipient, sender dimension/channel/peer changes, sender revocation, expiry, repeat consume, 12,800 original plan rechecks per layout. **Consequences:** no actual delivery, audio, network, authentication, buffering or persistent permission state.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

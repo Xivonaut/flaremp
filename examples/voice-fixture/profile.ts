@@ -24,4 +24,18 @@ for(const dense of [false,true]) {
     samples.sort((a,b)=>a-b);
     const percentile=(p:number)=>samples[Math.ceil(samples.length*p)-1].toFixed(3);
     console.log(`voice_fixture layout=${dense?"dense":"distributed"} participants=128 snapshots=100 routes=38400 proximity_recipients=${proximity} radio_recipients=${radio} phone_recipients=${phone} local_routing_ms_p50=${percentile(.5)} p95=${percentile(.95)} p99=${percentile(.99)}`);
+    const recheckSamples:number[]=[];
+    let retained=0;
+    for(let batch=0;batch<100;batch++) {
+        const revision=BigInt(101+batch*2);router.replace(revision,peers);
+        const plans=peers.map(source=>router.plan(source,"radio"));
+        router.replace(revision+1n,peers.map(p=>({...p,canListen:p.id%2n===0n})));
+        const start=performance.now();
+        for(const plan of plans) retained+=plan.consume().length;
+        recheckSamples.push(performance.now()-start);
+    }
+    assert.equal(retained,100*64*7); // four listening members per channel, self excluded for those four
+    recheckSamples.sort((a,b)=>a-b);
+    const recheckPercentile=(p:number)=>recheckSamples[Math.ceil(recheckSamples.length*p)-1].toFixed(3);
+    console.log(`voice_fixture_recheck layout=${dense?"dense":"distributed"} plans=12800 retained_recipients=${retained} local_recheck_ms_p50=${recheckPercentile(.5)} p95=${recheckPercentile(.95)} p99=${recheckPercentile(.99)}`);
 }

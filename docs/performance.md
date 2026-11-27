@@ -497,3 +497,7 @@ Node 24.22.3, three original 512-entity reconnections with fixed 64 selected/16 
 ### 2026-11-27 — Local synthetic voice recipient selection (Linux)
 
 Node 24.22.3, 128 participants, 100 complete snapshots per layout, 38,400 route calls per layout (three modes per participant). Distributed: 0 proximity, 89,600 radio, 12,800 phone recipient results; dense: 409,600 proximity, 89,600 radio, 12,800 phone. Per-snapshot computation of the 384 route calls P50/P95/P99 distributed 0.630/1.915/2.090 ms, dense 2.591/3.475/6.632 ms, excluding snapshot replacement. No audio encoding, network, simulation tick, actual media bandwidth or RSS measurement.
+
+### 2026-11-27 — Local voice plan revalidation (Linux)
+
+128 participants, 100 batches of 128 original radio plans per layout. After each snapshot, remove half of listener grants, then consume all plans once. 12,800 plans per layout, 44,800 retained of 89,600 original recipient results. Batch recheck P50/P95/P99 distributed 0.449/0.964/1.297 ms, dense 0.430/1.635/2.274 ms. Excludes plan creation and snapshot replacement; no audio, transport, actual delivery, simulation timing or RSS measurement.
