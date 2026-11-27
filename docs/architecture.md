@@ -303,6 +303,10 @@ flowchart TD
 
 **Decision:** capture an original capped selection in a caller-owned one-use closure; no internal queue. Consume only at the same or next numeric revision, require current sender generation and unchanged mode scope, then intersect with the current bounded authorized selection. Stale, revoked, redirected or already-consumed plans return nothing. **Acceptance:** listener generation/grant revocation, no newly eligible recipient, sender dimension/channel/peer changes, sender revocation, expiry, repeat consume, 12,800 original plan rechecks per layout. **Consequences:** no actual delivery, audio, network, authentication, buffering or persistent permission state.
 
+## ADR-071 — Local voice plan work admission
+
+**Decision:** bound plan admission by trusted snapshot revision and current sender; charge each valid admitted request once across modes even if no recipient qualifies. Reject unknown/stale/muted senders before allocating counters, and over-budget requests before recipient calculation. Only a successful snapshot replacement resets aggregate counts and the at-most-128-entry map. **Acceptance:** cross-mode sender cap, independent aggregate cap, invalid snapshot preserves budget, fresh snapshot resets, unknown identities cannot allocate entries, default 128-participant profile admits 1,024/refuses 128. **Consequences:** local plan work only, not time-based rate control, packet or byte limits, transport authentication, actual media or production admission.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

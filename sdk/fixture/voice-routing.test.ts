@@ -86,3 +86,29 @@ test("phone plan never redirects an original call to another peer and a revoked 
     const permitted=router.plan(sender,"phone");assert.deepEqual(permitted.consume(),[{id:3n,generation:1n}]);
     const revoked=router.plan(sender,"phone");router.replace(3n,[{...a,canSpeak:false},b]);assert.deepEqual(revoked.consume(),[]);
 });
+
+test("voice plan budget bounds admitted work across modes and participants until a new valid revision",()=>{
+    const router=new LocalVoiceRouter(30,32,2,3);
+    const peers=[participant(1n,{radioChannel:1}),participant(2n,{radioChannel:1}),participant(3n,{radioChannel:1})];
+    router.replace(1n,peers);
+    const first=router.plan(sender,"radio");assert.equal(first.recipientCount,2);
+    assert.equal(router.plan(sender,"phone").recipientCount,0); // consumes work even with no recipient
+    assert.equal(router.plan(sender,"proximity").recipientCount,0);
+    assert.equal(router.plan({id:2n,generation:1n},"radio").recipientCount,2);
+    assert.equal(router.plan({id:3n,generation:1n},"radio").recipientCount,0);
+    assert.equal(router.plan({id:999n,generation:1n},"radio").recipientCount,0);
+    assert.deepEqual(router.planBudgetStats(),{admitted:3,senderDenied:1,revisionDenied:1,identityDenied:1,trackedSenders:2});
+    assert.throws(()=>router.replace(2n,[peers[0],peers[0]]),/rejected/);
+    assert.equal(router.plan(sender,"radio").recipientCount,0);
+    router.replace(2n,peers);assert.deepEqual(router.planBudgetStats(),{admitted:0,senderDenied:0,revisionDenied:0,identityDenied:0,trackedSenders:0});
+    assert.equal(router.plan(sender,"radio").recipientCount,2);assert.equal(first.consume().length,2);
+});
+
+test("voice budget rejects invalid configuration and tracks only current admitted senders",()=>{
+    for(const caps of [[0,1],[9,1],[1,0],[1,1025]]) assert.throws(()=>new LocalVoiceRouter(30,32,...caps),/budget/);
+    const router=new LocalVoiceRouter(30,32,1,128);
+    router.replace(1n,Array.from({length:128},(_,i)=>participant(BigInt(i+1))));
+    for(let id=1n;id<=256n;id++) router.plan({id,generation:1n},"proximity");
+    assert.deepEqual(router.planBudgetStats(),{admitted:128,senderDenied:0,revisionDenied:0,identityDenied:128,trackedSenders:128});
+    router.replace(2n,[]);assert.equal(router.planBudgetStats().trackedSenders,0);
+});

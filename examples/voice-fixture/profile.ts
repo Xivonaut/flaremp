@@ -38,4 +38,9 @@ for(const dense of [false,true]) {
     recheckSamples.sort((a,b)=>a-b);
     const recheckPercentile=(p:number)=>recheckSamples[Math.ceil(recheckSamples.length*p)-1].toFixed(3);
     console.log(`voice_fixture_recheck layout=${dense?"dense":"distributed"} plans=12800 retained_recipients=${retained} local_recheck_ms_p50=${recheckPercentile(.5)} p95=${recheckPercentile(.95)} p99=${recheckPercentile(.99)}`);
+    router.replace(301n,peers);
+    for(const source of peers) for(let attempt=0;attempt<9;attempt++) router.plan(source,"radio");
+    const budget=router.planBudgetStats();
+    assert.deepEqual(budget,{admitted:1024,senderDenied:128,revisionDenied:0,identityDenied:0,trackedSenders:128});
+    console.log(`voice_fixture_budget layout=${dense?"dense":"distributed"} ${JSON.stringify(budget)}`);
 }

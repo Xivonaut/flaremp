@@ -6,6 +6,8 @@
 
 `plan(boundSender, mode)` returns a frozen caller-owned, one-use recipient plan with a count and `consume()`. Consume once immediately or after at most one numeric snapshot revision increment; it rechecks sender generation, speech permission and mode-specific scope (dimension/channel/phone peer) then intersects the original identity list with current bounded selection, including listening permission. No additional recipient may be added and the router stores no plan queue. This is a local authorization model, not actual packet delivery, and does not replace authenticated transport checks.
 
+Optional third/fourth constructor arguments cap admitted plans per sender (1–8) and revision (1–1,024). All modes share the budget; a valid request consumes one unit even if no recipient qualifies. Unknown/stale/muted senders cannot allocate budget entries. A valid complete new snapshot resets the counters; invalid snapshots do not. Denied plans return an empty one-use result. `planBudgetStats()` exposes only aggregate per-revision counts and the number of tracked senders (max 128). Pure `route` remains a trusted diagnostic operation, not a media admission path. These are local work-count bounds, not time-based or network byte limits; actual transport admission still needs independent enforcement.
+
 Local verification (Node 24):
 
 ```sh

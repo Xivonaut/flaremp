@@ -501,3 +501,7 @@ Node 24.22.3, 128 participants, 100 complete snapshots per layout, 38,400 route 
 ### 2026-11-27 — Local voice plan revalidation (Linux)
 
 128 participants, 100 batches of 128 original radio plans per layout. After each snapshot, remove half of listener grants, then consume all plans once. 12,800 plans per layout, 44,800 retained of 89,600 original recipient results. Batch recheck P50/P95/P99 distributed 0.449/0.964/1.297 ms, dense 0.430/1.635/2.274 ms. Excludes plan creation and snapshot replacement; no audio, transport, actual delivery, simulation timing or RSS measurement.
+
+### 2026-11-27 — Local voice plan work admission
+
+Both original 128-participant layouts admitted 1,024 plans in one revision (8 per sender) and rejected the 128 additional attempts, tracking exactly 128 senders. Separate regressions exercise a smaller global cap independently and verify budget reset only after accepted snapshots. No real media throughput, network rate or server timing measurement.

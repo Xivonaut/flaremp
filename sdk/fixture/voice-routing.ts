@@ -1,6 +1,8 @@
 /** Original data-only local voice recipient model. No audio, network or game integration. */
 export const MAX_VOICE_PARTICIPANTS=128;
 export const MAX_VOICE_RECIPIENTS=32;
+export const MAX_VOICE_PLANS_PER_SENDER=8;
+export const MAX_VOICE_PLANS_PER_REVISION=1024;
 const MAX_U64=(1n<<64n)-1n;
 const MAX_U32=0xffff_ffff;
 const WORLD_LIMIT=20_000;
@@ -29,10 +31,18 @@ export class LocalVoiceRouter {
     #participants=new Map<bigint,VoiceParticipant>();
     #radiusSquared:number;
     #maxRecipients:number;
-    constructor(radius=30,maxRecipients=MAX_VOICE_RECIPIENTS) {
+    #maxPlansPerSender:number;
+    #maxPlansPerRevision:number;
+    #planCounts=new Map<bigint,number>();
+    #budget={admitted:0,senderDenied:0,revisionDenied:0,identityDenied:0};
+    constructor(radius=30,maxRecipients=MAX_VOICE_RECIPIENTS,maxPlansPerSender=MAX_VOICE_PLANS_PER_SENDER,maxPlansPerRevision=MAX_VOICE_PLANS_PER_REVISION) {
         if(!Number.isFinite(radius)||radius<1||radius>100||!Number.isInteger(maxRecipients)||maxRecipients<1||maxRecipients>MAX_VOICE_RECIPIENTS)
             throw new Error("local voice policy rejected");
+        if(!Number.isInteger(maxPlansPerSender)||maxPlansPerSender<1||maxPlansPerSender>MAX_VOICE_PLANS_PER_SENDER||
+            !Number.isInteger(maxPlansPerRevision)||maxPlansPerRevision<1||maxPlansPerRevision>MAX_VOICE_PLANS_PER_REVISION)
+            throw new Error("local voice plan budget rejected");
         this.#radiusSquared=radius*radius;this.#maxRecipients=maxRecipients;
+        this.#maxPlansPerSender=maxPlansPerSender;this.#maxPlansPerRevision=maxPlansPerRevision;
     }
     replace(revision:bigint,participants:readonly VoiceParticipant[]):void {
         if(!u64(revision)||revision<=this.#revision||!Array.isArray(participants)||participants.length>MAX_VOICE_PARTICIPANTS)
@@ -48,6 +58,7 @@ export class LocalVoiceRouter {
                 phonePeer:p.phonePeer?Object.freeze({id:p.phonePeer.id,generation:p.phonePeer.generation}):undefined}));
         }
         this.#participants=next;this.#revision=revision;
+        this.#planCounts.clear();this.#budget={admitted:0,senderDenied:0,revisionDenied:0,identityDenied:0};
     }
     /** Request contains no client-selected recipient, position, membership or privilege. */
     route(sender:VoiceIdentity,mode:VoiceMode):readonly VoiceIdentity[] {
@@ -68,9 +79,19 @@ export class LocalVoiceRouter {
     }
     /** A finite one-use preview; never expand recipients or cross changed sender scope. */
     plan(sender:VoiceIdentity,mode:VoiceMode):LocalVoiceRecipientPlan {
-        const original=this.route(sender,mode);
+        if(!identity(sender)||(mode!=="proximity"&&mode!=="radio"&&mode!=="phone")) throw new Error("local voice request rejected");
         const bound=Object.freeze({id:sender.id,generation:sender.generation});
         const actor=this.#participants.get(bound.id),revision=this.#revision;
+        const deny=(reason:"senderDenied"|"revisionDenied"|"identityDenied"):LocalVoiceRecipientPlan=>{
+            this.#budget[reason]=Math.min(Number.MAX_SAFE_INTEGER,this.#budget[reason]+1);
+            return Object.freeze({recipientCount:0,consume:()=>Object.freeze([])});
+        };
+        if(!actor||!equal(actor,bound)||!actor.canSpeak) return deny("identityDenied");
+        const count=this.#planCounts.get(bound.id)??0;
+        if(count>=this.#maxPlansPerSender) return deny("senderDenied");
+        if(this.#budget.admitted>=this.#maxPlansPerRevision) return deny("revisionDenied");
+        this.#planCounts.set(bound.id,count+1);this.#budget.admitted++;
+        const original=this.route(bound,mode);
         const dimension=actor?.dimension,channel=actor?.radioChannel,peer=actor?.phonePeer;
         let consumed=false;
         return Object.freeze({recipientCount:original.length,consume:()=>{
@@ -88,4 +109,5 @@ export class LocalVoiceRouter {
         }});
     }
     stats() {return Object.freeze({revision:this.#revision,participants:this.#participants.size});}
+    planBudgetStats() {return Object.freeze({...this.#budget,trackedSenders:this.#planCounts.size});}
 }
