@@ -150,6 +150,14 @@ Tests: `cargo build --locked --release --workspace`, then `FLARE_REQUIRE_NATIVE=
 
 Run `node examples/sdk-fixture/review-profile.ts` to inspect an original synthetic revision. This advisory report does not certify behavior, actual resource consumption, provenance, signature or permission approval; the independent exact-byte reviewed lock and signature gates remain mandatory for signed selection. Program contents are not executed and there is no file or network access.
 
+### Exact-byte review evidence handoff
+
+`createAuthoredFixtureReviewEvidence(before, after, pin)` from `sdk/fixture/bundle.ts` derives both canonical locks from the same two preflighted plans as the advisory report. The immutable evidence includes format 1, target `{id, revision}`, `beforeLock`, `afterLock`, `report` and `digest`. The digest is SHA-256 over the ASCII domain `FLARE-FIXTURE-REVIEW/1\n` followed by UTF-8 `JSON.stringify` of the preceding fixed-order fields (without `digest`). It binds both full exact-byte lock candidates even when static counts are unchanged, as well as the report and target. The operator must review and retain the digest independently; it is not a signature, provenance claim or approval.
+
+`verifySignedAuthoredFixtureReview(before, after, pin, expectedReviewDigest, lockPath, signature, trustedKey)` is an optional read-only dry-run. It requires the independently retained lowercase 64-hex review digest, separately approved exact candidate lock and standard detached Ed25519 signature under the existing bundle pin/key domain. It reads the approved lock once, checks the signature, recomputes the evidence and compares the captured candidate bytes' lock. It returns immutable evidence and verification counts only on success; no file is written or stage published. `before` is an explicitly supplied comparison baseline, not proof of the currently active revision. Before later selection, ensure the baseline is the intended one and use the unchanged signed staging/revision owner, which rechecks its own exact bytes and explicit progression. No successful report bypasses any of those gates.
+
+Run `node examples/sdk-fixture/review-evidence-profile.ts` for an original synthetic local example with an ephemeral test key; never treat its simulated approval as production signing policy.
+
 ## Remaining SDK gates
 
 In-process artifact hash/signature enforcement, signed package review and rollback, validated script runtime with real CPU/RAM isolation, public typed SDK methods/bindings, tooling, and independent authorized game integration remain separate milestones. The currently exported types are private development interfaces and not a stable public API.

@@ -23,12 +23,12 @@ function describe(input:FixtureReviewInput) {
             dependencies:sorted(m.dependencies.map(d=>`${d.id}@${d.version}`)),permissions:sorted(m.permissions),grants:sorted(pin.grants),analysis:entry.analysis});
         return [entry.id,{summary,manifestText:entry.manifestText,programText:entry.programText}] as const;
     }));
-    return {packages,configText:plan.configText,summary:Object.freeze({name:config.name,maxPlayers:config.maxPlayers,
+    return {packages,plan,configText:plan.configText,summary:Object.freeze({name:config.name,maxPlayers:config.maxPlayers,
         gamemode:config.gamemode.id,budget:budget(config.budget),totalBudget:plan.totalBudget,phaseTotals:plan.phaseTotals})};
 }
 
-/** Review only: no approval, signature validation, staging, activation or runtime measurement. */
-export function reviewFixtureChanges(before:FixtureReviewInput,after:FixtureReviewInput) {
+/** Internal capture for the local lock evidence helper; no raw plan is accepted for staging. */
+export function captureFixtureChangeReview(before:FixtureReviewInput,after:FixtureReviewInput) {
     const old=describe(before),next=describe(after);
     // Each independently validated selection has at most 64 entries.
     const ids=[...new Set([...old.packages.keys(),...next.packages.keys()])].sort();
@@ -41,5 +41,11 @@ export function reviewFixtureChanges(before:FixtureReviewInput,after:FixtureRevi
         const status=!a?"added":!b?"removed":manifestChanged||programChanged||grants.added.length||grants.removed.length?"changed":"unchanged";
         return Object.freeze({id,status,before:a?.summary??null,after:b?.summary??null,manifestChanged,programChanged,dependencies,permissions,grants});
     });
-    return Object.freeze({format:1 as const,configChanged:old.configText!==next.configText,before:old.summary,after:next.summary,packages:Object.freeze(packages)});
+    const report=Object.freeze({format:1 as const,configChanged:old.configText!==next.configText,before:old.summary,after:next.summary,packages:Object.freeze(packages)});
+    return Object.freeze({report,beforePlan:old.plan,afterPlan:next.plan});
+}
+
+/** Review only: no approval, signature validation, staging, activation or runtime measurement. */
+export function reviewFixtureChanges(before:FixtureReviewInput,after:FixtureReviewInput) {
+    return captureFixtureChangeReview(before,after).report;
 }

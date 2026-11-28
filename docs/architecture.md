@@ -359,6 +359,10 @@ flowchart TD
 
 **Decision:** compare two independently preflighted typed selections using canonical bytes for exact change flags and fixed semantic fields for review. Return a format-1 immutable report in lexical ID order; at most 128 rows from two 64-package inputs. Do not perform I/O or approval. **Acceptance:** membership, changed dependency pins, requested permission and grant differences, old/new budgets, program-only/changing same-version bytes, grant-only changes, order independence, invalid preflight rejection, maximum disjoint sets and JSON-compatible output. **Consequences:** review helps operators inspect changes before an independent signed exact-byte lock; it neither grants authority nor certifies runtime behavior, marketplace moderation or production metrics.
 
+## ADR-085 — Exact-byte review evidence with an independent signed candidate gate
+
+**Decision:** reuse both validated plans from the advisory comparison for canonical lock generation, and bind the two locks, target bundle pin and fixed report to a format-1 domain-separated SHA-256 digest. Provide an optional read-only recheck against an independently retained digest and independently approved signed candidate lock, using the existing signature and capture comparison. No raw plan staging or new trust path. **Acceptance:** stable order, disjoint maximum selections, byte changes despite unchanged phase counts, baseline/target/digest mismatch, wrong trusted key or detached signature, different correctly signed lock, and no stage on success or failure; original signed review smoke. **Consequences:** exact evidence handoff facilitates manual review but does not prove the active baseline, authenticate publisher on its own, stage, approve, promote or certify a native or production update.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

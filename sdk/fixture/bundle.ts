@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { validateResourceId,type FixtureProgram } from "./index.ts";
 import type { FixtureConfig,FixtureManifest } from "./metadata.ts";
 import { planFixturePrograms } from "./program-plan.ts";
+import { captureFixtureChangeReview,type FixtureReviewInput } from "./program-review.ts";
 
 const MAX_CONFIG_BYTES = 24576;
 const MAX_DATA_BYTES = 8192;
@@ -104,8 +105,7 @@ function capture(root: string): Capture {
 }
 
 /** Generate fresh bounded bytes from typed original inputs, never accept a caller-authored raw plan/path. */
-function captureAuthored(config:FixtureConfig,manifests:readonly FixtureManifest[],programs:readonly FixtureProgram[]):Capture {
-    const plan=planFixturePrograms(config,manifests,programs);
+function captureAuthoredPlan(plan:ReturnType<typeof planFixturePrograms>):Capture {
     const files:CapturedFile[]=[{path:"server.flare",label:"config",bytes:Buffer.from(plan.configText,"utf8")}];
     // Load order and lock order have different purposes. The existing lock format sorts by portable ID.
     const ordered=[...plan.ordered].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
@@ -114,6 +114,10 @@ function captureAuthored(config:FixtureConfig,manifests:readonly FixtureManifest
             {path:`programs/${entry.id}.flp`,label:`program.${entry.id}`,bytes:Buffer.from(entry.programText,"ascii")});
     }
     return makeCapture(files);
+}
+
+function captureAuthored(config:FixtureConfig,manifests:readonly FixtureManifest[],programs:readonly FixtureProgram[]):Capture {
+    return captureAuthoredPlan(planFixturePrograms(config,manifests,programs));
 }
 
 /** Generate reviewable pins from a trusted local source. Never auto-trust or update a lock. */
@@ -192,6 +196,33 @@ export function stageSignedFixture(root: string, lockPath: string, destinationPa
 export function verifyAuthoredFixture(config:FixtureConfig,manifests:readonly FixtureManifest[],programs:readonly FixtureProgram[],lockPath:string):VerificationSummary {
     const expected=readBounded(lockPath,MAX_LOCK_BYTES);
     return summarize(matchCapture(captureAuthored(config,manifests,programs),expected));
+}
+
+function captureReviewEvidence(before:FixtureReviewInput,after:FixtureReviewInput,pin:FixtureBundlePin) {
+    const target=Object.freeze({id:pin.id,revision:pin.revision});
+    const {report,beforePlan,afterPlan}=captureFixtureChangeReview(before,after);
+    const old=captureAuthoredPlan(beforePlan),candidate=captureAuthoredPlan(afterPlan);
+    // Validate the same identity/revision bounds as the existing signature gate.
+    encodeSignedFixtureLock(target,Buffer.from(candidate.lock,"ascii"));
+    const body=Object.freeze({format:1 as const,target,beforeLock:old.lock,afterLock:candidate.lock,report});
+    const digest=createHash("sha256").update("FLARE-FIXTURE-REVIEW/1\n","ascii").update(JSON.stringify(body),"utf8").digest("hex");
+    return {evidence:Object.freeze({...body,digest}),candidate};
+}
+
+/** Review candidate only: retain the digest independently after review, not as publisher proof. */
+export function createAuthoredFixtureReviewEvidence(before:FixtureReviewInput,after:FixtureReviewInput,pin:FixtureBundlePin) {
+    return captureReviewEvidence(before,after,pin).evidence;
+}
+
+/** Read-only handoff: recompute the reviewed pair and still require independent signed exact lock bytes. */
+export function verifySignedAuthoredFixtureReview(before:FixtureReviewInput,after:FixtureReviewInput,pin:FixtureBundlePin,
+    expectedReviewDigest:string,lockPath:string,signature:Uint8Array,trustedKey:KeyObject) {
+    if(typeof expectedReviewDigest!=="string"||expectedReviewDigest.length!==64||!/^[0-9a-f]{64}$/u.test(expectedReviewDigest)) throw new Error("fixture review digest rejected");
+    const target=Object.freeze({id:pin.id,revision:pin.revision});
+    const expected=signedExpected(lockPath,signature,trustedKey,target);
+    const {evidence,candidate}=captureReviewEvidence(before,after,target);
+    if(evidence.digest!==expectedReviewDigest) throw new Error("fixture review digest mismatch");
+    return Object.freeze({evidence,verification:Object.freeze(summarize(matchCapture(candidate,expected)))});
 }
 
 /** Only stage the exact captured authored bytes after an independently reviewed lock equals them. */

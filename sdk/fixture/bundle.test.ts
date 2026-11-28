@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { test, type TestContext } from "node:test";
 import { createFixtureLock, stageVerifiedFixture, verifyFixture, encodeSignedFixtureLock, verifySignedFixture, stageSignedFixture,
-    createAuthoredFixtureLock,verifyAuthoredFixture,stageVerifiedAuthoredFixture,stageSignedAuthoredFixture } from "./bundle.ts";
+    createAuthoredFixtureLock,verifyAuthoredFixture,stageVerifiedAuthoredFixture,stageSignedAuthoredFixture,
+    createAuthoredFixtureReviewEvidence,verifySignedAuthoredFixtureReview } from "./bundle.ts";
 import { LocalFixtureRevisions, MAX_STAGED_REVISIONS, MAX_REVISION_CHECKPOINT_BYTES } from "./bundle-revisions.ts";
 import { config,manifest,demo,programPlan } from "../../examples/sdk-fixture/author.ts";
 import type { FixtureConfig,FixtureManifest } from "./metadata.ts";
@@ -85,6 +86,72 @@ test("authored lock order is lexicographic independent of dependency order and m
     const approved=join(root,"multi.fll");writeFileSync(approved,lock,{flag:"wx"});
     const stage=stageVerifiedAuthoredFixture(c,[gm,z,a],[p(gm),p(a),p(z)],approved,out);
     assert.equal(createFixtureLock(stage),lock);assert.equal(verifyFixture(stage,join(stage,"fixture.fll")).files,7);
+    const before={config:c,manifests:[gm,z,a],programs:[p(gm),p(a),p(z)]};
+    const reordered={config:{...c,resources:[...c.resources].reverse()},manifests:[a,z,gm],programs:[p(z),p(gm),p(a)]};
+    const pin={id:"ordered",revision:2},evidence=createAuthoredFixtureReviewEvidence(before,reordered,pin);
+    assert.equal(evidence.beforeLock,lock);assert.equal(evidence.afterLock,lock);
+    assert.deepEqual(evidence,createAuthoredFixtureReviewEvidence(reordered,before,pin));
+});
+
+test("review evidence commits both exact authored locks, target pin and semantic report deterministically",()=>{
+    const before={config,manifests:[manifest],programs:[demo]},after={...before,config:{...config,maxPlayers:9}};
+    const pin={id:"review-demo",revision:2},evidence=createAuthoredFixtureReviewEvidence(before,after,pin);
+    assert.equal(evidence.beforeLock,createAuthoredFixtureLock(config,[manifest],[demo]));
+    assert.equal(evidence.afterLock,createAuthoredFixtureLock(after.config,[manifest],[demo]));
+    assert.notEqual(evidence.beforeLock,evidence.afterLock);assert.equal(evidence.report.configChanged,true);
+    const {digest,...body}=evidence;
+    assert.equal(digest,createHash("sha256").update("FLARE-FIXTURE-REVIEW/1\n").update(JSON.stringify(body)).digest("hex"));
+    assert.deepEqual(createAuthoredFixtureReviewEvidence(before,after,pin),evidence);
+    assert.notEqual(createAuthoredFixtureReviewEvidence(after,before,pin).digest,digest);
+    assert.notEqual(createAuthoredFixtureReviewEvidence(before,after,{...pin,revision:3}).digest,digest);
+    assert.notEqual(createAuthoredFixtureReviewEvidence(before,after,{...pin,id:"another"}).digest,digest);
+    const sameCounts={...after,programs:[{...demo,start:[{op:"set",slot:1,value:1n}] as const}]};
+    const changed=createAuthoredFixtureReviewEvidence(before,sameCounts,pin);
+    assert.deepEqual(changed.report.after.phaseTotals,evidence.report.after.phaseTotals);assert.notEqual(changed.afterLock,evidence.afterLock);assert.notEqual(changed.digest,digest);
+    assert.ok(Object.isFrozen(evidence)&&Object.isFrozen(evidence.target)&&Object.isFrozen(evidence.report.packages));
+    assert.throws(()=>createAuthoredFixtureReviewEvidence(before,after,{...pin,revision:0}),/revision/);
+    assert.throws(()=>createAuthoredFixtureReviewEvidence(before,{...after,programs:[]},pin),/set/);
+});
+
+test("signed review verification needs independent digest, correct baseline and exact candidate signature without staging",t=>{
+    const {root,out}=setup(t),before={config,manifests:[manifest],programs:[demo]},after={...before,config:{...config,maxPlayers:9}};
+    const pin={id:"review-demo",revision:2},evidence=createAuthoredFixtureReviewEvidence(before,after,pin);
+    const approved=join(root,"reviewed.fll"),{publicKey,privateKey}=generateKeyPairSync("ed25519");
+    writeFileSync(approved,evidence.afterLock,{flag:"wx"});
+    const signature=sign(null,encodeSignedFixtureLock(pin,readFileSync(approved)),privateKey);
+    const verifyReview=(digest:string=evidence.digest)=>verifySignedAuthoredFixtureReview(before,after,pin,digest,approved,signature,publicKey);
+    const result=verifyReview();assert.deepEqual(result.evidence,evidence);assert.deepEqual(result.verification,verifyAuthoredFixture(after.config,after.manifests,after.programs,approved));
+    assert.ok(Object.isFrozen(result)&&Object.isFrozen(result.verification));assert.deepEqual(readdirSync(out),[]);
+    for(const bad of ["",evidence.digest.toUpperCase(),"f".repeat(65),evidence.digest+"\n"]) assert.throws(()=>verifyReview(bad),/digest rejected/);
+    assert.throws(()=>verifyReview("0".repeat(64)),/digest mismatch/);
+    assert.throws(()=>verifySignedAuthoredFixtureReview({...before,config:{...config,maxPlayers:7}},after,pin,evidence.digest,approved,signature,publicKey),/digest mismatch/);
+    assert.throws(()=>verifySignedAuthoredFixtureReview(before,{...after,config:{...config,maxPlayers:10}},pin,evidence.digest,approved,signature,publicKey),/digest mismatch/);
+    assert.throws(()=>verifySignedAuthoredFixtureReview(before,after,{...pin,revision:3},evidence.digest,approved,signature,publicKey),/signature/);
+    const wrongSignature=Buffer.from(signature);wrongSignature[0]^=1;
+    assert.throws(()=>verifySignedAuthoredFixtureReview(before,after,pin,evidence.digest,approved,wrongSignature,publicKey),/signature/);
+    assert.throws(()=>verifySignedAuthoredFixtureReview(before,after,pin,evidence.digest,approved,signature,generateKeyPairSync("ed25519").publicKey),/signature/);
+    // Even a correctly signed different lock is not the reviewed candidate.
+    writeFileSync(approved,evidence.beforeLock);const different=sign(null,encodeSignedFixtureLock(pin,readFileSync(approved)),privateKey);
+    assert.throws(()=>verifySignedAuthoredFixtureReview(before,after,pin,evidence.digest,approved,different,publicKey),/lock mismatch/);
+    assert.deepEqual(readdirSync(out),[]);assert.equal(readFileSync(approved,"utf8"),evidence.beforeLock);
+});
+
+test("review evidence remains bounded at two disjoint full authored selections",()=>{
+    const make=(prefix:string)=>{
+        const budget={cpuUsPerTick:1,memoryKiB:4,eventsPerTick:0};
+        const manifests:FixtureManifest[]=Array.from({length:64},(_,i)=>({id:`${prefix}-${String(i).padStart(2,"0")}${"x".repeat(42)}`,version:"4294967295.4294967295.4294967295",kind:i===0?"gamemode":"resource",dependencies:[],permissions:[],budget}));
+        const pick=(m:FixtureManifest)=>({id:m.id,version:m.version,grants:[]});
+        const config:FixtureConfig={name:"Synthetic maximum",maxPlayers:128,gamemode:pick(manifests[0]),resources:manifests.slice(1).map(pick),budget:{cpuUsPerTick:64,memoryKiB:256,eventsPerTick:0}};
+        const programs:FixtureProgram[]=manifests.map(m=>({id:m.id,version:m.version,fuel:1,start:[],tick:[],stop:[]}));
+        return {config,manifests,programs};
+    };
+    const old=make("a"),next=make("b"),pin={id:"full",revision:2};
+    const e=createAuthoredFixtureReviewEvidence(old,next,pin);
+    assert.equal(e.report.packages.length,128);
+    assert.equal(e.beforeLock.split("\n").length,132);assert.equal(e.afterLock.split("\n").length,132);
+    assert.ok(Buffer.byteLength(e.beforeLock)<=24576&&Buffer.byteLength(e.afterLock)<=24576);
+    assert.equal(e.beforeLock,createAuthoredFixtureLock(old.config,old.manifests,old.programs));
+    assert.equal(e.afterLock,createAuthoredFixtureLock(next.config,next.manifests,next.programs));
 });
 
 test("authored candidates share file-based revision selection, checkpoint and guarded rollback",t=>{

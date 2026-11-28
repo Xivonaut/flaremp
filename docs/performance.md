@@ -557,3 +557,7 @@ The original authored profile selected two signed local synthetic revisions and 
 ### 2026-11-28 — Typed fixture change review
 
 Linux Node 24.22.3: 174 passed, two native-only skipped, zero failed; all seventeen local Node smoke commands passed. The 128-row maximum disjoint selection comparison passed. Original single-package revision review produced 3,829 JSON bytes including CLI newline, with a changed package pin and player ceiling plus one additional requested and granted permission. This is structural output size and static declared data, not CPU/RAM, network bandwidth, latency or runtime acceptance evidence.
+
+### 2026-11-28 — Exact-byte review evidence handoff
+
+Linux Node 24.22.3: 177 passed, two native-only skipped, zero failed; all eighteen local Node smoke commands passed. Two full disjoint 64-package selections produced 128 review rows and two bounded canonical locks. Original single-package evidence is 2,750 JSON bytes excluding CLI newline, dry-run verified three files totaling 494 source bytes using an ephemeral synthetic Ed25519 key. No stage, runtime activation, real publisher approval, transport or CPU/RAM performance measurement.

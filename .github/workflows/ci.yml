@@ -33,6 +33,8 @@ jobs:
         run: node examples/sdk-fixture/authored-profile.ts
       - name: Original typed fixture change review smoke test
         run: node examples/sdk-fixture/review-profile.ts
+      - name: Original signed fixture review evidence smoke test
+        run: node examples/sdk-fixture/review-evidence-profile.ts
       - name: Original local voice recipient profile smoke test
         run: node examples/voice-fixture/profile.ts
       - name: Original local resource inspector smoke test
