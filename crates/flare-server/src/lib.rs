@@ -5,11 +5,14 @@ pub mod resources;
 pub mod soak;
 use flare_core::{
     AccountId, CharacterId, ConnectionId, EntityId, EntityKind, OwnedInput, OwnershipGeneration,
-    OwnershipLease, SessionId, Vec3, World, WorldError, TICK_HZ,
+    OwnershipLease, SessionId, Vec3, World, WorldError, MAX_PLAYERS, TICK_HZ,
 };
 pub use flare_protocol::ClientMessage as Command;
 use flare_protocol::{decode_client, encode_snapshot, CodecError};
-use flare_sync::{ClientReplica, ReplicationPolicy, Snapshot, SpatialIndex};
+use flare_sync::{
+    ClientReplica, ReplicationPolicy, Snapshot, SpatialIndex, MAX_DELTA_FRAME_BYTES,
+    MAX_FULL_FRAME_BYTES,
+};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
@@ -22,6 +25,7 @@ pub const COMMANDS_PER_SESSION_TICK: usize = 8;
 pub const MAX_RECONNECT_GRACE_TICKS: u64 = 300;
 pub const MAX_PROFILE_TICKS: u64 = 108_000;
 pub const MAX_SOAK_TICKS: u64 = 72 * 60 * 60 * TICK_HZ as u64;
+pub const MAX_OUTPUT_BUDGET: usize = MAX_PLAYERS * MAX_DELTA_FRAME_BYTES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameError {
@@ -139,6 +143,7 @@ pub enum HostError {
     InvalidReconnectGrace,
     NotSuspended,
     InvalidProfileLimit,
+    InvalidOutputBudget,
 }
 
 impl From<WorldError> for HostError {
@@ -170,6 +175,11 @@ pub struct TickReport {
     pub backpressure: usize,
     /// Full output slot detected before snapshot construction (subset of backpressure).
     pub replication_skipped: usize,
+    /// Eligible output generation deferred by the optional aggregate byte cap.
+    pub budget_deferred: usize,
+    /// Encoded snapshot bytes successfully enqueued (including full frames).
+    pub snapshot_bytes: usize,
+    pub keyframe_bytes: usize,
     pub disconnected: usize,
     pub expired: usize,
 }
@@ -190,6 +200,9 @@ pub struct RunReport {
     pub max_tick_time: Duration,
     pub backpressure: u64,
     pub replication_skipped: u64,
+    pub budget_deferred: u64,
+    pub snapshot_bytes: u64,
+    pub keyframe_bytes: u64,
     pub elapsed: Duration,
 }
 
@@ -245,6 +258,8 @@ pub struct Host {
     peers: BTreeMap<SessionId, Peer>,
     stopped: bool,
     policy: Option<ReplicationPolicy>,
+    output_budget: Option<usize>,
+    output_cursor: Option<SessionId>,
     reconnect_grace: u64,
     suspended: BTreeMap<SessionId, u64>,
 }
@@ -264,6 +279,20 @@ impl Host {
             policy: Some(policy),
             ..Self::default()
         }
+    }
+
+    /// Trusted local configuration only, before any endpoint is admitted.
+    /// The minimum can carry any one legal complete snapshot or delta.
+    pub fn with_output_budget(mut self, bytes: usize) -> Result<Self, HostError> {
+        if self.stopped
+            || !self.peers.is_empty()
+            || !self.suspended.is_empty()
+            || !(MAX_DELTA_FRAME_BYTES..=MAX_OUTPUT_BUDGET).contains(&bytes)
+        {
+            return Err(HostError::InvalidOutputBudget);
+        }
+        self.output_budget = Some(bytes);
+        Ok(self)
     }
 
     /// Opt in before admission; zero preserves immediate cleanup. Grace is in simulation ticks.
@@ -527,10 +556,16 @@ impl Host {
         let simulation = mark();
         let index = SpatialIndex::build(&self.world);
         let spatial_index = mark();
-        for (&session, peer) in &mut self.peers {
+        let ceiling = self.policy.map_or(MAX_DELTA_FRAME_BYTES, |p| {
+            MAX_FULL_FRAME_BYTES.max(p.delta_bytes())
+        });
+        let mut remaining = self.output_budget.unwrap_or(MAX_OUTPUT_BUDGET);
+        let limited = self.output_budget.is_some();
+        let mut first_deferred = None;
+        let mut replicate = |session: SessionId, peer: &mut Peer| {
             if !peer.open.load(Ordering::Acquire) {
                 disconnected.push(session);
-                continue;
+                return;
             }
             if !peer.snapshot_slots.reserve() {
                 report.backpressure += 1;
@@ -538,14 +573,32 @@ impl Host {
                 // Nothing was generated or dropped: the reliable local FIFO
                 // still owns every previously enqueued frame. Preserve those
                 // ACKable states; normal expiry and byte limits govern recovery.
-                continue;
+                return;
+            }
+            // Reserve the maximum legal frame before mutating replica history.
+            // A deferral creates no ACKable state and retains the existing FIFO.
+            if limited && remaining < ceiling {
+                peer.snapshot_slots.release();
+                report.budget_deferred += 1;
+                first_deferred.get_or_insert(session);
+                return;
             }
             let snapshot = peer
                 .replica
                 .snapshot(&index, session)
                 .expect("one replica per active peer per tick");
+            let bytes = snapshot.encoded_bytes();
+            let full = snapshot.baseline.is_none();
+            debug_assert!(bytes <= ceiling);
             match peer.snapshots.try_send(snapshot) {
-                Ok(()) => report.sent += 1,
+                Ok(()) => {
+                    report.sent += 1;
+                    remaining -= bytes;
+                    report.snapshot_bytes += bytes;
+                    if full {
+                        report.keyframe_bytes += bytes;
+                    }
+                }
                 Err(TrySendError::Full(_)) => {
                     peer.snapshot_slots.release();
                     report.backpressure += 1;
@@ -557,7 +610,22 @@ impl Host {
                     disconnected.push(session);
                 }
             }
+        };
+        if let Some(cursor) = self.output_cursor {
+            for (&session, peer) in self.peers.range_mut(cursor..) {
+                replicate(session, peer);
+            }
+            for (&session, peer) in self.peers.range_mut(..cursor) {
+                replicate(session, peer);
+            }
+        } else {
+            for (&session, peer) in &mut self.peers {
+                replicate(session, peer);
+            }
         }
+        // First eligible deferred peer starts next tick; removed cursor IDs
+        // naturally select the next greater ID (then wrap). No wait or backlog.
+        self.output_cursor = first_deferred;
         for session in disconnected {
             self.disconnect_fixture(session).expect("known peer");
             report.disconnected += 1;
@@ -707,6 +775,9 @@ impl Host {
                 report.ticks += 1;
                 report.backpressure += tick.backpressure as u64;
                 report.replication_skipped += tick.replication_skipped as u64;
+                report.budget_deferred += tick.budget_deferred as u64;
+                report.snapshot_bytes += tick.snapshot_bytes as u64;
+                report.keyframe_bytes += tick.keyframe_bytes as u64;
                 let overrun = schedule.complete(completed);
                 if overrun {
                     report.overruns += 1;

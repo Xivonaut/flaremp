@@ -794,3 +794,20 @@ Rebuilt candidate `paced_profile 300 eager` and `300 1024`, same 128/10,000 and 
 | 1024 clustered | 11,198 / 13,991 / 19,332 | 38,873 | 7,006 / 14,868 / 25,330 | 1 | 38,397/128 | 40,249,777 |
 
 Mean tick-start Hz 30.000/29.763/30.000/29.883; upstream encoded bytes 1,538,384/1,537,632/1,539,072/1,538,872. No concurrent pressure in these runs, so they cannot establish a real-time pressure improvement. Eager clustered P99 misses target, and both clustered layouts have deadline overruns. `impairment_profile 128 10000 120 1024` again converged all 128 clients in both layouts after 180 virtual ticks, upstream 25,045 offered/1,254 lost, downstream 23,040 offered/1,152 lost, zero missing baseline, overflow or pressure, virtual applied P99 133,333 µs. Actual network, dedicated-hardware and 72-hour soak gates remain open.
+
+### 2026-11-28 — Optional aggregate encoded output budget
+
+`host_profile 300 <eager|1024> <cap>` on Linux x86_64 shared host, Rust 1.85.1. Each original 128-player/10,000-entity layout uses immediate local drain, codec round-trip and independent reconstructed client views (consumer work excluded from tick timing). The same candidate with 2,167,424-byte cap is the no-deferral comparison. All 12 layout runs had 128/128 views, exact host versus encoded-size accounting and own state for every delivery, zero host backpressure. CPU/RSS below are whole child process across both layouts including views, not per-layout allocation. Work P50/P95/P99 in µs.
+
+| Policy/cap | Distributed work | Dense work | Process CPU ms | Peak RSS KiB | Dense deferrals | Dense full frames | Dense downstream bytes | Dense peak tick/full bytes | Dense max gap/final age ticks |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Eager 2,167,424 | 1,291 / 6,586 / 8,784 | 8,115 / 23,111 / 29,277 | 7,813.943 | 172,148 | 0 | 128 | 54,347,719 | 1,643,136 / 1,643,136 | 1 / 0 |
+| Eager 65,536 | 1,150 / 1,920 / 3,631 | 577 / 1,488 / 2,840 | 767.964 | 57,592 | 37,200 | 1,200 | 15,404,400 | 51,348 / 51,348 | 32 / 31 |
+| Eager 262,144 | 777 / 1,219 / 1,874 | 6,371 / 8,479 / 9,943 | 4,465.789 | 171,768 | 671 | 128 | 53,529,926 | 256,740 / 256,740 | 7 / 0 |
+| 1024 2,167,424 | 843 / 1,535 / 2,941 | 8,736 / 12,539 / 20,085 | 5,026.540 | 173,684 | 0 | 128 | 40,252,819 | 1,643,136 / 1,643,136 | 1 / 0 |
+| 1024 65,536 | 834 / 1,719 / 2,378 | 4,209 / 5,248 / 7,807 | 2,315.702 | 163,316 | 23,740 | 128 | 16,320,119 | 64,185 / 64,185 | 26 / 2 |
+| 1024 262,144 | 1,202 / 1,985 / 3,499 | 11,405 / 14,613 / 21,377 | 6,340.906 | 173,388 | 648 | 128 | 39,612,952 | 256,740 / 256,740 | 7 / 0 |
+
+Distributed counts identical across all caps/policies: 0 deferrals, 128 full frames, 2,418,275 downstream encoded bytes, 35,986 peak tick and full bytes, one-tick max gap/zero final age. Dense 64 KiB eager sends only four full frames per tick; the 32-tick service gap causes natural baseline expiry. Adaptive allows more after bootstrapping because its conservative maximum is smaller and deltas are bounded; nevertheless 26-tick initial gap is substantial. 256 KiB caps initial clustered burst, with current last views for all clients and modest total bytes reduction. These are work/coverage tradeoffs, not equivalent output or stable performance improvements. A cap cannot by itself guarantee a freshness or latency target. No production network, separate keyframe rate, actual wire bandwidth or paced acceptance claimed.
+
+Rebuilt reduced-cap repeats with final coverage and maximum service-gap assertions preserved all deterministic counts, peak bytes and gaps. Distributed/clustered work P99 µs: eager 65,536 = 3,431/1,846; eager 262,144 = 1,276/10,623; adaptive 65,536 = 11,815/22,335; adaptive 262,144 = 1,275/10,069. Shared-host tails vary; adaptive 65,536 max dense tick 52,928 µs in repeat. Fresh local Linux Rust 1.85.1/Node 24.22.3: 194 Rust and 184 strict Node tests passed with zero failures/skips, format, Clippy, all-target check, release build and 25 native/19 Node smoke commands passed.

@@ -197,12 +197,15 @@ fn main() -> Result<(), String> {
             .map_err(|e| format!("host error: {e:?}"))?
     };
     println!(
-        "ticks={} overruns={} max_tick_us={} backpressure={} replication_skipped={} shutdown=complete",
+        "ticks={} overruns={} max_tick_us={} backpressure={} replication_skipped={} budget_deferred={} snapshot_bytes={} keyframe_bytes={} shutdown=complete",
         report.ticks,
         report.overruns,
         report.max_tick_time.as_micros(),
         report.backpressure,
-        report.replication_skipped
+        report.replication_skipped,
+        report.budget_deferred,
+        report.snapshot_bytes,
+        report.keyframe_bytes
     );
     if let Some(path) = checkpoint {
         let bytes = host.world().capture_checkpoint();

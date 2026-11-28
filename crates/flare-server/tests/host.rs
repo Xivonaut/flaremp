@@ -5,9 +5,9 @@ use flare_protocol::{decode_snapshot, encode_client, CodecError};
 use flare_server::FrameError;
 use flare_server::{
     Command, Host, HostError, LocalClient, COMMANDS_PER_SESSION_TICK, INPUT_CAPACITY,
-    OUTPUT_CAPACITY,
+    MAX_OUTPUT_BUDGET, OUTPUT_CAPACITY,
 };
-use flare_sync::{ClientView, ReplicationPolicy};
+use flare_sync::{ClientView, ReplicationPolicy, MAX_DELTA_FRAME_BYTES, MAX_VISIBLE};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{TryRecvError, TrySendError};
 
@@ -20,6 +20,144 @@ fn admit(host: &mut Host, id: u64) -> LocalClient {
         Vec3::default(),
     )
     .unwrap()
+}
+
+#[test]
+fn aggregate_budget_bounds_all_frames_and_rotates_first_service() {
+    for policy in [None, Some(ReplicationPolicy::default())] {
+        let mut host = policy
+            .map_or_else(Host::default, Host::with_replication_policy)
+            .with_output_budget(MAX_DELTA_FRAME_BYTES)
+            .unwrap();
+        let clients: Vec<_> = (1..=4).map(|id| admit(&mut host, id)).collect();
+        for _ in 0..MAX_VISIBLE - clients.len() {
+            host.spawn_fixture_object(0, Vec3::default()).unwrap();
+        }
+        let mut views: Vec<_> = (0..clients.len()).map(|_| ClientView::default()).collect();
+        let mut first_ticks = vec![0; clients.len()];
+        for tick in 1..=12 {
+            for client in &clients {
+                client.try_submit(input(tick)).unwrap();
+            }
+            // Peer 2 was deferred at tick 1, so an ACK for that tick is impossible.
+            if tick == 2 {
+                clients[1].try_submit(Command::Acknowledge(1)).unwrap();
+            }
+            let report = host.tick_once().unwrap();
+            assert_eq!(report.rejected, usize::from(tick == 2));
+            assert_eq!(report.sent + report.budget_deferred, clients.len());
+            assert_eq!(report.backpressure, 0);
+            if tick <= 4 {
+                assert_eq!(report.sent, 1);
+            }
+            let mut bytes = 0;
+            let mut full_bytes = 0;
+            for (i, client) in clients.iter().enumerate() {
+                match client.try_receive_frame() {
+                    Ok(frame) => {
+                        let snapshot = decode_snapshot(&frame).unwrap();
+                        assert_eq!(snapshot.tick, tick);
+                        bytes += frame.len();
+                        if snapshot.baseline.is_none() {
+                            full_bytes += frame.len();
+                        }
+                        if first_ticks[i] == 0 {
+                            first_ticks[i] = tick;
+                        }
+                        assert!(views[i].apply(&snapshot));
+                        let own = host.world().session(client.session()).unwrap().entity;
+                        assert_eq!(
+                            views[i].entities().unwrap()[&own],
+                            host.world().entities()[&own]
+                        );
+                        client.try_submit(Command::Acknowledge(tick)).unwrap();
+                    }
+                    Err(FrameError::Empty) => {}
+                    Err(e) => panic!("unexpected receive: {e:?}"),
+                }
+            }
+            assert_eq!(report.snapshot_bytes, bytes);
+            assert_eq!(report.keyframe_bytes, full_bytes);
+            assert!(bytes <= MAX_DELTA_FRAME_BYTES);
+        }
+        assert_eq!(first_ticks, [1, 2, 3, 4]);
+        assert!(views.iter().all(|v| v.latest_tick().unwrap() >= 9));
+    }
+}
+
+#[test]
+fn aggregate_budget_is_validated_and_separates_full_slots_from_deferrals() {
+    for bytes in [
+        0,
+        MAX_DELTA_FRAME_BYTES - 1,
+        MAX_OUTPUT_BUDGET + 1,
+        usize::MAX,
+    ] {
+        assert!(matches!(
+            Host::default().with_output_budget(bytes),
+            Err(HostError::InvalidOutputBudget)
+        ));
+    }
+    assert!(Host::default()
+        .with_output_budget(MAX_OUTPUT_BUDGET)
+        .is_ok());
+    let mut active = Host::default();
+    let _endpoint = admit(&mut active, 9);
+    assert!(matches!(
+        active.with_output_budget(MAX_DELTA_FRAME_BYTES),
+        Err(HostError::InvalidOutputBudget)
+    ));
+    let mut host = Host::default()
+        .with_output_budget(MAX_DELTA_FRAME_BYTES)
+        .unwrap();
+    let clients: Vec<_> = (1..=3).map(|id| admit(&mut host, id)).collect();
+    for _ in 0..MAX_VISIBLE - clients.len() {
+        host.spawn_fixture_object(0, Vec3::default()).unwrap();
+    }
+    // Fill the first peer's queue while the others drain. Round-robin rotation
+    // must not spend bytes on a blocked peer or consume a reservation on defer.
+    for _ in 0..12 {
+        let report = host.tick_once().unwrap();
+        assert_eq!(
+            report.sent + report.backpressure + report.budget_deferred,
+            clients.len()
+        );
+        assert!(report.snapshot_bytes <= MAX_DELTA_FRAME_BYTES);
+        for client in &clients[1..] {
+            if let Ok(s) = client.try_receive() {
+                client.try_submit(Command::Acknowledge(s.tick)).unwrap();
+            }
+        }
+    }
+    assert!(host.tick_once().unwrap().backpressure > 0);
+    for _ in 0..OUTPUT_CAPACITY {
+        clients[0].try_receive().unwrap();
+    }
+    assert_eq!(clients[0].try_receive(), Err(TryRecvError::Empty));
+    let run = host.run(&AtomicBool::new(false), 3).unwrap();
+    assert!(run.snapshot_bytes <= 3 * MAX_DELTA_FRAME_BYTES as u64);
+    assert!(run.keyframe_bytes <= run.snapshot_bytes);
+    assert!(run.budget_deferred > 0);
+}
+
+#[test]
+fn aggregate_budget_cursor_survives_peer_removal_and_wraps() {
+    let mut host = Host::default()
+        .with_output_budget(MAX_DELTA_FRAME_BYTES)
+        .unwrap();
+    let a = admit(&mut host, 1);
+    let b = admit(&mut host, 2);
+    let c = admit(&mut host, 3);
+    assert_eq!(host.tick_once().unwrap().sent, 1);
+    let first = a.try_receive().unwrap();
+    a.try_submit(Command::Acknowledge(first.tick)).unwrap();
+    host.disconnect_fixture(b.session()).unwrap();
+    assert_eq!(host.tick_once().unwrap().sent, 1);
+    let third = c.try_receive().unwrap();
+    assert_eq!(third.tick, 2);
+    c.try_submit(Command::Acknowledge(third.tick)).unwrap();
+    assert_eq!(host.tick_once().unwrap().sent, 1);
+    assert_eq!(a.try_receive().unwrap().baseline, Some(first.tick));
 }
 
 fn input(sequence: u64) -> Command {
