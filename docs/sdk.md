@@ -158,6 +158,14 @@ Run `node examples/sdk-fixture/review-profile.ts` to inspect an original synthet
 
 Run `node examples/sdk-fixture/review-evidence-profile.ts` for an original synthetic local example with an ephemeral test key; never treat its simulated approval as production signing policy.
 
+### Current-bound reviewed revision selection
+
+For an existing canonical authored selection, `LocalFixtureRevisions.prepareReviewedAuthored(expectedCurrent, before, after, expectedReviewDigest, lockPath, signature, revision)` optionally combines the independent review and the normal signed staging transition. `expectedCurrent` must be the exact owner-issued current selection object (use `selection()` after a restore). The owner verifies the actual signed current stage under its own bundle identity/revision/key, requires its canonical lock to exactly equal the authored comparison baseline, independently rechecks the review digest and separate candidate signature/lock, and stages only those captured candidate bytes. File-based stages with different raw bytes (including comments) cannot serve as that canonical authored baseline. A valid comparison against an unrelated baseline is rejected.
+
+The reviewed pending candidate uses the normal single pending slot, newer-than-high-water revision limit, lifetime stage cap and immutable ticket. Explicit `promote(ticket)` revalidates both the still-current baseline and the candidate before changing selection. Invalid preparation causes no successful-stage count or history update; failed promotion leaves pending/current/high-water unchanged. Abort still consumes the already successful stage budget. The pending-only baseline reference is discarded on promotion/abort; settled checkpoint format, explicit rollback and restore are unchanged. This is optional local operator data selection, not automatic approval, mandatory universal review, native runtime reload or executable update. Other existing explicitly trusted preparation paths are unchanged.
+
+Run `node examples/sdk-fixture/reviewed-revision-profile.ts` for the original ephemeral-key example: stage and select revision 1, review and stage revision 2 against revision 1, explicitly promote, save/restore the checkpoint and roll back without lowering high-water.
+
 ## Remaining SDK gates
 
 In-process artifact hash/signature enforcement, signed package review and rollback, validated script runtime with real CPU/RAM isolation, public typed SDK methods/bindings, tooling, and independent authorized game integration remain separate milestones. The currently exported types are private development interfaces and not a stable public API.

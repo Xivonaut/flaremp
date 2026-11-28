@@ -561,3 +561,7 @@ Linux Node 24.22.3: 174 passed, two native-only skipped, zero failed; all sevent
 ### 2026-11-28 — Exact-byte review evidence handoff
 
 Linux Node 24.22.3: 177 passed, two native-only skipped, zero failed; all eighteen local Node smoke commands passed. Two full disjoint 64-package selections produced 128 review rows and two bounded canonical locks. Original single-package evidence is 2,750 JSON bytes excluding CLI newline, dry-run verified three files totaling 494 source bytes using an ephemeral synthetic Ed25519 key. No stage, runtime activation, real publisher approval, transport or CPU/RAM performance measurement.
+
+### 2026-11-28 — Current-bound reviewed local revision
+
+Linux Node 24.22.3: 180 passed, two native-only skipped, zero failed; all nineteen local Node smoke commands passed. The original ephemeral-key profile prepared/promoted two local signed stages, saved/restored a 597-byte checkpoint and rolled back to selected revision 1 with highest promoted revision 2. No native process, live upgrade, real publisher approval, transport timing or CPU/RAM measurement.

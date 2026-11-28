@@ -2,9 +2,10 @@
 import { createHash, KeyObject } from "node:crypto";
 import { closeSync, fstatSync, linkSync, lstatSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { stageSignedFixture, stageSignedAuthoredFixture, verifySignedFixture, type FixtureBundlePin } from "./bundle.ts";
+import { stageSignedFixture, stageSignedAuthoredFixture, stageReviewedAuthoredFixture, verifySignedFixture, type FixtureBundlePin } from "./bundle.ts";
 import { validateResourceId,type FixtureProgram } from "./index.ts";
 import type { FixtureConfig,FixtureManifest } from "./metadata.ts";
+import type { FixtureReviewInput } from "./program-review.ts";
 
 export const MAX_STAGED_REVISIONS = 16;
 export const MAX_REVISION_CHECKPOINT_BYTES = 8192;
@@ -14,6 +15,7 @@ interface Stage {
     readonly selection: FixtureSelection;
     readonly signature: Buffer;
 }
+interface PendingStage extends Stage { readonly baseline?:Stage }
 interface CheckpointStage { readonly revision:number; readonly stage:string; readonly signature:string }
 interface Checkpoint {
     readonly format:1; readonly id:string; readonly limit:number;
@@ -58,7 +60,7 @@ export class LocalFixtureRevisions {
     #limit: number;
     #staged = 0;
     #highest = 0;
-    #pending?: Stage;
+    #pending?: PendingStage;
     #current?: Stage;
     #previous?: Stage;
     #events: FixtureRevisionEvent[] = [];
@@ -93,8 +95,17 @@ export class LocalFixtureRevisions {
         return this.#prepare(signature,revision,(captured,pin)=>stageSignedAuthoredFixture(config,manifests,programs,lockPath,this.#parent,captured,this.#key,pin));
     }
 
-    // Only the two fixed internal capture paths can call this transition; no external callback interface.
-    #prepare(signature:Uint8Array,revision:number,stage:(captured:Buffer,pin:FixtureBundlePin)=>string):FixtureSelection {
+    /** Explicit reviewed upgrade from the exact currently selected verified authored bytes. */
+    prepareReviewedAuthored(expectedCurrent:FixtureSelection,before:FixtureReviewInput,after:FixtureReviewInput,
+        expectedReviewDigest:string,lockPath:string,signature:Uint8Array,revision:number):FixtureSelection {
+        const baseline=this.#current;
+        if(!baseline||baseline.selection!==expectedCurrent) throw new Error("fixture review current ticket rejected");
+        return this.#prepare(signature,revision,(captured,pin)=>stageReviewedAuthoredFixture(before,after,pin,expectedReviewDigest,
+            lockPath,captured,this.#key,this.#parent,baseline.selection.directory,baseline.signature,this.#pin(baseline.selection.revision)),baseline);
+    }
+
+    // Only fixed internal capture paths can call this transition; no external callback interface.
+    #prepare(signature:Uint8Array,revision:number,stage:(captured:Buffer,pin:FixtureBundlePin)=>string,baseline?:Stage):FixtureSelection {
         if (this.#pending) throw new Error("fixture candidate already pending");
         if (!Number.isSafeInteger(revision) || revision <= this.#highest || revision > 0xffff_ffff) throw new Error("fixture revision is not a newer approved revision");
         if (this.#staged >= this.#limit) throw new Error("fixture stage budget exhausted");
@@ -102,7 +113,7 @@ export class LocalFixtureRevisions {
         const captured = Buffer.from(signature);
         const directory = stage(captured,this.#pin(revision));
         const selection = Object.freeze({revision,directory});
-        this.#pending={selection,signature:captured};
+        this.#pending={selection,signature:captured,baseline};
         this.#staged++;
         this.#event("prepare",revision);
         return selection;
@@ -112,9 +123,14 @@ export class LocalFixtureRevisions {
     promote(ticket: FixtureSelection): FixtureSelection {
         const candidate = this.#pending;
         if (!candidate || candidate.selection !== ticket) throw new Error("fixture candidate ticket rejected");
+        if(candidate.baseline) {
+            if(this.#current!==candidate.baseline) throw new Error("fixture review current baseline changed");
+            this.#verify(candidate.baseline);
+        }
         this.#verify(candidate);
         this.#previous=this.#current;
-        this.#current=candidate;
+        // Do not retain the pending-only baseline reference across promotions/checkpoints.
+        this.#current={selection:candidate.selection,signature:candidate.signature};
         this.#pending=undefined;
         this.#highest=candidate.selection.revision;
         this.#event("promote",this.#highest);

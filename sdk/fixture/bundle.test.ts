@@ -154,6 +154,72 @@ test("review evidence remains bounded at two disjoint full authored selections",
     assert.equal(e.afterLock,createAuthoredFixtureLock(next.config,next.manifests,next.programs));
 });
 
+test("reviewed authored upgrade binds exact current ticket and signed baseline, then promotes and rolls back explicitly",t=>{
+    const {root,out}=setup(t),id="review-owner",{publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const before={config,manifests:[manifest],programs:[demo]},after={...before,config:{...config,maxPlayers:9}};
+    const evidence=createAuthoredFixtureReviewEvidence(before,after,{id,revision:2});
+    const basePath=join(root,"base.fll"),nextPath=join(root,"next.fll");
+    writeFileSync(basePath,evidence.beforeLock,{flag:"wx"});writeFileSync(nextPath,evidence.afterLock,{flag:"wx"});
+    const signed=(revision:number,path:string)=>sign(null,encodeSignedFixtureLock({id,revision},readFileSync(path)),privateKey);
+    const owner=new LocalFixtureRevisions(out,id,publicKey,3);
+    const first=owner.promote(owner.prepareAuthored(config,[manifest],[demo],basePath,signed(1,basePath),1));
+    assert.throws(()=>owner.prepareReviewedAuthored({...first},before,after,evidence.digest,nextPath,signed(2,nextPath),2),/current ticket/);
+    const candidate=owner.prepareReviewedAuthored(first,before,after,evidence.digest,nextPath,signed(2,nextPath),2);
+    assert.equal(owner.selection(),first);assert.equal(owner.stats().pending,2);
+    assert.throws(()=>owner.prepareReviewedAuthored(first,before,after,evidence.digest,nextPath,signed(2,nextPath),2),/pending/);
+    assert.throws(()=>owner.rollback(1),/pending/);assert.throws(()=>owner.promote({...candidate}),/ticket/);
+    assert.equal(owner.promote(candidate),candidate);assert.equal(owner.selection(),candidate);
+    assert.throws(()=>owner.prepareReviewedAuthored(first,before,after,evidence.digest,nextPath,signed(3,nextPath),3),/current ticket/);
+    const checkpoint=join(root,"reviewed-checkpoint.json"),digest=owner.saveCheckpoint(checkpoint);
+    const restored=LocalFixtureRevisions.restoreCheckpoint(checkpoint,digest,out,id,publicKey);
+    assert.deepEqual(restored.rollback(2),first);assert.deepEqual(restored.stats(),{current:1,previous:null,pending:null,highestPromoted:2,staged:2});
+    assert.throws(()=>restored.prepareReviewedAuthored(restored.selection()!,before,after,evidence.digest,nextPath,signed(2,nextPath),2),/newer/);
+});
+
+test("reviewed upgrade rejects unrelated baseline, invalid review and signature without consuming stage budget",t=>{
+    const {root,out}=setup(t),id="review-owner",{publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const before={config,manifests:[manifest],programs:[demo]},after={...before,config:{...config,maxPlayers:9}};
+    const unrelated={...before,config:{...config,maxPlayers:7}};
+    const evidence=createAuthoredFixtureReviewEvidence(before,after,{id,revision:2});
+    const basePath=join(root,"base.fll"),nextPath=join(root,"next.fll");
+    writeFileSync(basePath,evidence.beforeLock,{flag:"wx"});writeFileSync(nextPath,evidence.afterLock,{flag:"wx"});
+    const signed=(revision:number,path:string)=>sign(null,encodeSignedFixtureLock({id,revision},readFileSync(path)),privateKey);
+    const owner=new LocalFixtureRevisions(out,id,publicKey,2);
+    const first=owner.promote(owner.prepareAuthored(config,[manifest],[demo],basePath,signed(1,basePath),1));
+    const stats=owner.stats(),history=owner.history(),dirs=readdirSync(out);
+    const otherEvidence=createAuthoredFixtureReviewEvidence(unrelated,after,{id,revision:2});
+    assert.throws(()=>owner.prepareReviewedAuthored(first,unrelated,after,otherEvidence.digest,nextPath,signed(2,nextPath),2),/baseline lock mismatch/);
+    assert.throws(()=>owner.prepareReviewedAuthored(first,before,after,"0".repeat(64),nextPath,signed(2,nextPath),2),/digest mismatch/);
+    assert.throws(()=>owner.prepareReviewedAuthored(first,before,after,evidence.digest,nextPath,signed(3,nextPath),2),/signature/);
+    assert.deepEqual(owner.stats(),stats);assert.deepEqual(owner.history(),history);assert.deepEqual(readdirSync(out),dirs);
+    const candidate=owner.prepareReviewedAuthored(first,before,after,evidence.digest,nextPath,signed(2,nextPath),2);
+    assert.ok(owner.abort(candidate));assert.equal(owner.selection(),first);
+    assert.throws(()=>owner.prepareReviewedAuthored(first,before,after,evidence.digest,nextPath,signed(2,nextPath),2),/budget/);
+});
+
+test("reviewed preparation and promotion reverify baseline and candidate bytes before any selection change",t=>{
+    const {root,out}=setup(t),id="review-owner",{publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const before={config,manifests:[manifest],programs:[demo]},after={...before,config:{...config,maxPlayers:9}};
+    const evidence=createAuthoredFixtureReviewEvidence(before,after,{id,revision:2});
+    const basePath=join(root,"base.fll"),nextPath=join(root,"next.fll");
+    writeFileSync(basePath,evidence.beforeLock,{flag:"wx"});writeFileSync(nextPath,evidence.afterLock,{flag:"wx"});
+    const signed=(revision:number,path:string)=>sign(null,encodeSignedFixtureLock({id,revision},readFileSync(path)),privateKey);
+    const owner=new LocalFixtureRevisions(out,id,publicKey,3);
+    const first=owner.promote(owner.prepareAuthored(config,[manifest],[demo],basePath,signed(1,basePath),1));
+    const baselineFile=join(first.directory,"server.flare"),baselineBytes=readFileSync(baselineFile);
+    const prepare=()=>owner.prepareReviewedAuthored(first,before,after,evidence.digest,nextPath,signed(2,nextPath),2);
+    writeFileSync(baselineFile,Buffer.concat([baselineBytes,Buffer.from("# changed\n")]));
+    assert.throws(prepare,/lock mismatch/);assert.equal(owner.stats().staged,1);assert.equal(owner.stats().pending,null);
+    writeFileSync(baselineFile,baselineBytes);
+    const candidate=prepare(),candidateFile=join(candidate.directory,"server.flare"),candidateBytes=readFileSync(candidateFile);
+    const stats=owner.stats(),history=owner.history();
+    writeFileSync(baselineFile,Buffer.concat([baselineBytes,Buffer.from("# changed\n")]));
+    assert.throws(()=>owner.promote(candidate),/lock mismatch/);assert.deepEqual(owner.stats(),stats);assert.deepEqual(owner.history(),history);
+    writeFileSync(baselineFile,baselineBytes);writeFileSync(candidateFile,Buffer.concat([candidateBytes,Buffer.from("# changed\n")]));
+    assert.throws(()=>owner.promote(candidate),/lock mismatch/);assert.equal(owner.selection(),first);assert.deepEqual(owner.stats(),stats);
+    writeFileSync(candidateFile,candidateBytes);assert.equal(owner.promote(candidate),candidate);
+});
+
 test("authored candidates share file-based revision selection, checkpoint and guarded rollback",t=>{
     const {root,source,lock,out}=setup(t),id="mixed-authored",{publicKey,privateKey}=generateKeyPairSync("ed25519");
     const owner=new LocalFixtureRevisions(out,id,publicKey,3);

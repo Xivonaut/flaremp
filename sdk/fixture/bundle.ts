@@ -214,15 +214,33 @@ export function createAuthoredFixtureReviewEvidence(before:FixtureReviewInput,af
     return captureReviewEvidence(before,after,pin).evidence;
 }
 
-/** Read-only handoff: recompute the reviewed pair and still require independent signed exact lock bytes. */
-export function verifySignedAuthoredFixtureReview(before:FixtureReviewInput,after:FixtureReviewInput,pin:FixtureBundlePin,
+function verifiedReviewCapture(before:FixtureReviewInput,after:FixtureReviewInput,pin:FixtureBundlePin,
     expectedReviewDigest:string,lockPath:string,signature:Uint8Array,trustedKey:KeyObject) {
     if(typeof expectedReviewDigest!=="string"||expectedReviewDigest.length!==64||!/^[0-9a-f]{64}$/u.test(expectedReviewDigest)) throw new Error("fixture review digest rejected");
     const target=Object.freeze({id:pin.id,revision:pin.revision});
     const expected=signedExpected(lockPath,signature,trustedKey,target);
     const {evidence,candidate}=captureReviewEvidence(before,after,target);
     if(evidence.digest!==expectedReviewDigest) throw new Error("fixture review digest mismatch");
-    return Object.freeze({evidence,verification:Object.freeze(summarize(matchCapture(candidate,expected)))});
+    return {evidence,candidate:matchCapture(candidate,expected)};
+}
+
+/** Read-only handoff: recompute the reviewed pair and still require independent signed exact lock bytes. */
+export function verifySignedAuthoredFixtureReview(before:FixtureReviewInput,after:FixtureReviewInput,pin:FixtureBundlePin,
+    expectedReviewDigest:string,lockPath:string,signature:Uint8Array,trustedKey:KeyObject) {
+    const {evidence,candidate}=verifiedReviewCapture(before,after,pin,expectedReviewDigest,lockPath,signature,trustedKey);
+    return Object.freeze({evidence,verification:Object.freeze(summarize(candidate))});
+}
+
+/** Local reviewed data staging against independently verified baseline bytes; no selection or activation. */
+export function stageReviewedAuthoredFixture(before:FixtureReviewInput,after:FixtureReviewInput,pin:FixtureBundlePin,
+    expectedReviewDigest:string,lockPath:string,signature:Uint8Array,trustedKey:KeyObject,destinationParent:string,
+    baselineRoot:string,baselineSignature:Uint8Array,baselinePin:FixtureBundlePin):string {
+    directory(destinationParent);
+    if(baselinePin.id!==pin.id||baselinePin.revision>=pin.revision) throw new Error("fixture review baseline pin rejected");
+    const baseline=signedCapture(baselineRoot,join(baselineRoot,"fixture.fll"),baselineSignature,trustedKey,baselinePin);
+    const {evidence,candidate}=verifiedReviewCapture(before,after,pin,expectedReviewDigest,lockPath,signature,trustedKey);
+    if(baseline.lock!==evidence.beforeLock) throw new Error("fixture review baseline lock mismatch");
+    return stageCapture(candidate,destinationParent);
 }
 
 /** Only stage the exact captured authored bytes after an independently reviewed lock equals them. */
