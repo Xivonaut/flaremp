@@ -20,6 +20,7 @@ node examples/asset-fixture/profile.ts
 node examples/sdk-fixture/signed-profile.ts
 node examples/sdk-fixture/print-metadata.ts
 node examples/sdk-fixture/print-program-plan.ts
+node examples/sdk-fixture/authored-profile.ts
 node examples/asset-fixture/inspector.ts
 node examples/asset-fixture/inspector.ts --json
 node examples/asset-fixture/inspector.ts --timeline

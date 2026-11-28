@@ -2,7 +2,9 @@
 import { createHash, KeyObject, verify } from "node:crypto";
 import { closeSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { validateResourceId } from "./index.ts";
+import { validateResourceId,type FixtureProgram } from "./index.ts";
+import type { FixtureConfig,FixtureManifest } from "./metadata.ts";
+import { planFixturePrograms } from "./program-plan.ts";
 
 const MAX_CONFIG_BYTES = 24576;
 const MAX_DATA_BYTES = 8192;
@@ -80,6 +82,12 @@ function selected(config: Buffer): string[] {
     return ids.sort();
 }
 
+function makeCapture(files:readonly CapturedFile[]):Capture {
+    const lock = ["format=1", "algorithm=sha256", ...files.map((file) => `${file.label}=${createHash("sha256").update(file.bytes).digest("hex")}`), ""].join("\n");
+    if (Buffer.byteLength(lock) > MAX_LOCK_BYTES) throw new Error("lock exceeds byte limit");
+    return {files,lock};
+}
+
 function capture(root: string): Capture {
     directory(root);
     directory(join(root, "resources"));
@@ -92,9 +100,20 @@ function capture(root: string): Capture {
             files.push({ path, label: `${prefix}.${id}`, bytes: readBounded(join(root, path), MAX_DATA_BYTES) });
         }
     }
-    const lock = ["format=1", "algorithm=sha256", ...files.map((file) => `${file.label}=${createHash("sha256").update(file.bytes).digest("hex")}`), ""].join("\n");
-    if (Buffer.byteLength(lock) > MAX_LOCK_BYTES) throw new Error("lock exceeds byte limit");
-    return { files, lock };
+    return makeCapture(files);
+}
+
+/** Generate fresh bounded bytes from typed original inputs, never accept a caller-authored raw plan/path. */
+function captureAuthored(config:FixtureConfig,manifests:readonly FixtureManifest[],programs:readonly FixtureProgram[]):Capture {
+    const plan=planFixturePrograms(config,manifests,programs);
+    const files:CapturedFile[]=[{path:"server.flare",label:"config",bytes:Buffer.from(plan.configText,"utf8")}];
+    // Load order and lock order have different purposes. The existing lock format sorts by portable ID.
+    const ordered=[...plan.ordered].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+    for(const entry of ordered) {
+        files.push({path:`resources/${entry.id}.flare`,label:`resource.${entry.id}`,bytes:Buffer.from(entry.manifestText,"utf8")},
+            {path:`programs/${entry.id}.flp`,label:`program.${entry.id}`,bytes:Buffer.from(entry.programText,"ascii")});
+    }
+    return makeCapture(files);
 }
 
 /** Generate reviewable pins from a trusted local source. Never auto-trust or update a lock. */
@@ -102,8 +121,12 @@ export function createFixtureLock(root: string): string {
     return capture(root).lock;
 }
 
-function captureMatching(root: string, expected: Uint8Array): Capture {
-    const captured = capture(root);
+/** Candidate from exact canonical authored bytes; no files written or approval implied. */
+export function createAuthoredFixtureLock(config:FixtureConfig,manifests:readonly FixtureManifest[],programs:readonly FixtureProgram[]):string {
+    return captureAuthored(config,manifests,programs).lock;
+}
+
+function matchCapture(captured:Capture,expected:Uint8Array):Capture {
     // Exact canonical lock equality rejects missing, duplicate, extra or reordered
     // entries, malformed digests and any changed input bytes. No paths from the lock.
     if (!Buffer.from(captured.lock, "ascii").equals(expected)) throw new Error("fixture SHA-256 lock mismatch");
@@ -111,7 +134,8 @@ function captureMatching(root: string, expected: Uint8Array): Capture {
 }
 
 function verifiedCapture(root: string, lockPath: string): Capture {
-    return captureMatching(root,readBounded(lockPath,MAX_LOCK_BYTES));
+    const expected=readBounded(lockPath,MAX_LOCK_BYTES);
+    return matchCapture(capture(root),expected);
 }
 
 /** Exact detached-signature payload, separate domain from asset catalogs and other formats. */
@@ -122,15 +146,20 @@ export function encodeSignedFixtureLock(pin: FixtureBundlePin, lock: Uint8Array)
     return Buffer.concat([Buffer.from(`FLARE-FIXTURE-LOCK/1\n${pin.id}\n${pin.revision}\n`,"ascii"),Buffer.from(lock)]);
 }
 
-function signedCapture(root: string, lockPath: string, signature: Uint8Array, trustedKey: KeyObject, pin: FixtureBundlePin): Capture {
+function signedExpected(lockPath:string,signature:Uint8Array,trustedKey:KeyObject,pin:FixtureBundlePin):Buffer {
     if (!(trustedKey instanceof KeyObject) || trustedKey.type !== "public" || trustedKey.asymmetricKeyType !== "ed25519") {
         throw new Error("expected trusted Ed25519 public key");
     }
     if (!(signature instanceof Uint8Array) || signature.byteLength !== 64) throw new Error("fixture signature bounds rejected");
     const expected = readBounded(lockPath,MAX_LOCK_BYTES);
     if (!verify(null,encodeSignedFixtureLock(pin,expected),trustedKey,Buffer.from(signature))) throw new Error("fixture signature rejected");
+    return expected;
+}
+
+function signedCapture(root: string, lockPath: string, signature: Uint8Array, trustedKey: KeyObject, pin: FixtureBundlePin): Capture {
+    const expected=signedExpected(lockPath,signature,trustedKey,pin);
     // Use the same captured lock bytes, not another read after verification.
-    return captureMatching(root,expected);
+    return matchCapture(capture(root),expected);
 }
 
 function summarize(capture: Capture): VerificationSummary {
@@ -157,6 +186,28 @@ export function stageSignedFixture(root: string, lockPath: string, destinationPa
     signature: Uint8Array, trustedKey: KeyObject, pin: FixtureBundlePin): string {
     directory(destinationParent);
     return stageCapture(signedCapture(root,lockPath,signature,trustedKey,pin),destinationParent);
+}
+
+/** Dry-run the complete typed inputs against a separately reviewed exact lock. */
+export function verifyAuthoredFixture(config:FixtureConfig,manifests:readonly FixtureManifest[],programs:readonly FixtureProgram[],lockPath:string):VerificationSummary {
+    const expected=readBounded(lockPath,MAX_LOCK_BYTES);
+    return summarize(matchCapture(captureAuthored(config,manifests,programs),expected));
+}
+
+/** Only stage the exact captured authored bytes after an independently reviewed lock equals them. */
+export function stageVerifiedAuthoredFixture(config:FixtureConfig,manifests:readonly FixtureManifest[],programs:readonly FixtureProgram[],
+    lockPath:string,destinationParent:string):string {
+    directory(destinationParent);
+    const expected=readBounded(lockPath,MAX_LOCK_BYTES);
+    return stageCapture(matchCapture(captureAuthored(config,manifests,programs),expected),destinationParent);
+}
+
+/** Optional authored staging with the existing separately trusted detached signature and exact pin. */
+export function stageSignedAuthoredFixture(config:FixtureConfig,manifests:readonly FixtureManifest[],programs:readonly FixtureProgram[],
+    lockPath:string,destinationParent:string,signature:Uint8Array,trustedKey:KeyObject,pin:FixtureBundlePin):string {
+    directory(destinationParent);
+    const expected=signedExpected(lockPath,signature,trustedKey,pin);
+    return stageCapture(matchCapture(captureAuthored(config,manifests,programs),expected),destinationParent);
 }
 
 function stageCapture({files,lock}: Capture,destinationParent: string): string {

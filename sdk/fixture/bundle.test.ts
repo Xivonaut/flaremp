@@ -6,8 +6,12 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { test, type TestContext } from "node:test";
-import { createFixtureLock, stageVerifiedFixture, verifyFixture, encodeSignedFixtureLock, verifySignedFixture, stageSignedFixture } from "./bundle.ts";
+import { createFixtureLock, stageVerifiedFixture, verifyFixture, encodeSignedFixtureLock, verifySignedFixture, stageSignedFixture,
+    createAuthoredFixtureLock,verifyAuthoredFixture,stageVerifiedAuthoredFixture,stageSignedAuthoredFixture } from "./bundle.ts";
 import { LocalFixtureRevisions, MAX_STAGED_REVISIONS, MAX_REVISION_CHECKPOINT_BYTES } from "./bundle-revisions.ts";
+import { config,manifest,demo,programPlan } from "../../examples/sdk-fixture/author.ts";
+import type { FixtureConfig,FixtureManifest } from "./metadata.ts";
+import type { FixtureProgram } from "./index.ts";
 
 const example = fileURLToPath(new URL("../../examples/sdk-fixture/", import.meta.url));
 const inputs = ["server.flare", "resources/sdk-demo.flare", "programs/sdk-demo.flp", "fixture.fll"] as const;
@@ -28,6 +32,59 @@ test("checked-in SHA-256 lock matches the exact original fixture bytes", () => {
     assert.equal(createFixtureLock(example), readFileSync(lock, "utf8"));
     const expectedBytes = inputs.slice(0, 3).reduce((sum, path) => sum + readFileSync(join(example, path)).length, 0);
     assert.deepEqual(verifyFixture(example, lock), { files: 3, bytes: expectedBytes });
+});
+
+test("authored fixture stages canonical bytes only against an independently retained reviewed lock",t=>{
+    const {root,out,source,lock}=setup(t);const candidate=createAuthoredFixtureLock(config,[manifest],[demo]);
+    const approved=join(root,"authored.fll");writeFileSync(approved,candidate,{flag:"wx"});
+    assert.notEqual(candidate,readFileSync(lock,"utf8")); // Canonical config intentionally omits original comment.
+    assert.throws(()=>stageVerifiedAuthoredFixture(config,[manifest],[demo],lock,out),/lock mismatch/);
+    assert.deepEqual(readdirSync(out),[]);
+    const summary=verifyAuthoredFixture(config,[manifest],[demo],approved);assert.equal(summary.files,3);
+    const first=stageVerifiedAuthoredFixture(config,[manifest],[demo],approved,out),second=stageVerifiedAuthoredFixture(config,[manifest],[demo],approved,out);
+    assert.notEqual(first,second);assert.equal(readFileSync(join(first,"server.flare"),"utf8"),programPlan.configText);
+    assert.equal(readFileSync(join(first,"resources/sdk-demo.flare"),"utf8"),programPlan.ordered[0].manifestText);
+    assert.equal(readFileSync(join(first,"programs/sdk-demo.flp"),"utf8"),programPlan.ordered[0].programText);
+    assert.equal(createFixtureLock(first),candidate);assert.deepEqual(verifyFixture(first,join(first,"fixture.fll")),summary);
+    assert.deepEqual(verifyFixture(second,join(second,"fixture.fll")),summary);assert.equal(createFixtureLock(source),readFileSync(lock,"utf8"));
+    assert.throws(()=>stageVerifiedAuthoredFixture({...config,maxPlayers:9},[manifest],[demo],approved,out),/lock mismatch/);
+    assert.throws(()=>stageVerifiedAuthoredFixture(config,[manifest],[{...demo,fuel:1}],approved,out),/fuel/);
+    assert.throws(()=>stageVerifiedAuthoredFixture(config,[manifest],[],approved,out),/set/);
+    assert.equal(readdirSync(out).length,2);assert.deepEqual(verifyFixture(first,join(first,"fixture.fll")),summary);
+});
+
+test("authored signed stage verifies independent key/signature/pin and exact canonical bytes before publication",t=>{
+    const {root,out}=setup(t);const approved=join(root,"authored.fll");
+    writeFileSync(approved,createAuthoredFixtureLock(config,[manifest],[demo]),{flag:"wx"});
+    const pin={id:"authored-demo",revision:1},{publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const signature=sign(null,encodeSignedFixtureLock(pin,readFileSync(approved)),privateKey);
+    assert.throws(()=>stageSignedAuthoredFixture(config,[manifest],[demo],approved,out,signature,publicKey,{...pin,revision:2}),/signature/);
+    assert.throws(()=>stageSignedAuthoredFixture(config,[manifest],[demo],approved,out,Buffer.alloc(63),publicKey,pin),/bounds/);
+    assert.throws(()=>stageSignedAuthoredFixture(config,[manifest],[demo],approved,out,signature,generateKeyPairSync("ed25519").publicKey,pin),/signature/);
+    assert.throws(()=>stageSignedAuthoredFixture({...config,maxPlayers:9},[manifest],[demo],approved,out,signature,publicKey,pin),/lock mismatch/);
+    assert.deepEqual(readdirSync(out),[]);
+    const stage=stageSignedAuthoredFixture(config,[manifest],[demo],approved,out,signature,publicKey,pin);
+    assert.deepEqual(verifySignedFixture(stage,join(stage,"fixture.fll"),signature,publicKey,pin),verifyAuthoredFixture(config,[manifest],[demo],approved));
+    writeFileSync(approved,createAuthoredFixtureLock({...config,maxPlayers:9},[manifest],[demo]));
+    assert.throws(()=>stageSignedAuthoredFixture({...config,maxPlayers:9},[manifest],[demo],approved,out,signature,publicKey,pin),/signature/);
+    assert.equal(readdirSync(out).length,1);assert.equal(verifySignedFixture(stage,join(stage,"fixture.fll"),signature,publicKey,pin).files,3);
+});
+
+test("authored lock order is lexicographic independent of dependency order and matches staged disk verifier",t=>{
+    const {root,out}=setup(t);
+    const b={cpuUsPerTick:1,memoryKiB:4,eventsPerTick:0};
+    const z:FixtureManifest={id:"z-world",version:"1.0.0",kind:"resource",dependencies:[],permissions:[],budget:b};
+    const a:FixtureManifest={...z,id:"a-ui",dependencies:[{id:z.id,version:z.version}]};
+    const gm:FixtureManifest={...z,id:"game",kind:"gamemode",dependencies:[{id:a.id,version:a.version}]};
+    const sel=(m:FixtureManifest)=>({id:m.id,version:m.version,grants:[]});
+    const c:FixtureConfig={name:"Original multi",maxPlayers:8,gamemode:sel(gm),resources:[sel(z),sel(a)],budget:{cpuUsPerTick:3,memoryKiB:12,eventsPerTick:0}};
+    const p=(m:FixtureManifest):FixtureProgram=>({id:m.id,version:m.version,fuel:1,start:[],tick:[],stop:[]});
+    const lock=createAuthoredFixtureLock(c,[gm,z,a],[p(gm),p(a),p(z)]);
+    assert.equal(lock,createAuthoredFixtureLock({...c,resources:[...c.resources].reverse()},[a,z,gm],[p(z),p(gm),p(a)]));
+    assert.deepEqual(lock.trimEnd().split("\n").slice(2).map(l=>l.split("=")[0]),["config","resource.a-ui","program.a-ui","resource.game","program.game","resource.z-world","program.z-world"]);
+    const approved=join(root,"multi.fll");writeFileSync(approved,lock,{flag:"wx"});
+    const stage=stageVerifiedAuthoredFixture(c,[gm,z,a],[p(gm),p(a),p(z)],approved,out);
+    assert.equal(createFixtureLock(stage),lock);assert.equal(verifyFixture(stage,join(stage,"fixture.fll")).files,7);
 });
 
 test("config, manifest and program mutations each fail verification before staging", (t) => {

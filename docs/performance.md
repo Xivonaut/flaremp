@@ -545,3 +545,7 @@ Local authoring reproduced the original checked-in single-gamemode config/manife
 ### 2026-11-28 — Complete typed fixture program preflight
 
 The original authored program plan reported five fixed instructions (one start, four tick, zero stop), two static tick outputs, 128 register bytes and 1,048,576 declared memory bytes with native resident check required. Observed JSON output 1,131 bytes including newline. Separate boundary tests validated 192 instructions per program and 64 selected original programs totaling 4,096 static tick operations. Linux Node 24.22.3: 166 passed, two native-only skipped, zero failed; all fifteen local Node smoke commands passed. No instruction execution, runtime memory/performance, CPU or actual output throughput measurement.
+
+### 2026-11-28 — Exact-byte typed authored fixture staging
+
+The original signed local authored staging smoke captured and reverified three canonical files totaling 493 source bytes, 263 lock bytes and a 64-byte detached signature using an ephemeral synthetic key. Separate three-package staging reproduced the ordinary disk verifier's lexical lock order despite a different dependency order. Linux Node 24.22.3: 169 passed, two native-only skipped, zero failed; all sixteen local Node smoke commands passed. No actual runtime activation, production signing, network throughput or native memory/CPU measurement.
