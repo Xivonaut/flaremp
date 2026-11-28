@@ -37,6 +37,8 @@ jobs:
         run: node examples/asset-fixture/inspector.ts --client
       - name: Combined local client diagnostics JSON smoke test
         run: node examples/asset-fixture/inspector.ts --client-json
+      - name: Combined offline local client diagnostics HTML smoke test
+        run: node examples/asset-fixture/inspector.ts --client-html
   verify:
     strategy:
       fail-fast: false

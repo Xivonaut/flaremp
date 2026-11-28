@@ -18,6 +18,7 @@ import { LocalFramedAssetCache, loadLocalFramedAsset } from "./framed-asset-cach
 import { AssetTimingWindow, ASSET_TIMING_WINDOW, saturatingAdd } from "./asset-metrics.ts";
 import { captureResourceReport,encodeResourceReport,formatResourceReport,RESOURCE_REPORT_VERSION } from "./asset-readout.ts";
 import { captureLocalClientReport,encodeLocalClientReport,formatLocalClientReport } from "./client-readout.ts";
+import { renderLocalClientHtml,MAX_LOCAL_CLIENT_HTML_BYTES } from "./client-html.ts";
 import { LocalVoiceRouter } from "./voice-routing.ts";
 import { ResourceReportHistory,RESOURCE_HISTORY_LIMIT } from "./asset-history.ts";
 import { LocalEntityAssets,MAX_SYNTHETIC_VIEW_ENTITIES,type SyntheticEntity,type EntityAssetBindings } from "./entity-assets.ts";
@@ -1031,6 +1032,37 @@ test("combined local client readout composes immutable resource and voice aggreg
     assert.ok(Buffer.byteLength(json)<8192);
     voice.replace(2n,[]);await owner.close();const closed=captureLocalClientReport(owner,voice);
     assert.equal(closed.resources.residency.closed,true);assert.equal(closed.voice.batch?.current,null);assert.equal(initial.resources.visibility.ready,0);assert.equal(active.voice.batch?.current?.accountedBytes,100);
+});
+
+test("local client HTML displays actual captured counters, semantic timing table and bounded offline gauges",async t=>{
+    const {item,bytes,catalog,cacheRoot,source}=await setup(t);
+    const owner=new LocalAssetVisibility(cacheRoot,catalog,new Map([[item.id,source]]),1,bytes.length,36);
+    const voice=new LocalVoiceRouter(30,32,8,1024,100,"fair-batch");
+    const peers=[11n,22n].map(id=>({id,generation:1n,x:0,y:0,z:0,dimension:0,canSpeak:true,canListen:true}));
+    owner.setDesired(1,[{slot:45,id:item.id,priority:255}]);await owner.step().settled;
+    voice.replace(1n,peers);voice.admitFrameBatch(1n,peers.map(sender=>({sender,mode:"proximity",encodedBytes:100})));
+    const report=captureLocalClientReport(owner,voice);const html=renderLocalClientHtml(report);
+    assert.equal(renderLocalClientHtml(report),html);assert.ok(Buffer.byteLength(html)<MAX_LOCAL_CLIENT_HTML_BYTES);
+    assert.match(html,/<!doctype html>/);assert.match(html,/<main>/);assert.match(html,/1 ready slots/);assert.match(html,/<meter min="0" max="100" value="100">100 \/ 100<\/meter>/);
+    assert.match(html,/<dt>Byte-budget refusals<\/dt><dd>1<\/dd>/);assert.match(html,/<th scope="col">P99<\/th>/);
+    assert.match(html,/Local synthetic fixture/);assert.match(html,/not connected to a game or server/);assert.match(html,/No measured network latency/);
+    assert.match(html,/default-src 'none'/);assert.match(html,/prefers-reduced-motion/);assert.match(html,/name="viewport"/);
+    assert.doesNotMatch(html,/<(?:script|iframe|object|form|link|img)\b|\b(?:href|src|onclick)=/i);
+    for(const privateValue of [item.id,source,item.sha256]) assert.ok(!html.includes(privateValue));
+    await owner.close();
+});
+
+test("local client HTML distinguishes no-data and individual voice state, escapes text and rejects unsupported schema or oversize",async t=>{
+    const {item,catalog,cacheRoot,source}=await setup(t);
+    const owner=new LocalAssetVisibility(cacheRoot,catalog,new Map([[item.id,source]]));const voice=new LocalVoiceRouter();
+    const report=captureLocalClientReport(owner,voice);const html=renderLocalClientHtml(report);
+    assert.match(html,/Ready \/ desired slots: n\/a/);assert.match(html,/Not available in individual admission mode/);
+    assert.match(html,/<th scope="row">Voice batch<\/th><td>n\/a<\/td><td>n\/a<\/td>/);
+    const hostile={...report,voice:{...report.voice,revision:'<script>alert("x")</script>&'}};
+    const escaped=renderLocalClientHtml(hostile);assert.match(escaped,/&lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;&amp;/);assert.doesNotMatch(escaped,/<script>/);
+    assert.throws(()=>renderLocalClientHtml({...report,schemaVersion:2 as never}),/schema rejected/);
+    assert.throws(()=>renderLocalClientHtml({...report,voice:{...report.voice,revision:"x".repeat(MAX_LOCAL_CLIENT_HTML_BYTES)}}),/exceeds bound/);
+    await owner.close();
 });
 
 test("resource history rolls over in chronological order and rejects invalid samples atomically",async t=>{

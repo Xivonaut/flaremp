@@ -18,6 +18,8 @@ Alternatively pass the sixth constructor argument `"fair-batch"` (default `"indi
 
 `sdk/fixture/client-readout.ts` composes this report with the existing resource inspector into a separate schema-1 terminal/JSON display. Both inputs are trusted local owners; their revisions need not match, and this is not a native HUD, live network telemetry or a remote endpoint. Existing resource-only modes and schema are unchanged.
 
+The optional `renderLocalClientHtml` in `sdk/fixture/client-html.ts` renders the trusted combined report into a self-contained read-only offline panel (24 KiB maximum). It includes responsive CSS, semantic headings, exact numeric labels/native meters and a timing table with explicit `n/a`. It does not load scripts, assets or remote resources, import arbitrary JSON, or expose a game/client bridge. This is a static local operator snapshot rather than a live overlay. Generate it locally and open the resulting file in a browser; browser visual/accessibility verification remains pending.
+
 Local verification (Node 24):
 
 ```sh
@@ -25,6 +27,7 @@ node --test sdk/fixture/voice-routing.test.ts
 node examples/voice-fixture/profile.ts
 node examples/asset-fixture/inspector.ts --client
 node examples/asset-fixture/inspector.ts --client-json
+node examples/asset-fixture/inspector.ts --client-html > client-diagnostics.html
 ```
 
 The profile routes only synthetic identity pairs, not packets or audio. See `docs/performance.md` for observed local computation; production voice, radio and phone acceptance remain open.

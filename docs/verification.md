@@ -23,6 +23,7 @@ node examples/asset-fixture/inspector.ts --json
 node examples/asset-fixture/inspector.ts --timeline
 node examples/asset-fixture/inspector.ts --client
 node examples/asset-fixture/inspector.ts --client-json
+node examples/asset-fixture/inspector.ts --client-html
 ```
 
 On a machine with stable Rust and a native target toolchain:
