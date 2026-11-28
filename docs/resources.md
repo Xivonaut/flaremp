@@ -49,7 +49,7 @@ CPU and memory declarations must be positive; event quota may be zero. The sum a
 
 Format 1 is intentionally rejected instead of silently accepting unpinned metadata. Migrate operator-owned fixture files explicitly: set `format=2` in config and all manifests, declare a `version` in each manifest, add the corresponding `pin.<id>` entries (including the gamemode), and annotate each dependency `id@version`. The checked-in example is migrated. SDK compatibility stays 1 and network framing is unaffected. An operator-controlled future release can preflight successfully if all pins match, but the compiled-in example catalogue supports only version `1.0.0`; it rejects other versions before host activation.
 
-The internal TypeScript authoring helper in [sdk.md](sdk.md#typed-metadata-authoring-format-2) can generate the exact format-2 config and manifests and preflight typed selections without reading/writing files. It is a local convenience gate, not a substitute for this native parser/planner and supervisor.
+The internal TypeScript authoring helper in [sdk.md](sdk.md#typed-metadata-authoring-format-2) can generate the exact format-2 config and manifests and preflight typed selections without reading/writing files. Its optional full program plan also checks exact program selection, required declared permissions and static per-phase fuel/output limits. It is a local convenience gate, not a substitute for this native parser/planner and supervisor, compiler-dependent memory validation or actual runtime arithmetic checks.
 
 ## Planning and security boundaries
 

@@ -541,3 +541,7 @@ The original combined channel/panel smoke prepared the initial update, coalesced
 ### 2026-11-28 — Typed fixture metadata authoring
 
 Local authoring reproduced the original checked-in single-gamemode config/manifest (ignoring its config comment), declared total 500 CPU microseconds/tick, 1,024 KiB and eight events/tick. One observed plan JSON output was 562 bytes including newline. A separate original 64-package bounded plan test and deterministic four-package dependency order passed; negative cases reject invalid metadata without side effects. Linux Node 24.22.3: 162 passed, two native-only skipped, zero failed; all fourteen local Node smoke commands passed. Declared budgets are not measured CPU/RSS/events throughput; native/static verification remains pending.
+
+### 2026-11-28 — Complete typed fixture program preflight
+
+The original authored program plan reported five fixed instructions (one start, four tick, zero stop), two static tick outputs, 128 register bytes and 1,048,576 declared memory bytes with native resident check required. Observed JSON output 1,131 bytes including newline. Separate boundary tests validated 192 instructions per program and 64 selected original programs totaling 4,096 static tick operations. Linux Node 24.22.3: 166 passed, two native-only skipped, zero failed; all fifteen local Node smoke commands passed. No instruction execution, runtime memory/performance, CPU or actual output throughput measurement.

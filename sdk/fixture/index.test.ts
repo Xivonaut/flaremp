@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { encodeFixtureProgram, type FixtureProgram, type Operation } from "./index.ts";
-import { demo, programText,manifest,config,metadataPlan } from "../../examples/sdk-fixture/author.ts";
+import { demo, programText,manifest,config,metadataPlan,programPlan } from "../../examples/sdk-fixture/author.ts";
 import { encodeFixtureConfig,encodeFixtureManifest,planFixtureMetadata,MAX_FIXTURE_CONFIG_BYTES,MAX_FIXTURE_MANIFEST_BYTES,type FixtureManifest,type FixtureConfig,type FixturePermission } from "./metadata.ts";
+import { planFixturePrograms } from "./program-plan.ts";
 
 test("SDK creates canonical LF fixture consumed by Rust", () => {
     assert.equal(programText, readFileSync(new URL("../../examples/sdk-fixture/programs/sdk-demo.flp", import.meta.url), "utf8").replaceAll("\r\n", "\n"));
@@ -95,4 +96,59 @@ test("typed SDK metadata validates portable limits including Unicode display nam
     assert.equal(p.ordered.length,64);assert.equal(p.ordered.at(-1)?.id,"game");assert.ok(new TextEncoder().encode(p.configText).byteLength<=MAX_FIXTURE_CONFIG_BYTES);
     assert.ok(p.ordered.every(m=>new TextEncoder().encode(m.manifestText).byteLength<=MAX_FIXTURE_MANIFEST_BYTES));
     assert.throws(()=>encodeFixtureConfig({...full,resources:[...full.resources,pick(extra)]}),/capacity/);
+});
+
+test("complete SDK authoring plan joins original config, manifest and program with static phase bounds",()=>{
+    const p=planFixturePrograms(config,[manifest],[demo]),entry=p.ordered[0];
+    assert.deepEqual(p,programPlan);assert.equal(p.configText,metadataPlan.configText);assert.equal(entry.manifestText,metadataPlan.ordered[0].manifestText);
+    assert.equal(entry.programText,programText);assert.deepEqual(entry.analysis,{fuel:4,phases:{start:{operations:1,outputs:0},tick:{operations:4,outputs:2},stop:{operations:0,outputs:0}},
+        requiredPermissions:["events.publish","ui.publish","world.read"],instructionCount:5,registerBytes:128,declaredMemoryBytes:1048576,nativeResidentCheck:"required"});
+    assert.deepEqual(p.phaseTotals,entry.analysis.phases);assert.ok(Object.isFrozen(p)&&Object.isFrozen(p.phaseTotals.tick)&&Object.isFrozen(entry.analysis.requiredPermissions));
+});
+
+const dataProgram=(m:FixtureManifest,tick:readonly Operation[]=[]):FixtureProgram=>({id:m.id,version:m.version,fuel:64,start:[],tick,stop:[]});
+test("complete SDK plan is deterministic across package order and sums static phase work only",()=>{
+    const manifests=[mode,world,ui,extra],programs=manifests.map(m=>dataProgram(m,[{op:"read-count",slot:0}]));
+    const p=planFixturePrograms(multi,manifests,programs);
+    assert.deepEqual(p.ordered.map(m=>m.id),["extra","world","ui","game"]);assert.deepEqual(p.phaseTotals.tick,{operations:4,outputs:0});
+    assert.deepEqual(planFixturePrograms({...multi,resources:[...multi.resources].reverse()},[...manifests].reverse(),[...programs].reverse()),p);
+    for(const e of p.ordered) {assert.equal(e.analysis.instructionCount,1);assert.deepEqual(e.analysis.requiredPermissions,["world.read"]);}
+    assert.throws(()=>planFixturePrograms(multi,manifests,programs.slice(1)),/set/);
+    assert.throws(()=>planFixturePrograms(multi,manifests,[programs[0],programs[1],programs[2],programs[2]]),/duplicate/);
+    assert.throws(()=>planFixturePrograms(multi,manifests,[...programs.slice(0,3),{...programs[3],id:"unknown"}]),/pin/);
+    assert.throws(()=>planFixturePrograms(multi,manifests,[...programs.slice(0,3),{...programs[3],version:"1.2.4"}]),/pin/);
+});
+
+test("complete SDK preflight rejects deterministic fuel/output quota faults in every phase and missing manifest permissions",()=>{
+    for(const phase of ["start","tick","stop"] as const) {
+        const empty={...demo,start:[],tick:[],stop:[],fuel:1};
+        assert.throws(()=>planFixturePrograms(config,[manifest],[{...empty,[phase]:[{op:"set",slot:0,value:1n},{op:"add",slot:0,value:1n}]}]),/fuel/);
+        const small={...manifest,budget:{...manifest.budget,eventsPerTick:1}};
+        assert.throws(()=>planFixturePrograms(config,[small],[{...empty,fuel:2,[phase]:[{op:"emit",slot:0},{op:"ui",slot:1}]}]),/output budget/);
+        const noUi={...manifest,permissions:["world.read","events.publish"] as const};
+        assert.throws(()=>planFixturePrograms(config,[noUi],[{...empty,[phase]:[{op:"ui",slot:0}]}]),/permission not declared/);
+    }
+    // Extra operator grants do not substitute for requested manifest permissions.
+    const readOnly={...manifest,permissions:["world.read"] as const};
+    assert.throws(()=>planFixturePrograms(config,[readOnly],[demo]),/permission/);
+    assert.throws(()=>planFixturePrograms(config,[manifest],[{...demo,stop:[{op:"set",slot:0,value:1n<<63n}]}]),/64-bit/);
+    assert.throws(()=>planFixturePrograms(config,[manifest],[{...demo,tick:Array(2)}]),/register/);
+});
+
+test("complete SDK preflight honors exact boundaries and leaves native memory/arithmetic checks explicit",()=>{
+    const noOutput={...manifest,budget:{...manifest.budget,eventsPerTick:0,memoryKiB:1}};
+    const many:FixtureProgram={...demo,fuel:64,start:Array(64).fill({op:"set",slot:0,value:0n}),tick:Array(64).fill({op:"add",slot:0,value:1n}),stop:Array(64).fill({op:"read-count",slot:0})};
+    const p=planFixturePrograms(config,[noOutput],[many]),a=p.ordered[0].analysis;
+    assert.equal(a.instructionCount,192);assert.equal(a.declaredMemoryBytes,1024);assert.equal(a.nativeResidentCheck,"required");
+    assert.deepEqual(p.phaseTotals.tick,{operations:64,outputs:0});
+    const exact={...manifest,budget:{...manifest.budget,eventsPerTick:2}};
+    assert.equal(planFixturePrograms(config,[exact],[demo]).phaseTotals.tick.outputs,2);
+    assert.throws(()=>planFixturePrograms(config,[noOutput],[{...demo,start:[],tick:[{op:"emit",slot:0}]}]),/output budget/);
+    // Arithmetic depends on evolving state; raw bounded program is not simulated or certified.
+    assert.equal(planFixturePrograms(config,[manifest],[{...demo,start:[{op:"set",slot:1,value:(1n<<63n)-1n}]}]).ordered[0].analysis.nativeResidentCheck,"required");
+    const tiny={cpuUsPerTick:1,memoryKiB:4,eventsPerTick:0},game={...mode,dependencies:[],budget:tiny};
+    const resources=Array.from({length:63},(_,i)=>({...mkResource(`r-${i}`),budget:tiny}));
+    const full={...multi,gamemode:pick(game),resources:resources.map(pick),budget:{cpuUsPerTick:64,memoryKiB:256,eventsPerTick:0}};
+    const all=[game,...resources];const fullPlan=planFixturePrograms(full,all,all.map(m=>dataProgram(m,Array(64).fill({op:"read-count",slot:0}))));
+    assert.equal(fullPlan.ordered.length,64);assert.equal(fullPlan.phaseTotals.tick.operations,4096);assert.equal(fullPlan.phaseTotals.tick.outputs,0);
 });

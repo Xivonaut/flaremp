@@ -1,5 +1,6 @@
 import { encodeFixtureProgram, type FixtureProgram } from "../../sdk/fixture/index.ts";
 import { planFixtureMetadata,type FixtureManifest,type FixtureConfig } from "../../sdk/fixture/metadata.ts";
+import { planFixturePrograms } from "../../sdk/fixture/program-plan.ts";
 
 // Completely original, synthetic demo. This authoring module runs locally only.
 export const demo = {
@@ -23,3 +24,4 @@ export const manifest={id:demo.id,version:demo.version,kind:"gamemode",dependenc
 export const config={name:"FLAREMP SDK fixture",maxPlayers:8,gamemode:{id:demo.id,version:demo.version,grants:manifest.permissions},resources:[],
     budget:{cpuUsPerTick:1000,memoryKiB:4096,eventsPerTick:16}} as const satisfies FixtureConfig;
 export const metadataPlan=planFixtureMetadata(config,[manifest]);
+export const programPlan=planFixturePrograms(config,[manifest],[demo]);

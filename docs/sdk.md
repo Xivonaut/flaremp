@@ -47,6 +47,16 @@ node examples/sdk-fixture/print-metadata.ts
 
 No files are overwritten. Explicitly review authored strings and use the existing verified lock/staging and native preflight workflow for owned test fixtures. The static no-emit TypeScript project includes the new authoring module; no compiler was available for fresh static verification.
 
+### Complete typed program preflight
+
+`planFixturePrograms(config, manifests, programs)` in `sdk/fixture/program-plan.ts` composes the existing validated metadata plan with exactly one original fixed-operation `FixtureProgram` per selected manifest, with matching exact ID/version. It calls the canonical program encoder before checking required operation permissions against the manifest (extra operator grants cannot substitute), then checks each start/tick/stop phase's static operation count against program fuel and its combined event/UI output count against the manifest quota. This authoring-only gate intentionally rejects deterministic quota faults; the standalone raw program encoder remains available for explicit negative runtime fixtures. It returns immutable strings in dependency order, per-resource static phase counts, required permissions, instruction count, 128 register bytes, declared memory bytes and total operations/outputs per phase. `nativeResidentCheck: "required"` explicitly means the native instruction layout and memory ceiling must still be checked; arithmetic over evolving state and real CPU/RSS are not inferred or measured. It does not execute instructions, start a host, write files, or change native semantics.
+
+```sh
+node examples/sdk-fixture/print-program-plan.ts
+```
+
+This original example emits the full local authoring plan as JSON; its program, config and manifest match the checked-in fixture semantically. Four static tick operations and two possible inert outputs are counts, not a performance claim. Tests cover all phases, exact program selection and pin/grant failures, maximum 192 instructions per program and a 64-resource/4,096-operation tick plan.
+
 ## Program record format 1 (not manifest format 2)
 
 Each selected manifest has exactly one expected `<id>.flp` in a trusted, explicit program directory. The parser uses the same bounded UTF-8 key/value line rules as resource metadata; program byte limit 8,192; unknown/duplicate/missing keys rejected. No directory scan, filename field, executable file path, fallback or package extraction. `format=1` here identifies **program records**, not the manifest/config format, which remains 2. `sdk=1` is required; `id` and `version` must equal the manifest and validated operator pin. All inputs parse before startup.

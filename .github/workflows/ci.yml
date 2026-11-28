@@ -27,6 +27,8 @@ jobs:
         run: node examples/sdk-fixture/signed-profile.ts
       - name: Original typed metadata authoring smoke test
         run: node examples/sdk-fixture/print-metadata.ts
+      - name: Original typed complete program plan smoke test
+        run: node examples/sdk-fixture/print-program-plan.ts
       - name: Original local voice recipient profile smoke test
         run: node examples/voice-fixture/profile.ts
       - name: Original local resource inspector smoke test

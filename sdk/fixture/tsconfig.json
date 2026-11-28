@@ -8,5 +8,5 @@
     "noEmit": true,
     "types": []
   },
-  "files": ["index.ts", "metadata.ts", "../../examples/sdk-fixture/author.ts"]
+  "files": ["index.ts", "metadata.ts", "program-plan.ts", "../../examples/sdk-fixture/author.ts"]
 }
