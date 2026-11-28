@@ -355,6 +355,10 @@ flowchart TD
 
 **Decision:** add a fixed typed-authored preparation path to the same trusted local revision owner, sharing all pending/revision/signature bounds and stage-budget checks with file capture. Both create the same signed stage and immutable candidate type; explicit promotion/selection/rollback and checkpoint restore reverify existing on-disk bytes. No new state, checkpoint format, callback exposed, auto-approval or activation. **Acceptance:** mixed file/authored revisions; copied signature; exact ticket and pending guard; invalid plan/lock/signature does not consume stage budget; corrupt pending stage cannot promote; abort counts stage; digest-pinned restore and rollback preserves high-water; original authored two-revision smoke. **Consequences:** bounded local selection/rollback, not actual native update, launch, persistent automatic recovery or production multi-writer anti-rollback.
 
+## ADR-084 — Advisory semantic review before independent package approval
+
+**Decision:** compare two independently preflighted typed selections using canonical bytes for exact change flags and fixed semantic fields for review. Return a format-1 immutable report in lexical ID order; at most 128 rows from two 64-package inputs. Do not perform I/O or approval. **Acceptance:** membership, changed dependency pins, requested permission and grant differences, old/new budgets, program-only/changing same-version bytes, grant-only changes, order independence, invalid preflight rejection, maximum disjoint sets and JSON-compatible output. **Consequences:** review helps operators inspect changes before an independent signed exact-byte lock; it neither grants authority nor certifies runtime behavior, marketplace moderation or production metrics.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

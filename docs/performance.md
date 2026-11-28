@@ -553,3 +553,7 @@ The original signed local authored staging smoke captured and reverified three c
 ### 2026-11-28 — Signed authored revision selection
 
 The original authored profile selected two signed local synthetic revisions and restored a 592-byte checkpoint, then rolled back to revision 1 with highest promoted revision 2 and two stages retained. Mixed file/authored source and failed/corrupt candidate regressions passed. Linux Node 24.22.3: 171 passed, two native-only skipped, zero failed; all sixteen local Node smoke commands passed. Selection data only, not native executable update, actual restart or automatic recovery performance measurement.
+
+### 2026-11-28 — Typed fixture change review
+
+Linux Node 24.22.3: 174 passed, two native-only skipped, zero failed; all seventeen local Node smoke commands passed. The 128-row maximum disjoint selection comparison passed. Original single-package revision review produced 3,829 JSON bytes including CLI newline, with a changed package pin and player ceiling plus one additional requested and granted permission. This is structural output size and static declared data, not CPU/RAM, network bandwidth, latency or runtime acceptance evidence.

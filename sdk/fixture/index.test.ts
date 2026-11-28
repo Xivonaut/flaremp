@@ -5,6 +5,7 @@ import { encodeFixtureProgram, type FixtureProgram, type Operation } from "./ind
 import { demo, programText,manifest,config,metadataPlan,programPlan } from "../../examples/sdk-fixture/author.ts";
 import { encodeFixtureConfig,encodeFixtureManifest,planFixtureMetadata,MAX_FIXTURE_CONFIG_BYTES,MAX_FIXTURE_MANIFEST_BYTES,type FixtureManifest,type FixtureConfig,type FixturePermission } from "./metadata.ts";
 import { planFixturePrograms } from "./program-plan.ts";
+import { reviewFixtureChanges } from "./program-review.ts";
 
 test("SDK creates canonical LF fixture consumed by Rust", () => {
     assert.equal(programText, readFileSync(new URL("../../examples/sdk-fixture/programs/sdk-demo.flp", import.meta.url), "utf8").replaceAll("\r\n", "\n"));
@@ -107,6 +108,44 @@ test("complete SDK authoring plan joins original config, manifest and program wi
 });
 
 const dataProgram=(m:FixtureManifest,tick:readonly Operation[]=[]):FixtureProgram=>({id:m.id,version:m.version,fuel:64,start:[],tick,stop:[]});
+test("fixture review describes changed pins, permissions, grants, budgets and membership deterministically",()=>{
+    const original=[mode,world,ui,extra],before={config:multi,manifests:original,programs:original.map(m=>dataProgram(m))};
+    const newWorld={...world,version:"1.2.4",permissions:["world.read","events.publish"] as const,budget:{...budget,eventsPerTick:3}};
+    const newUi={...ui,dependencies:[{id:world.id,version:newWorld.version}]};
+    const newMode={...mode,dependencies:[dep("ui"),{id:world.id,version:newWorld.version}]};
+    const replacement=mkResource("replacement"),manifests=[newMode,newWorld,newUi,replacement];
+    const after={config:{...multi,maxPlayers:64,gamemode:pick(newMode),resources:[pick(newWorld),pick(newUi),pick(replacement)],budget:{...multi.budget,eventsPerTick:9}},manifests,programs:manifests.map(m=>dataProgram(m))};
+    const r=reviewFixtureChanges(before,after);
+    assert.equal(r.configChanged,true);assert.equal(r.before.maxPlayers,128);assert.equal(r.after.maxPlayers,64);
+    assert.deepEqual(r.packages.map(p=>[p.id,p.status]),[["extra","removed"],["game","changed"],["replacement","added"],["ui","changed"],["world","changed"]]);
+    const w=r.packages[4];assert.equal(w.after?.version,"1.2.4");assert.equal(w.after?.budget.eventsPerTick,3);assert.deepEqual(w.permissions.added,["events.publish"]);assert.deepEqual(w.grants.added,["events.publish"]);assert.equal(w.programChanged,true);
+    assert.deepEqual(r.packages[3].dependencies,{added:["world@1.2.4"],removed:["world@1.2.3"]});
+    assert.equal(r.packages[3].programChanged,false);assert.equal(r.packages[0].after,null);assert.equal(r.packages[2].before,null);
+    assert.deepEqual(reviewFixtureChanges(before,{...after,config:{...after.config,resources:[...after.config.resources].reverse()},manifests:[...manifests].reverse(),programs:[...after.programs].reverse()}),r);
+});
+test("fixture review distinguishes program-only, grant-only and unchanged data without approval",()=>{
+    const before={config,manifests:[manifest],programs:[demo]};
+    const same=reviewFixtureChanges(before,before);assert.equal(same.configChanged,false);assert.equal(same.packages[0].status,"unchanged");
+    const changed=reviewFixtureChanges(before,{...before,programs:[{...demo,start:[{op:"set",slot:1,value:1n}]}]});
+    assert.equal(changed.packages[0].status,"changed");assert.equal(changed.packages[0].manifestChanged,false);assert.equal(changed.packages[0].programChanged,true);assert.equal(changed.configChanged,false);
+    const grants=reviewFixtureChanges(before,{...before,config:{...config,gamemode:{...config.gamemode,grants:[...config.gamemode.grants,"storage.read"]}}});
+    assert.equal(grants.packages[0].status,"changed");assert.equal(grants.packages[0].programChanged,false);assert.deepEqual(grants.packages[0].grants.added,["storage.read"]);
+    assert.ok(Object.isFrozen(grants)&&Object.isFrozen(grants.packages)&&Object.isFrozen(grants.packages[0].grants.added)&&Object.isFrozen(grants.packages[0].after?.budget));
+    assert.doesNotThrow(()=>JSON.stringify(grants));
+    assert.throws(()=>reviewFixtureChanges(before,{...before,programs:[]}),/set/);
+    assert.throws(()=>reviewFixtureChanges({...before,manifests:[]},before),/set/);
+});
+test("fixture review bounds union of disjoint full selections",()=>{
+    const make=(prefix:string)=>{
+        const tiny={cpuUsPerTick:1,memoryKiB:1,eventsPerTick:0};
+        const game={...mode,id:`${prefix}-game`,dependencies:[],budget:tiny};
+        const resources=Array.from({length:63},(_,i)=>({...mkResource(`${prefix}-${i}`),budget:tiny}));
+        const manifests=[game,...resources];
+        return {config:{...multi,gamemode:pick(game),resources:resources.map(pick),budget:{cpuUsPerTick:64,memoryKiB:64,eventsPerTick:0}},manifests,programs:manifests.map(m=>dataProgram(m))};
+    };
+    const r=reviewFixtureChanges(make("old"),make("new"));assert.equal(r.packages.length,128);
+    assert.equal(r.packages.filter(p=>p.status==="removed").length,64);assert.equal(r.packages.filter(p=>p.status==="added").length,64);
+});
 test("complete SDK plan is deterministic across package order and sums static phase work only",()=>{
     const manifests=[mode,world,ui,extra],programs=manifests.map(m=>dataProgram(m,[{op:"read-count",slot:0}]));
     const p=planFixturePrograms(multi,manifests,programs);

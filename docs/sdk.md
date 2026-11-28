@@ -144,6 +144,12 @@ The checkpoint is manual, not automatically committed on each operation. A stage
 
 Tests: `cargo build --locked --release --workspace`, then `FLARE_REQUIRE_NATIVE=1 FLARE_SERVER_FIXTURE_BIN=target/release/flare-server node --test sdk/fixture/bundle.test.ts` on Linux; set the environment variables to the corresponding `.exe` on Windows. Without a binary path and strict flag only the end-to-end activation test is skipped; native CI requires both. Tests cover altered config/manifest/program bytes, invalid locks, bounded maximum selection, path types, staged-copy independence and activation. This does not require a game or any network service.
 
+## Local typed fixture change review
+
+`reviewFixtureChanges(before, after)` from `sdk/fixture/program-review.ts` accepts two `{config, manifests, programs}` inputs and independently runs the complete typed preflight. The format-1 result is JSON-compatible and recursively immutable. It reports config identity/player ceiling/declared budget, aggregate declared budgets and static phase totals, and up to 128 package rows in lexical ID order. Each row contains the old/new version, kind, budget, dependency pins, requested permissions, operator grants and static analysis; absent sides are `null`. Dependency pin changes are a removed old `id@version` and added new pin. Canonical manifest/program byte change flags also detect same-version edits; version-only edits change canonical bytes. Grant-only edits are reported even when program and manifest are unchanged. The config flag compares canonical config bytes. Input ordering is not itself a change.
+
+Run `node examples/sdk-fixture/review-profile.ts` to inspect an original synthetic revision. This advisory report does not certify behavior, actual resource consumption, provenance, signature or permission approval; the independent exact-byte reviewed lock and signature gates remain mandatory for signed selection. Program contents are not executed and there is no file or network access.
+
 ## Remaining SDK gates
 
 In-process artifact hash/signature enforcement, signed package review and rollback, validated script runtime with real CPU/RAM isolation, public typed SDK methods/bindings, tooling, and independent authorized game integration remain separate milestones. The currently exported types are private development interfaces and not a stable public API.
