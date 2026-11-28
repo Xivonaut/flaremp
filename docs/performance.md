@@ -513,3 +513,7 @@ Both original 128-participant layouts submitted 128 synthetic radio frame plans,
 ### 2026-11-28 — Local voice recipient block policy
 
 Both original 128-participant layouts with one paired-phone sender blocked per recipient produced 768 radio recipient pairs (six per sender) and zero phone pairs. Three dedicated regressions also verify generation scope, pre-cap exclusion, atomic list validation, copied metadata and revalidation before fanout accounting. Linux Node 24.22.3: 143 passed, two native-only skipped, zero failures. Counts are local synthetic routing observations, not actual audio delivery or network measurements.
+
+### 2026-11-28 — Local rotating voice batch admission
+
+In each original dense/distributed layout, 128 synthetic senders submitted one 400-byte radio observation per revision for 128 consecutive batches, seven recipients per admitted sender. Each batch admitted 93 senders and refused 35, charging 260,400 of 262,144 logical bytes. The first position rotated through all 128 IDs despite reverse request order; every sender was admitted exactly 93 times and refused 35 times (11,904 admissions, 4,480 refusals, 33,331,200 logical bytes per layout). Linux Node 24.22.3 suite: 146 passed, two native-only skipped, zero failures. These equal-cost stable-set counts do not establish real wire throughput, server tick latency, weighted fairness or network/media acceptance.

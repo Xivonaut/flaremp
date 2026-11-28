@@ -5,7 +5,7 @@ FLAREMP is private infrastructure against original synthetic fixtures only. The 
 | Job | Required evidence |
 | --- | --- |
 | `verify` | Stable Rust toolchain, formatting, all locked workspace tests, Clippy, native release build, simulation/transport-precursor/client/resource/replay/checkpoint smoke profiles, strict verified-stage activation and accepted-view export/resource readiness using the just-built local server/client. Three native headless artifacts per matrix target. |
-| `node-fixtures` | Node 24, TypeScript data-authoring runtime, local bundle integrity tests, bounded asset/cache/visibility fixtures and original asset profile. The two native integration tests are intentionally skipped when no binaries are provided; this is not native verification. |
+| `node-fixtures` | Node 24, TypeScript data-authoring runtime, local bundle integrity tests, bounded asset/cache/visibility fixtures, local voice routing/rotating batch admission tests and original synthetic asset, voice, signed bundle and inspector smoke profiles. The two native integration tests are intentionally skipped when no binaries are provided; this is not native verification. |
 
 Do not merge on either job alone. The native job sets `FLARE_REQUIRE_NATIVE=1` and the matrix-specific `FLARE_SERVER_FIXTURE_BIN` for server activation, and `FLARE_REQUIRE_NATIVE_CLIENT=1` plus `FLARE_CLIENT_FIXTURE_BIN` for the accepted-view export/resource test. Missing paths fail rather than silently skipping. The independent Node job does not depend on the Rust job, so a native failure cannot suppress the local fixture check. No tests are relaxed, neither job is allowed to fail, and published artifacts are private local headless fixtures, not public GTA software.
 
@@ -18,6 +18,9 @@ node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/ass
 node examples/voice-fixture/profile.ts
 node examples/asset-fixture/profile.ts
 node examples/sdk-fixture/signed-profile.ts
+node examples/asset-fixture/inspector.ts
+node examples/asset-fixture/inspector.ts --json
+node examples/asset-fixture/inspector.ts --timeline
 ```
 
 On a machine with stable Rust and a native target toolchain:

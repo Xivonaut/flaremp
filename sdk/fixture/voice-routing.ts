@@ -19,19 +19,30 @@ export interface VoiceParticipant extends VoiceIdentity {
     readonly blockedSenders?:readonly VoiceIdentity[];
 }
 export type VoiceMode="proximity"|"radio"|"phone";
+export type VoiceAdmissionPolicy="individual"|"fair-batch";
+export interface LocalVoiceFrameRequest {
+    readonly sender:VoiceIdentity;readonly mode:VoiceMode;readonly encodedBytes:number;
+}
+export interface LocalVoiceFrameResult {
+    readonly recipients:readonly VoiceIdentity[];readonly accountedBytes:number;
+    readonly outcome:"admitted"|"empty"|"budget"|"consumed";
+}
+export interface LocalVoiceBatchResult extends LocalVoiceFrameResult {readonly sender:VoiceIdentity}
 export interface LocalVoiceRecipientPlan {
     readonly recipientCount:number;
     /** One local consume attempt; caller-owned, never stored by the router. */
     consume():readonly VoiceIdentity[];
 }
 export interface LocalVoiceFramePlan {
-    consume():Readonly<{recipients:readonly VoiceIdentity[];accountedBytes:number;outcome:"admitted"|"empty"|"budget"|"consumed"}>;
+    consume():Readonly<LocalVoiceFrameResult>;
 }
 const u64=(value:unknown):value is bigint=>typeof value==="bigint"&&value>0n&&value<=MAX_U64;
 const u32=(value:unknown):value is number=>typeof value==="number"&&Number.isInteger(value)&&value>=0&&value<=MAX_U32;
 const identity=(value:VoiceIdentity|undefined):value is VoiceIdentity=>!!value&&u64(value.id)&&u64(value.generation);
 const equal=(a:VoiceIdentity|undefined,b:VoiceIdentity):boolean=>!!a&&a.id===b.id&&a.generation===b.generation;
 const order=(a:VoiceIdentity,b:VoiceIdentity)=>a.id<b.id?-1:a.id>b.id?1:0;
+const validMode=(mode:unknown):mode is VoiceMode=>mode==="proximity"||mode==="radio"||mode==="phone";
+const validFrameSize=(size:unknown):size is number=>typeof size==="number"&&Number.isInteger(size)&&size>=1&&size<=MAX_VOICE_FRAME_BYTES;
 
 /** Trusted server-side fixture owner; complete snapshots are validated before atomic replacement. */
 export class LocalVoiceRouter {
@@ -45,7 +56,10 @@ export class LocalVoiceRouter {
     #budget={admitted:0,senderDenied:0,revisionDenied:0,identityDenied:0};
     #maxFanoutBytes:number;
     #frameBudget={accountedBytes:0,admittedFrames:0,deniedFrames:0};
-    constructor(radius=30,maxRecipients=MAX_VOICE_RECIPIENTS,maxPlansPerSender=MAX_VOICE_PLANS_PER_SENDER,maxPlansPerRevision=MAX_VOICE_PLANS_PER_REVISION,maxFanoutBytes=MAX_VOICE_FANOUT_BYTES_PER_REVISION) {
+    #admissionPolicy:VoiceAdmissionPolicy;
+    #batchUsed=false;
+    #lastBatchStart:bigint|undefined;
+    constructor(radius=30,maxRecipients=MAX_VOICE_RECIPIENTS,maxPlansPerSender=MAX_VOICE_PLANS_PER_SENDER,maxPlansPerRevision=MAX_VOICE_PLANS_PER_REVISION,maxFanoutBytes=MAX_VOICE_FANOUT_BYTES_PER_REVISION,admissionPolicy:VoiceAdmissionPolicy="individual") {
         if(!Number.isFinite(radius)||radius<1||radius>100||!Number.isInteger(maxRecipients)||maxRecipients<1||maxRecipients>MAX_VOICE_RECIPIENTS)
             throw new Error("local voice policy rejected");
         if(!Number.isInteger(maxPlansPerSender)||maxPlansPerSender<1||maxPlansPerSender>MAX_VOICE_PLANS_PER_SENDER||
@@ -53,9 +67,11 @@ export class LocalVoiceRouter {
             throw new Error("local voice plan budget rejected");
         if(!Number.isInteger(maxFanoutBytes)||maxFanoutBytes<1||maxFanoutBytes>MAX_VOICE_FANOUT_BYTES_PER_REVISION)
             throw new Error("local voice frame budget rejected");
+        if(admissionPolicy!=="individual"&&admissionPolicy!=="fair-batch") throw new Error("local voice admission policy rejected");
         this.#radiusSquared=radius*radius;this.#maxRecipients=maxRecipients;
         this.#maxPlansPerSender=maxPlansPerSender;this.#maxPlansPerRevision=maxPlansPerRevision;
         this.#maxFanoutBytes=maxFanoutBytes;
+        this.#admissionPolicy=admissionPolicy;
     }
     replace(revision:bigint,participants:readonly VoiceParticipant[]):void {
         if(!u64(revision)||revision<=this.#revision||!Array.isArray(participants)||participants.length>MAX_VOICE_PARTICIPANTS)
@@ -83,10 +99,11 @@ export class LocalVoiceRouter {
         this.#participants=next;this.#revision=revision;
         this.#planCounts.clear();this.#budget={admitted:0,senderDenied:0,revisionDenied:0,identityDenied:0};
         this.#frameBudget={accountedBytes:0,admittedFrames:0,deniedFrames:0};
+        this.#batchUsed=false;
     }
     /** Request contains no client-selected recipient, position, membership or privilege. */
     route(sender:VoiceIdentity,mode:VoiceMode):readonly VoiceIdentity[] {
-        if(!identity(sender)||(mode!=="proximity"&&mode!=="radio"&&mode!=="phone")) throw new Error("local voice request rejected");
+        if(!identity(sender)||!validMode(mode)) throw new Error("local voice request rejected");
         const actor=this.#participants.get(sender.id);
         if(!actor||!equal(actor,sender)||!actor.canSpeak) return Object.freeze([]);
         const eligible:{participant:VoiceParticipant;distance:number}[]=[];
@@ -103,7 +120,11 @@ export class LocalVoiceRouter {
     }
     /** A finite one-use preview; never expand recipients or cross changed sender scope. */
     plan(sender:VoiceIdentity,mode:VoiceMode):LocalVoiceRecipientPlan {
-        if(!identity(sender)||(mode!=="proximity"&&mode!=="radio"&&mode!=="phone")) throw new Error("local voice request rejected");
+        if(this.#admissionPolicy!=="individual") throw new Error("local voice individual admission disabled");
+        return this.#plan(sender,mode);
+    }
+    #plan(sender:VoiceIdentity,mode:VoiceMode):LocalVoiceRecipientPlan {
+        if(!identity(sender)||!validMode(mode)) throw new Error("local voice request rejected");
         const bound=Object.freeze({id:sender.id,generation:sender.generation});
         const actor=this.#participants.get(bound.id),revision=this.#revision;
         const deny=(reason:"senderDenied"|"revisionDenied"|"identityDenied"):LocalVoiceRecipientPlan=>{
@@ -136,8 +157,12 @@ export class LocalVoiceRouter {
     planBudgetStats() {return Object.freeze({...this.#budget,trackedSenders:this.#planCounts.size});}
     /** Data-only estimate: a trusted encoded-size observation, charged after recipient revalidation. */
     planFrame(sender:VoiceIdentity,mode:VoiceMode,encodedBytes:number):LocalVoiceFramePlan {
-        if(!Number.isInteger(encodedBytes)||encodedBytes<1||encodedBytes>MAX_VOICE_FRAME_BYTES) throw new Error("local voice frame size rejected");
-        const plan=this.plan(sender,mode);
+        if(this.#admissionPolicy!=="individual") throw new Error("local voice individual admission disabled");
+        return this.#planFrame(sender,mode,encodedBytes);
+    }
+    #planFrame(sender:VoiceIdentity,mode:VoiceMode,encodedBytes:number):LocalVoiceFramePlan {
+        if(!validFrameSize(encodedBytes)) throw new Error("local voice frame size rejected");
+        const plan=this.#plan(sender,mode);
         let consumed=false;
         const empty=(outcome:"empty"|"budget"|"consumed")=>Object.freeze({recipients:Object.freeze([]) as readonly VoiceIdentity[],accountedBytes:0,outcome});
         return Object.freeze({consume:()=>{
@@ -153,6 +178,33 @@ export class LocalVoiceRouter {
             this.#frameBudget.accountedBytes+=cost;this.#frameBudget.admittedFrames++;
             return Object.freeze({recipients,accountedBytes:cost,outcome:"admitted" as const});
         }});
+    }
+    /** Trusted synchronous local batch, one current request per sender and one batch per snapshot. */
+    admitFrameBatch(revision:bigint,requests:readonly LocalVoiceFrameRequest[]):readonly LocalVoiceBatchResult[] {
+        if(this.#admissionPolicy!=="fair-batch") throw new Error("local voice batch admission disabled");
+        if(!u64(revision)||revision!==this.#revision||this.#batchUsed||!Array.isArray(requests)||requests.length===0||requests.length>MAX_VOICE_PARTICIPANTS)
+            throw new Error("local voice batch rejected");
+        const copied:LocalVoiceFrameRequest[]=[];
+        const seen=new Set<bigint>();
+        for(const request of requests) {
+            if(!request||!identity(request.sender)||!validMode(request.mode)||!validFrameSize(request.encodedBytes)||
+                !equal(this.#participants.get(request.sender.id),request.sender)||seen.has(request.sender.id))
+                throw new Error("local voice batch request rejected");
+            seen.add(request.sender.id);
+            copied.push({sender:Object.freeze({id:request.sender.id,generation:request.sender.generation}),mode:request.mode,encodedBytes:request.encodedBytes});
+        }
+        copied.sort((a,b)=>order(a.sender,b.sender));
+        const last=this.#lastBatchStart;
+        const next=last===undefined?0:copied.findIndex(r=>r.sender.id>last);
+        const start=next<0?0:next;
+        this.#batchUsed=true;this.#lastBatchStart=copied[start].sender.id;
+        const results:LocalVoiceBatchResult[]=[];
+        for(let i=0;i<copied.length;i++) {
+            const request=copied[(start+i)%copied.length];
+            const result=this.#planFrame(request.sender,request.mode,request.encodedBytes).consume();
+            results.push(Object.freeze({sender:request.sender,...result}));
+        }
+        return Object.freeze(results);
     }
     frameBudgetStats() {return Object.freeze({...this.#frameBudget,maxBytes:this.#maxFanoutBytes});}
 }

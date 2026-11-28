@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LocalVoiceRouter, MAX_VOICE_PARTICIPANTS, MAX_VOICE_BLOCKED_SENDERS, type VoiceParticipant } from "./voice-routing.ts";
+import { LocalVoiceRouter, MAX_VOICE_PARTICIPANTS, MAX_VOICE_BLOCKED_SENDERS, type VoiceParticipant, type LocalVoiceFrameRequest } from "./voice-routing.ts";
 
 const participant=(id:bigint,options:Partial<VoiceParticipant>={}):VoiceParticipant=>({id,generation:1n,dimension:0,x:0,y:0,z:0,canSpeak:true,canListen:true,...options});
 const sender={id:1n,generation:1n};
@@ -180,4 +180,58 @@ test("pending plans honor new blocks, cannot add newly unblocked recipients, and
     assert.deepEqual(frame.consume(),{recipients:[{id:4n,generation:1n}],accountedBytes:400,outcome:"admitted"});
     assert.equal(router.frameBudgetStats().accountedBytes,400);
     assert.deepEqual(ids(router.route(sender,"radio")),[3n,4n]);
+});
+
+const frameRequest=(p:VoiceParticipant,encodedBytes=100):LocalVoiceFrameRequest=>({sender:{id:p.id,generation:p.generation},mode:"proximity",encodedBytes});
+
+test("fair voice batch rotates the first sender across accepted revisions independently of input order",()=>{
+    const router=new LocalVoiceRouter(30,32,8,1024,200,"fair-batch");
+    const peers=[participant(3n),participant(1n),participant(2n)];
+    const winners:bigint[]=[];
+    for(const revision of [1n,5n,22n,23n]) {
+        router.replace(revision,peers);
+        const results=router.admitFrameBatch(revision,peers.map(p=>frameRequest(p)).reverse());
+        assert.equal(results.length,3);assert.ok(Object.isFrozen(results)&&Object.isFrozen(results[0])&&Object.isFrozen(results[0].sender));
+        assert.deepEqual(results.map(r=>r.outcome),["admitted","budget","budget"]);
+        assert.equal(results.reduce((sum,r)=>sum+r.accountedBytes,0),200);
+        assert.equal(router.frameBudgetStats().accountedBytes,200);
+        winners.push(results[0].sender.id);
+    }
+    assert.deepEqual(winners,[1n,2n,3n,1n]);
+});
+
+test("fair voice batch validates the complete exact revision and rejects mixing individual admission",()=>{
+    const router=new LocalVoiceRouter(30,32,8,1024,1000,"fair-batch");
+    const a=participant(1n),b=participant(2n),request=frameRequest(a),other=frameRequest(b);
+    router.replace(1n,[a,b]);
+    assert.throws(()=>router.plan(sender,"proximity"),/disabled/);
+    assert.throws(()=>router.planFrame(sender,"proximity",100),/disabled/);
+    assert.throws(()=>new LocalVoiceRouter().admitFrameBatch(1n,[request]),/disabled/);
+    assert.throws(()=>new LocalVoiceRouter(30,32,8,1024,1000,"unknown" as never),/policy/);
+    assert.throws(()=>router.admitFrameBatch(2n,[request]),/batch rejected/);
+    for(const invalid of [[],[request,request],[request,{...other,encodedBytes:1201}],
+        [request,{...other,mode:"unknown" as never}],[request,{...other,sender:{id:2n,generation:2n}}],
+        [request,frameRequest(participant(3n))],Array(129).fill(request)]) {
+        assert.throws(()=>router.admitFrameBatch(1n,invalid),/batch/);
+        assert.equal(router.planBudgetStats().admitted,0);assert.equal(router.frameBudgetStats().accountedBytes,0);
+    }
+    assert.deepEqual(router.admitFrameBatch(1n,[other,request]).map(r=>r.sender.id),[1n,2n]);
+    assert.throws(()=>router.replace(2n,[a,a]),/rejected/);
+    assert.throws(()=>router.admitFrameBatch(1n,[request]),/batch rejected/);
+    router.replace(4n,[a,b]);assert.throws(()=>router.admitFrameBatch(1n,[request]),/batch rejected/);
+    assert.deepEqual(router.admitFrameBatch(4n,[other,request]).map(r=>r.sender.id),[2n,1n]);
+});
+
+test("fair voice batch honors work cap, whole-frame byte cap, and current recipient policy",()=>{
+    const router=new LocalVoiceRouter(30,32,8,3,300,"fair-batch");
+    const a=participant(1n),b=participant(2n,{blockedSenders:[sender]}),c=participant(3n),d=participant(4n);
+    router.replace(1n,[a,b,c,d]);
+    const results=router.admitFrameBatch(1n,[frameRequest(a,200),frameRequest(b,100),frameRequest(c,100),frameRequest(d,100)]);
+    assert.deepEqual(results.map(r=>r.outcome),["budget","admitted","budget","empty"]);
+    assert.deepEqual(ids(results[1].recipients),[1n,3n,4n]);assert.equal(results[1].accountedBytes,300);
+    assert.equal(router.planBudgetStats().revisionDenied,1);assert.equal(router.planBudgetStats().admitted,3);
+    assert.deepEqual(router.frameBudgetStats(),{accountedBytes:300,admittedFrames:1,deniedFrames:2,maxBytes:300});
+    router.replace(2n,[a,c,d]); // prior first ID remains, skip departed B
+    const next=router.admitFrameBatch(2n,[frameRequest(a),frameRequest(c),frameRequest(d)]);
+    assert.equal(next[0].sender.id,3n);assert.equal(next[0].outcome,"admitted");
 });

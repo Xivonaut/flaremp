@@ -56,4 +56,19 @@ for(const dense of [false,true]) {
     }
     assert.equal(blockedRadio,128*6);assert.equal(blockedPhone,0);
     console.log(`voice_fixture_blocks layout=${dense?"dense":"distributed"} participants=128 radio_recipients=${blockedRadio} phone_recipients=${blockedPhone}`);
+    const fair=new LocalVoiceRouter(30,32,8,1024,262144,"fair-batch");
+    const requests=peers.map(p=>({sender:{id:p.id,generation:p.generation},mode:"radio" as const,encodedBytes:400})).reverse();
+    const admissions=new Map<bigint,number>();
+    let totalBytes=0,totalDenied=0;
+    for(let revision=1;revision<=MAX_VOICE_PARTICIPANTS;revision++) {
+        fair.replace(BigInt(revision),peers);
+        const results=fair.admitFrameBatch(BigInt(revision),requests);
+        assert.equal(results[0].sender.id,BigInt(revision));
+        for(const result of results) if(result.outcome==="admitted") admissions.set(result.sender.id,(admissions.get(result.sender.id)??0)+1);
+        const stats=fair.frameBudgetStats();
+        assert.deepEqual(stats,{accountedBytes:260400,admittedFrames:93,deniedFrames:35,maxBytes:262144});
+        totalBytes+=stats.accountedBytes;totalDenied+=stats.deniedFrames;
+    }
+    const counts=[...admissions.values()];assert.equal(counts.length,128);assert.ok(counts.every(n=>n===93));
+    console.log(`voice_fixture_fair_batch layout=${dense?"dense":"distributed"} participants=128 revisions=128 min_admitted_per_sender=${Math.min(...counts)} max_admitted_per_sender=${Math.max(...counts)} total_denied=${totalDenied} logical_bytes=${totalBytes}`);
 }
