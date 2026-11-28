@@ -72,12 +72,12 @@ impl Link {
         assert!(bytes.len() <= MAX_FRAME_BYTES);
         self.stats.offered += 1;
         let n = self.stats.offered + self.phase;
-        if n.is_multiple_of(20) {
+        if n % 20 == 0 {
             self.stats.lost += 1;
             return;
         }
         let delay = DELAYS_US[n as usize % DELAYS_US.len()];
-        if n.is_multiple_of(37) {
+        if n % 37 == 0 {
             self.stats.duplicated += 1;
             self.schedule(now + (delay + 1_000).min(MAX_DELAY_US), bytes.clone());
         }

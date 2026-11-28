@@ -211,7 +211,7 @@ impl PeriodicCheckpoints {
                 Err(TryRecvError::Disconnected) => return Err(CheckpointRunError::WorkerClosed),
             }
         }
-        if world.tick() == 0 || !world.tick().is_multiple_of(self.interval) {
+        if world.tick() == 0 || world.tick() % self.interval != 0 {
             return Ok(());
         }
         if self.report.submitted >= self.limit {

@@ -107,6 +107,11 @@ jobs:
           node-version: '24'
       - name: Lint
         run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
+      - name: Check declared minimum Rust toolchain (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal
+          cargo +1.85.1 check --locked --workspace --all-targets
       - name: Build native workspace
         run: cargo +stable build --locked --release --workspace
       - name: SHA-256 fixture integrity and verified-stage activation

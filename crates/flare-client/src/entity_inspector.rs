@@ -104,7 +104,7 @@ impl<'a> Inspector<'a> {
         }
         if filter
             .radius
-            .is_some_and(|r| !r.is_finite() || r < 0.0 || r > WORLD_LIMIT * 4.0)
+            .is_some_and(|r| !(0.0..=WORLD_LIMIT * 4.0).contains(&r))
         {
             return Err(InspectorError::InvalidFilter);
         }

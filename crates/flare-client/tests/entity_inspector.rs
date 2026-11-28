@@ -1,5 +1,5 @@
 use flare_client::entity_inspector::{Filter, Inspector, InspectorError, MAX_PAGE};
-use flare_core::{Entity, EntityId, EntityKind, Vec3};
+use flare_core::{Entity, EntityId, EntityKind, Vec3, WORLD_LIMIT};
 use flare_sync::{ClientView, Snapshot};
 
 fn entity(id: u64, kind: EntityKind, x: f32) -> Entity {
@@ -165,7 +165,13 @@ fn missing_and_invalid_views_or_filters_fail_closed() {
         Err(InspectorError::InvalidView)
     ));
     let inspector = Inspector::new(&view, EntityId(1)).unwrap();
-    for radius in [f32::NAN, f32::INFINITY, -1.0] {
+    for radius in [
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        -1.0,
+        WORLD_LIMIT * 4.0 + 1.0,
+    ] {
         assert_eq!(
             inspector.page(
                 Filter {
@@ -177,5 +183,17 @@ fn missing_and_invalid_views_or_filters_fail_closed() {
             ),
             Err(InspectorError::InvalidFilter)
         );
+    }
+    for radius in [0.0, WORLD_LIMIT * 4.0] {
+        assert!(inspector
+            .page(
+                Filter {
+                    radius: Some(radius),
+                    ..Default::default()
+                },
+                1,
+                None,
+            )
+            .is_ok());
     }
 }

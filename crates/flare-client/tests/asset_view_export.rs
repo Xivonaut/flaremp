@@ -111,7 +111,9 @@ fn invalid_accepted_view_cannot_be_exported() {
     ] {
         assert_eq!(
             export_full_view(&view, own.id),
-            Err(AssetViewExportError::InvalidView(InspectorError::InvalidView))
+            Err(AssetViewExportError::InvalidView(
+                InspectorError::InvalidView
+            ))
         );
     }
 }
@@ -124,9 +126,9 @@ fn finite_capture_rejects_stale_and_invalid_views_without_changing_batch() {
     let mut batch = AssetViewBatch::new(own.id);
     assert_eq!(
         batch.capture(&ClientView::default()),
-        Err(AssetViewBatchError::Export(AssetViewExportError::InvalidView(
-            InspectorError::NoView
-        )))
+        Err(AssetViewBatchError::Export(
+            AssetViewExportError::InvalidView(InspectorError::NoView)
+        ))
     );
     batch.capture(&view).unwrap();
     let first = batch.as_bytes().to_vec();
@@ -145,9 +147,9 @@ fn finite_capture_rejects_stale_and_invalid_views_without_changing_batch() {
     }));
     assert_eq!(
         batch.capture(&invalid),
-        Err(AssetViewBatchError::Export(AssetViewExportError::InvalidView(
-            InspectorError::InvalidView
-        )))
+        Err(AssetViewBatchError::Export(
+            AssetViewExportError::InvalidView(InspectorError::InvalidView)
+        ))
     );
     assert_eq!(batch.count(), 1);
     assert_eq!(batch.as_bytes(), first.as_slice());

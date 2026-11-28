@@ -36,7 +36,7 @@ node examples/asset-fixture/inspector.ts --client-channel
 node examples/asset-fixture/inspector.ts --client-panel-html
 ```
 
-On a machine with stable Rust and a native target toolchain:
+On a machine with stable Rust and a native target toolchain (workspace minimum Rust 1.85; Linux CI also checks 1.85.1):
 
 ```sh
 cargo +stable fmt --all -- --check
@@ -44,6 +44,8 @@ cargo +stable test --workspace --locked
 cargo +stable clippy --locked --workspace --all-targets -- -D warnings
 cargo +stable build --locked --release --workspace
 ```
+
+For a clean isolated offline Linux rebuild with an already installed Rust 1.85.1 toolchain, use a new `CARGO_TARGET_DIR` and the corresponding `cargo` executable (or `cargo +1.85.1` with rustup). Run the format, workspace tests, Clippy, all-target check and release build with `--locked --offline` where supported; point both strict Node environment variables below at that new release directory. Do not substitute old binaries if any step fails.
 
 Linux shell:
 
@@ -67,10 +69,10 @@ Remove-Item Env:FLARE_REQUIRE_NATIVE_CLIENT, Env:FLARE_CLIENT_FIXTURE_BIN
 
 Use the exact checked-out commit's release binary; do not reuse an older artifact to claim exact-commit verification. Run the remaining smoke commands listed in the workflow and record hardware, commit and actual profile results separately from performance targets.
 
-The native accepted-view test captures the one-shot `--asset-view` through a bounded binary pipe, then asynchronously consumes `--asset-view-stream` stdout from an explicitly owned child with no shell or stdin. It requires one canonical raw record and four canonical length-prefixed records with identical final payload. The test-only supervisor requires exactly 364 bytes, four accepted records, empty stderr and a successful process close within ten seconds; failures terminate the child and allow one second for confirmed close. Only after success does the test explicitly apply the newest view and verify resource readiness. Both missing binary and pre-existing older fixture without the raw mode fail the strict test locally as intended. Four new supervisor regressions pass using original Node child data, not native output. Positive native integration and new Rust regressions remain pending a fresh native build.
+The native accepted-view test captures the one-shot `--asset-view` through a bounded binary pipe, then asynchronously consumes `--asset-view-stream` stdout from an explicitly owned child with no shell or stdin. It requires one canonical raw record and four canonical length-prefixed records with identical final payload. The test-only supervisor requires exactly 364 bytes, four accepted records, empty stderr and a successful process close within ten seconds; failures terminate the child and allow one second for confirmed close. Only after success does the test explicitly apply the newest view and verify resource readiness. Both missing binary and pre-existing older fixture without the expected mode/contract fail the strict test locally as intended. On 2026-11-28, a clean Linux x86_64 Rust 1.85.1 release build passed the strict integration (87-byte one-shot, 364-byte stream) and verified-stage server activation; 184 Node tests including both native tests passed with zero skipped. The older artifact's 151-byte one-shot was not accepted and no assertion was relaxed. This is local evidence, not Windows or exact-head GitHub CI acceptance.
 
 ## CI diagnosis and acceptance
 
-On 2026-11-25, workflow run 45681602462 at `cf55397` failed both matrix jobs. Both job step queries were empty, log endpoints returned 404 BlobNotFound and no artifacts were listed. One authorized retry of the same run also failed both jobs without step metadata. This does not establish whether source, runner setup, permissions, or runner infrastructure caused the failure. The current local environment provides Node 24.22.3 but no Rust compiler; local native results are historical until re-run.
+On 2026-11-25, workflow run 45681602462 at `cf55397` failed both matrix jobs. Both job step queries were empty, log endpoints returned 404 BlobNotFound and no artifacts were listed. One authorized retry of the same run also failed both jobs without step metadata. This does not establish whether source, runner setup, permissions, or runner infrastructure caused the failure. On 2026-11-28, run 46152600800 at `885185a` still failed all four configured jobs without step/log evidence. A previously available local Rust 1.85.1 toolchain was located and used for a fresh offline Linux rebuild; incompatible newer library calls, format and lint findings were fixed. Local format, all 176 Rust tests, Clippy, all-target check, release build, 22 native smoke commands, all 184 strict Node tests and 19 Node smoke commands passed. GitHub stable Linux/Windows outcomes and published private CI artifacts still require verification.
 
 For the next attempt, inspect both independent job matrices, exact commit, step conclusions and logs. If both fail before reporting steps, an owner with Actions access should check runner availability, repository Actions permissions and service/billing status through the official GitHub interface; do not change repository visibility, disable required checks, expose credentials, or use unrelated runners. If a step actually reports an error, fix that diagnosed failure and rerun the exact new commit. Require all Linux/Windows jobs green, all expected native artifacts present, no conflict or parallel head/base changes, and the recorded milestone acceptance criteria before any merge into main.

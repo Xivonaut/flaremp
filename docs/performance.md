@@ -569,3 +569,29 @@ Linux Node 24.22.3: 180 passed, two native-only skipped, zero failed; all ninete
 ### 2026-11-28 — Bounded durable local review receipts
 
 Linux Node 24.22.3: 182 passed, two native-only skipped, zero failed; all nineteen local Node smoke commands passed. A full 16-stage owner retained 15 reviewed preparation receipts (14 aborted, one promoted) and restored them within the existing 8 KiB checkpoint cap. Original smoke saved/restored 705 checkpoint bytes, rolled back to selected revision 1 and retained the revision-2 promotion receipt. This measures structural data only, not native recovery, CPU/RAM, transport or production deployment.
+
+### 2026-11-28 — Fresh Linux build and measured capacity repetition
+
+Linux x86_64 shared execution host reporting Intel Xeon Platinum 8573C, Rust 1.85.1, Node 24.22.3, isolated fresh release target. 176 Rust tests and 184 strict Node tests passed with zero skipped; format, Clippy, all-target check, release build, 22 native smoke checks and 19 Node smoke checks passed. Original one-shot accepted-view payload 87 bytes, finite four-record stream 364 bytes; strict fresh cross-language resource readiness and server activation passed. Windows/stable CI remains pending.
+
+Original unpaced simulation+spatial index+replication+immediate ACK, 128 players/10,000 entities, 300 ticks each (`load_profile 300`):
+
+| Layout/run | P50 µs | P95 µs | P99 µs | Max µs |
+|---|---:|---:|---:|---:|
+| Distributed #1 | 1,522 | 2,831 | 4,128 | 47,242 |
+| Clustered #1 | 8,575 | 10,617 | 16,356 | 42,273 |
+| Distributed #2 | 1,835 | 3,698 | 4,691 | 15,427 |
+| Clustered #2 | 11,130 | 20,967 | 33,058 | 45,640 |
+
+Run #2 additionally measured Linux `RUSAGE_CHILDREN.ru_maxrss` at 8,448 KiB for the single profile process across both sequential layouts (not per-layout memory or long-duration retention).
+
+Paced local host `paced_profile 300 eager --summary`, same capacity, no network, one concurrent local consumer, no checkpoints. Tick quantiles are fixed-bin upper bounds, not exact quantiles:
+
+| Layout | P50 µs ≤ | P95 µs ≤ | P99 µs ≤ | Max µs | Overruns | Up/down encoded bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| Distributed | 2,800 | 9,600 | 28,400 | 68,977 | 3 | 1,539,072 / 2,418,275 |
+| Clustered | 10,300 | 14,100 | 20,500 | 134,915 | 2 | 1,539,072 / 54,374,772 |
+
+Both applied all 38,400 frames, no host/ingress backpressure or missing baselines, all 128 views reached tick 300. Clustered histogram overflow 1; elapsed 10,116/10,163 ms distributed/clustered. No per-frame latency samples in summary mode. These bytes are encoded local fixture traffic, not actual wire bandwidth.
+
+`impairment_profile 128 10000 120`: 180 virtual ticks including convergence, deterministic 5% periodic loss and 0–250 ms jitter/duplicates/reordering. Both layouts: upstream 25,045 offered/1,254 lost, downstream 23,040 offered/1,152 lost; no overflow or backpressure, all 128 clients converged. Applied-frame virtual latency P50/P95/P99/max 0/66,667/133,333/133,334 µs; freshness 33,334/100,000/133,334/166,667 µs; 24 no-view samples. Not wall-clock network latency. Fresh results show target misses in the paced distributed upper bound and second unpaced clustered measurement, and deadline overruns in both paced layouts; do not claim stable P99 <25 ms or soak acceptance. Dedicated-hardware repeat and spike investigation remain required.

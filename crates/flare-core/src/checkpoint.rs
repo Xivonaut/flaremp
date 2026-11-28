@@ -132,7 +132,8 @@ impl World {
             ..World::default()
         };
         let mut previous = 0;
-        for record in bytes[HEADER..payload_end].as_chunks::<RECORD>().0 {
+        // The exact length check above guarantees no partial record.
+        for record in bytes[HEADER..payload_end].chunks_exact(RECORD) {
             let id = u64::from_le_bytes(record[..8].try_into().unwrap());
             // Canonical ascending IDs, no duplicates, and no ID above the high-water mark.
             if id <= previous || id > next_id {

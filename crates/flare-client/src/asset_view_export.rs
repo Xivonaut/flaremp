@@ -66,15 +66,16 @@ impl AssetViewBatch {
             return Err(AssetViewBatchError::Capacity);
         }
         let Some(tick) = view.latest_tick() else {
-            return Err(AssetViewBatchError::Export(AssetViewExportError::InvalidView(
-                InspectorError::NoView,
-            )));
+            return Err(AssetViewBatchError::Export(
+                AssetViewExportError::InvalidView(InspectorError::NoView),
+            ));
         };
         if self.last_tick.is_some_and(|last| tick <= last) {
             return Err(AssetViewBatchError::Stale);
         }
         let frame = export_full_view(view, self.own).map_err(AssetViewBatchError::Export)?;
-        let record = encode_record(RecordKind::Server, &frame).map_err(AssetViewBatchError::Record)?;
+        let record =
+            encode_record(RecordKind::Server, &frame).map_err(AssetViewBatchError::Record)?;
         if record.len() > MAX_ASSET_VIEW_BATCH_BYTES - self.bytes.len() {
             return Err(AssetViewBatchError::Capacity);
         }

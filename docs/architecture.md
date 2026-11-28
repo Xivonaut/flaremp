@@ -371,6 +371,10 @@ flowchart TD
 
 **Decision:** extend the existing successful prepare event with an optional immutable baseline revision and verified review evidence digest; preserve old encoding when absent. Derive preparation-indexed outcomes from actual adjacent settle actions and carry receipts in the existing operator-digest-pinned checkpoint. Validate receipt placement, canonical shape and replayed current baseline. **Acceptance:** no receipt on failed verification, repeated aborted attempts at one revision remain distinct, rollback preserves promotion history, 16-stage cap, legacy checkpoint compatibility, malformed receipt rejection even under a matching supplied digest, current/previous signed-stage revalidation and original restore smoke. **Consequences:** durable bounded operator audit pointers, not standalone proof of historic review or publisher authority. Full review artifacts must be retained separately, no new activation path or multi-writer durable audit.
 
+## ADR-088 — Explicit minimum native toolchain and fresh strict integration
+
+**Decision:** declare minimum Rust 1.85 across the original dependency-free workspace, retain newest stable as primary Linux/Windows verification, and check 1.85.1 compatibility on Linux. Use equivalent bounded record iteration and modulo scheduling with established nonzero divisors; preserve all format and validation semantics. **Acceptance:** offline fresh minimum-toolchain format/test/lint/check/release build, all local native and Node smoke commands, strict fresh server activation and 87-byte/364-byte client handoff, inspector invalid/boundary radius checks. **Consequences:** local Linux verification is reproducible with an installed minimum toolchain; stable matrix/Windows artifact gates and measured performance stability remain independent, no merge on local evidence alone.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.
