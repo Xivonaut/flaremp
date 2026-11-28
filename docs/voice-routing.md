@@ -20,6 +20,8 @@ Alternatively pass the sixth constructor argument `"fair-batch"` (default `"indi
 
 The optional `renderLocalClientHtml` in `sdk/fixture/client-html.ts` renders the trusted combined report into a self-contained read-only offline panel (24 KiB maximum). It includes responsive CSS, semantic headings, exact numeric labels/native meters and a timing table with explicit `n/a`. It does not load scripts, assets or remote resources, import arbitrary JSON, or expose a game/client bridge. This is a static local operator snapshot rather than a live overlay. Generate it locally and open the resulting file in a browser; browser visual/accessibility verification remains pending.
 
+`LocalClientReportHistory` in `sdk/fixture/client-history.ts` explicitly samples the same owned local resource and voice sources at strictly increasing finite elapsed time (milliseconds). It retains up to 32 immutable aggregate snapshots, counts discarded older samples and computes differences between retained endpoints only. Resource cumulative job/payload/frame counters and fair-batch voice lifetime counters are used; revision-local voice counters are not subtracted across resets. Missing individual-mode and saturated counters are `null`, not zero or rates. `renderLocalClientHistoryHtml` expands retained summaries using native HTML `details`/`summary` controls without scripts or external assets, with a 64 KiB output cap. The versioned JSON is bounded by the same 32-report history. No automatic sampling, arbitrary input/import, persistence or native/live UI.
+
 Local verification (Node 24):
 
 ```sh
@@ -28,6 +30,8 @@ node examples/voice-fixture/profile.ts
 node examples/asset-fixture/inspector.ts --client
 node examples/asset-fixture/inspector.ts --client-json
 node examples/asset-fixture/inspector.ts --client-html > client-diagnostics.html
+node examples/asset-fixture/inspector.ts --client-timeline
+node examples/asset-fixture/inspector.ts --client-timeline-html > client-history.html
 ```
 
 The profile routes only synthetic identity pairs, not packets or audio. See `docs/performance.md` for observed local computation; production voice, radio and phone acceptance remain open.

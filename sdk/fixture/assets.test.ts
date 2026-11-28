@@ -18,7 +18,8 @@ import { LocalFramedAssetCache, loadLocalFramedAsset } from "./framed-asset-cach
 import { AssetTimingWindow, ASSET_TIMING_WINDOW, saturatingAdd } from "./asset-metrics.ts";
 import { captureResourceReport,encodeResourceReport,formatResourceReport,RESOURCE_REPORT_VERSION } from "./asset-readout.ts";
 import { captureLocalClientReport,encodeLocalClientReport,formatLocalClientReport } from "./client-readout.ts";
-import { renderLocalClientHtml,MAX_LOCAL_CLIENT_HTML_BYTES } from "./client-html.ts";
+import { renderLocalClientHtml,MAX_LOCAL_CLIENT_HTML_BYTES,renderLocalClientHistoryHtml,MAX_LOCAL_CLIENT_HISTORY_HTML_BYTES } from "./client-html.ts";
+import { LocalClientReportHistory,LOCAL_CLIENT_HISTORY_LIMIT } from "./client-history.ts";
 import { LocalVoiceRouter } from "./voice-routing.ts";
 import { ResourceReportHistory,RESOURCE_HISTORY_LIMIT } from "./asset-history.ts";
 import { LocalEntityAssets,MAX_SYNTHETIC_VIEW_ENTITIES,type SyntheticEntity,type EntityAssetBindings } from "./entity-assets.ts";
@@ -1062,6 +1063,43 @@ test("local client HTML distinguishes no-data and individual voice state, escape
     const escaped=renderLocalClientHtml(hostile);assert.match(escaped,/&lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;&amp;/);assert.doesNotMatch(escaped,/<script>/);
     assert.throws(()=>renderLocalClientHtml({...report,schemaVersion:2 as never}),/schema rejected/);
     assert.throws(()=>renderLocalClientHtml({...report,voice:{...report.voice,revision:"x".repeat(MAX_LOCAL_CLIENT_HTML_BYTES)}}),/exceeds bound/);
+    await owner.close();
+});
+
+test("combined local history retains immutable chronological samples and endpoint deltas across voice revision reset",async t=>{
+    const {item,bytes,catalog,cacheRoot,source}=await setup(t);
+    const owner=new LocalAssetVisibility(cacheRoot,catalog,new Map([[item.id,source]]),1,bytes.length,36);
+    const voice=new LocalVoiceRouter(30,32,8,1024,100,"fair-batch"),history=new LocalClientReportHistory(owner,voice,3);
+    for(const capacity of [0,1.5,LOCAL_CLIENT_HISTORY_LIMIT+1]) assert.throws(()=>new LocalClientReportHistory(owner,voice,capacity),/capacity/);
+    assert.equal(history.summary().range,null);assert.match(renderLocalClientHistoryHtml(history),/No captured samples yet/);
+    const first=history.sample(0);history.sample(1);
+    for(const elapsed of [-1,1,NaN,Infinity,Number.MAX_SAFE_INTEGER+1]) assert.throws(()=>history.sample(elapsed),/time/);
+    assert.equal(history.summary().retained,2);
+    owner.setDesired(1,[{slot:45,id:item.id,priority:255}]);await owner.step().settled;
+    const peers=[11n,22n].map(id=>({id,generation:1n,x:0,y:0,z:0,dimension:0,canSpeak:true,canListen:true}));
+    voice.replace(1n,peers);voice.admitFrameBatch(1n,peers.map(sender=>({sender,mode:"proximity",encodedBytes:100})));
+    const ready=history.sample(2);voice.replace(2n,[]);await owner.close();history.sample(3);
+    assert.deepEqual(history.samples().map(s=>s.sequence),[2,3,4]);assert.equal(history.summary().dropped,1);
+    assert.deepEqual(history.summary().range,{elapsedMs:2,resourceJobs:1,resourceDeliveredBytes:bytes.length,
+        resourceEncodedBytes:ready.report.resources.jobs.frames!.encodedBytes,voiceBatches:1,voiceAdmitted:1,voiceBudgetDenied:1,voiceAccountedBytes:100});
+    assert.equal(first.report.resources.visibility.ready,0);assert.equal(ready.report.voice.fanout.accountedBytes,100);
+    assert.equal(history.samples().at(-1)?.report.voice.fanout.accountedBytes,0);assert.ok(Object.isFrozen(history.samples())&&Object.isFrozen(ready));
+    const json=history.encode();assert.deepEqual(JSON.parse(json).summary,history.summary());assert.doesNotMatch(json,/"(?:id|generation|sender|recipients|radioChannel)"/);
+    const html=renderLocalClientHistoryHtml(history);assert.match(html,/3 retained · 1 discarded/);assert.match(html,/<dt>Voice accounted logical bytes<\/dt><dd>100<\/dd>/);
+    assert.equal((html.match(/<details\b/g)||[]).length,3);assert.equal((html.match(/<details class="panel" open>/g)||[]).length,1);
+    assert.doesNotMatch(html,/<(?:script|iframe|form|link|object|img)\b|\b(?:href|src|onclick)=/i);
+    for(const value of [item.id,source,item.sha256]) {assert.ok(!html.includes(value));assert.ok(!json.includes(value));}
+});
+
+test("combined client history and expandable offline HTML remain bounded at maximum retention and distinguish unavailable deltas",async t=>{
+    const {item,catalog,cacheRoot,source}=await setup(t);const owner=new LocalAssetVisibility(cacheRoot,catalog,new Map([[item.id,source]]));
+    const voice=new LocalVoiceRouter(),history=new LocalClientReportHistory(owner,voice);
+    for(let i=0;i<LOCAL_CLIENT_HISTORY_LIMIT+3;i++) history.sample(i);
+    const summary=history.summary();assert.equal(summary.retained,LOCAL_CLIENT_HISTORY_LIMIT);assert.equal(summary.dropped,3);
+    assert.equal(summary.firstSequence,4);assert.equal(summary.lastSequence,LOCAL_CLIENT_HISTORY_LIMIT+3);assert.equal(summary.range?.voiceAdmitted,null);assert.equal(summary.range?.resourceEncodedBytes,null);
+    const html=renderLocalClientHistoryHtml(history);assert.ok(Buffer.byteLength(html)<MAX_LOCAL_CLIENT_HISTORY_HTML_BYTES);
+    assert.equal((html.match(/<details\b/g)||[]).length,LOCAL_CLIENT_HISTORY_LIMIT);assert.match(html,/<dt>Voice accounted logical bytes<\/dt><dd>n\/a<\/dd>/);
+    assert.match(html,/default-src 'none'/);assert.match(html,/prefers-reduced-motion/);
     await owner.close();
 });
 

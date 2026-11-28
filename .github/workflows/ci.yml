@@ -39,6 +39,10 @@ jobs:
         run: node examples/asset-fixture/inspector.ts --client-json
       - name: Combined offline local client diagnostics HTML smoke test
         run: node examples/asset-fixture/inspector.ts --client-html
+      - name: Combined bounded local client timeline JSON smoke test
+        run: node examples/asset-fixture/inspector.ts --client-timeline
+      - name: Combined offline local client timeline HTML smoke test
+        run: node examples/asset-fixture/inspector.ts --client-timeline-html
   verify:
     strategy:
       fail-fast: false

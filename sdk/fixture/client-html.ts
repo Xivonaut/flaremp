@@ -1,8 +1,10 @@
 /** Self-contained, script-free local synthetic diagnostic display. No game/native UI integration. */
 import type { LocalClientReport } from "./client-readout.ts";
 import type { TimingSummary } from "./asset-metrics.ts";
+import type { LocalClientReportHistory } from "./client-history.ts";
 
 export const MAX_LOCAL_CLIENT_HTML_BYTES=24*1024;
+export const MAX_LOCAL_CLIENT_HISTORY_HTML_BYTES=64*1024;
 const htmlEntities:Record<string,string>={"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"};
 const escape=(value:string|number)=>String(value).replace(/[&<>"']/g,c=>htmlEntities[c]);
 const count=(value:number)=>Number.isSafeInteger(value)&&value>=0?String(value):"n/a";
@@ -41,5 +43,19 @@ export function renderLocalClientHtml(report:LocalClientReport):string {
 <section class="panel wide" aria-labelledby="timings"><h2 id="timings">Local processing time</h2><div class="table-wrap" role="region" aria-label="Local wall time table" tabindex="0"><table><caption>Wall-clock milliseconds · bounded sample windows · n/a means no sample</caption><thead><tr><th scope="col">Stage</th><th scope="col">Samples</th><th scope="col">P50</th><th scope="col">P95</th><th scope="col">P99</th><th scope="col">Max</th></tr></thead><tbody>${timing("Asset queue",j.queueWait)}${timing("Asset service",j.service)}${timing("Voice batch",b?.processing??null)}</tbody></table></div></section></div>
 <footer>Logical bytes and local wall-clock timings only. No measured network latency, audio throughput, real wire bandwidth, CPU/RSS, server tick time or native rendering FPS. Original synthetic data. Report schema 1.</footer></main></body></html>`;
     if(Buffer.byteLength(html,"utf8")>MAX_LOCAL_CLIENT_HTML_BYTES) throw new Error("local client HTML exceeds bound");
+    return html;
+}
+
+/** Script-free expandable snapshots; each retained sample is summarized, never a raw report import. */
+export function renderLocalClientHistoryHtml(history:LocalClientReportHistory):string {
+    const samples=history.samples(),summary=history.summary(),r=summary.range;
+    const available=(value:number|null|undefined)=>value===null||value===undefined?"n/a":count(value);
+    const entries=samples.map((sample,i)=>{
+        const {resources,voice}=sample.report,v=resources.visibility,j=resources.jobs,b=voice.batch;
+        return `<details class="panel"${i===samples.length-1?" open":""}><summary>Sample ${count(sample.sequence)} · ${ms(sample.elapsedMs)} ms · ${count(v.ready)}/${count(v.desired)} ready · ${count(voice.fanout.accountedBytes)} logical voice bytes</summary><dl>${item("Resource revision",count(v.revision))}${item("Voice revision",voice.revision)}${item("Resource lifecycle",resources.residency.closed?"closed":"open")}${item("Resource pending",count(v.pending))}${item("Resident logical bytes",count(resources.residency.residentBytes))}${item("Resource payload bytes (lifetime)",count(j.deliveredBytes))}${item("Asset service P99 ms",ms(j.service.p99Ms))}${item("Voice admitted (revision)",count(voice.fanout.admittedFrames))}${item("Voice refused (revision)",count(voice.fanout.deniedFrames))}${item("Voice admitted (batch lifetime)",available(b?.lifetime.admitted))}${item("Voice logical bytes (batch lifetime)",available(b?.lifetime.accountedBytes))}${item("Voice batch P99 ms",ms(b?.processing.p99Ms??null))}</dl></details>`;
+    }).join("\n");
+    const range=r?`<dl>${item("Elapsed wall time ms",ms(r.elapsedMs))}${item("Resource jobs",available(r.resourceJobs))}${item("Resource delivered payload bytes",available(r.resourceDeliveredBytes))}${item("Resource encoded local bytes",available(r.resourceEncodedBytes))}${item("Voice completed batches",available(r.voiceBatches))}${item("Voice frames admitted",available(r.voiceAdmitted))}${item("Voice byte-budget refusals",available(r.voiceBudgetDenied))}${item("Voice accounted logical bytes",available(r.voiceAccountedBytes))}</dl>`:"<p>No retained interval yet.</p>";
+    const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="robots" content="noindex,nofollow"><title>FLAREMP · Local client history</title><style>${css}\n.history{display:grid;gap:.75rem;margin-top:1rem}summary{cursor:pointer;font-weight:650;overflow-wrap:anywhere}summary:focus-visible{outline:2px solid var(--accent);outline-offset:4px}details[open]>summary{color:var(--accent)}</style></head><body><main><header><div class="eyebrow">FLAREMP / developer tools</div><h1>Client diagnostic history</h1><p class="notice">Local synthetic fixture · offline captured samples · no game or server connection</p><p class="muted">Expand a retained sample to inspect its aggregate values. Source revisions are independent.</p></header><section class="panel" aria-labelledby="range"><h2 id="range">Retained interval</h2><p>${count(summary.retained)} retained · ${count(summary.dropped)} discarded · samples ${available(summary.firstSequence)} to ${available(summary.lastSequence)}</p><p class="muted">Differences between retained endpoints only; not rates. Saturated or unavailable totals show n/a.</p>${range}</section><section class="history" aria-label="Captured samples">${entries||"<p>No captured samples yet.</p>"}</section><footer>Logical bytes and local wall time only. No actual wire, audio, network latency, server tick or native rendering measurement. Original synthetic data.</footer></main></body></html>`;
+    if(Buffer.byteLength(html,"utf8")>MAX_LOCAL_CLIENT_HISTORY_HTML_BYTES) throw new Error("local client history HTML exceeds bound");
     return html;
 }

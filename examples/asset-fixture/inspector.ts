@@ -8,12 +8,13 @@ import { LocalAssetVisibility } from "../../sdk/fixture/asset-visibility.ts";
 import { captureResourceReport,encodeResourceReport,formatResourceReport } from "../../sdk/fixture/asset-readout.ts";
 import { ResourceReportHistory } from "../../sdk/fixture/asset-history.ts";
 import { captureLocalClientReport,encodeLocalClientReport,formatLocalClientReport } from "../../sdk/fixture/client-readout.ts";
-import { renderLocalClientHtml } from "../../sdk/fixture/client-html.ts";
+import { renderLocalClientHtml,renderLocalClientHistoryHtml } from "../../sdk/fixture/client-html.ts";
+import { LocalClientReportHistory } from "../../sdk/fixture/client-history.ts";
 import { LocalVoiceRouter } from "../../sdk/fixture/voice-routing.ts";
 import assert from "node:assert/strict";
 
 const args=process.argv.slice(2);
-if(args.length>1||(args.length===1&&!['--json','--timeline','--client','--client-json','--client-html'].includes(args[0]))) throw new Error("usage: node examples/asset-fixture/inspector.ts [--json|--timeline|--client|--client-json|--client-html]");
+if(args.length>1||(args.length===1&&!['--json','--timeline','--client','--client-json','--client-html','--client-timeline','--client-timeline-html'].includes(args[0]))) throw new Error("usage: node examples/asset-fixture/inspector.ts [--json|--timeline|--client|--client-json|--client-html|--client-timeline|--client-timeline-html]");
 const root=await mkdtemp(join(tmpdir(),"flare-resource-inspector-"));
 try {
     const cache=join(root,"cache");
@@ -25,11 +26,15 @@ try {
     const owner=new LocalAssetVisibility(cache,catalog,new Map([["original",path]]),2,MAX_TRANSFER_BYTES,1);
     try {
         const history=args[0]==="--timeline"?new ResourceReportHistory(owner):undefined;
+        const timelineVoice=args[0]==="--client-timeline"||args[0]==="--client-timeline-html"?new LocalVoiceRouter(30,32,8,1024,100,"fair-batch"):undefined;
+        const clientHistory=timelineVoice?new LocalClientReportHistory(owner,timelineVoice):undefined;
         const start=performance.now();
         history?.sample(0);
+        clientHistory?.sample(0);
         owner.setDesired(1,[{slot:1,id:"original",priority:255},{slot:2,id:"original",priority:1}]);
         const step=owner.step();
         history?.sample(performance.now()-start);
+        clientHistory?.sample(performance.now()-start);
         await step.settled;
         assert.deepEqual(owner.read(1),bytes);
         assert.deepEqual(owner.read(2),bytes);
@@ -44,6 +49,14 @@ try {
             assert.equal(history.summary().range?.admitted,1);
             assert.equal(history.summary().range?.encodedBytes,32832);
             console.log(history.encode());
+        } else if(clientHistory&&timelineVoice) {
+            const peers=[1n,2n].map(id=>({id,generation:1n,x:0,y:0,z:0,dimension:0,canSpeak:true,canListen:true}));
+            timelineVoice.replace(1n,peers);timelineVoice.admitFrameBatch(1n,peers.map(sender=>({sender,mode:"proximity",encodedBytes:100})));
+            clientHistory.sample(performance.now()-start);
+            timelineVoice.replace(2n,[]);owner.setDesired(2,[]);await owner.close();clientHistory.sample(performance.now()-start);
+            const range=clientHistory.summary().range;
+            assert.equal(range?.resourceDeliveredBytes,32768);assert.equal(range?.voiceAdmitted,1);assert.equal(range?.voiceBudgetDenied,1);
+            console.log(args[0]==="--client-timeline-html"?renderLocalClientHistoryHtml(clientHistory):clientHistory.encode());
         } else if(args[0]==="--client"||args[0]==="--client-json"||args[0]==="--client-html") {
             const voice=new LocalVoiceRouter(30,32,8,1024,100,"fair-batch");
             const peers=[1n,2n].map(id=>({id,generation:1n,x:0,y:0,z:0,dimension:0,canSpeak:true,canListen:true}));

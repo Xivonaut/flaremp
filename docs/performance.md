@@ -525,3 +525,7 @@ Linux Node 24.22.3, 128 original participants/128 accepted fair batches per layo
 ### 2026-11-28 — Static local client HTML diagnostics
 
 The same original combined local fixture generated a self-contained 6,226-byte HTML output including CLI newline (one observed run; cap 24 KiB), showing two ready slots, 32,768 logical resident bytes, and one admitted/one byte-budget refused voice request. Linux Node 24.22.3: 151 tests passed, two native-only skipped, zero failed, all nine local Node smoke commands passed. No browser layout, native rendering, FPS or mobile performance timing measured; Chromium executable unavailable in this environment.
+
+### 2026-11-28 — Bounded local combined diagnostics history
+
+Four explicit original lifecycle samples (initial/pending/ready/closed) showed one resource job, 32,768 delivered payload bytes, 32,832 encoded local bytes, one fair voice batch with one admission, one byte-budget refusal and 100 logical accounted bytes. One observed output run: JSON 6,678 bytes and script-free expandable HTML 7,077 bytes including CLI newline. Retention capped at 32 with rollover tested, HTML capped at 64 KiB. Linux Node 24.22.3: 153 passed, two native-only skipped, zero failed; all eleven local Node smoke commands passed. No actual browser/native graphics, network, CPU or real-media performance measurement.
