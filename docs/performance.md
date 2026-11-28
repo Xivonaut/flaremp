@@ -595,3 +595,30 @@ Paced local host `paced_profile 300 eager --summary`, same capacity, no network,
 Both applied all 38,400 frames, no host/ingress backpressure or missing baselines, all 128 views reached tick 300. Clustered histogram overflow 1; elapsed 10,116/10,163 ms distributed/clustered. No per-frame latency samples in summary mode. These bytes are encoded local fixture traffic, not actual wire bandwidth.
 
 `impairment_profile 128 10000 120`: 180 virtual ticks including convergence, deterministic 5% periodic loss and 0–250 ms jitter/duplicates/reordering. Both layouts: upstream 25,045 offered/1,254 lost, downstream 23,040 offered/1,152 lost; no overflow or backpressure, all 128 clients converged. Applied-frame virtual latency P50/P95/P99/max 0/66,667/133,333/133,334 µs; freshness 33,334/100,000/133,334/166,667 µs; 24 no-view samples. Not wall-clock network latency. Fresh results show target misses in the paced distributed upper bound and second unpaced clustered measurement, and deadline overruns in both paced layouts; do not claim stable P99 <25 ms or soak acceptance. Dedicated-hardware repeat and spike investigation remain required.
+
+### 2026-11-28 — Fixed-memory paced phase attribution and budget comparison
+
+Fresh Linux x86_64 local Rust 1.85.1/Node 24.22.3: 178 Rust and 184 strict Node tests passed (zero failed/skipped), format, Clippy, all-target check, release build and 23 native/19 Node smoke commands passed. The new `paced_profile 300 eager --phases` and `paced_profile 300 1024 --phases` ran sequentially on a shared host at 128 players/10,000 entities, no network, one concurrent consumer, no checkpoints. Seven fixed histograms use 100 µs upper bounds; exact work ≥25 ms and deadline miss counts are separate because late starts may overrun even with short work. Eight slowest samples are retained by work duration/tick. No per-frame latency samples/CPU utilization; phase time includes any descheduling while that phase is measured, and unattributed time includes uninstrumented work such as return/drop overhead. The observer runs after the scheduler's work/completion timestamp; its bounded bookkeeping may affect later lateness but is not included in work.
+
+| Policy/layout | P50 µs ≤ | P95 µs ≤ | P99 µs ≤ | Max µs | Work ≥25 ms | Overruns | Host pressure |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Eager/distributed | 2,600 | 5,300 | 12,100 | 60,350 | 1 | 2 | 0 |
+| Eager/clustered | 10,600 | 13,800 | 22,900 | 41,364 | 3 | 2 | 14,915 |
+| 1024/distributed | 2,400 | 5,600 | 9,300 | 9,936 | 0 | 1 | 0 |
+| 1024/clustered | 11,100 | 16,600 | 21,900 | 50,238 | 2 | 2 | 15,747 |
+
+| Policy/layout | Commands P99 µs ≤ | Simulation P99 µs ≤ | Index P99 µs ≤ | Replication P99 µs ≤ | Unattributed P99 µs ≤ |
+|---|---:|---:|---:|---:|---:|
+| Eager/distributed | 800 | 100 | 6,800 | 2,700 | 2,800 |
+| Eager/clustered | 1,300 | 100 | 1,600 | 19,300 | 100 |
+| 1024/distributed | 2,100 | 100 | 5,900 | 2,000 | 1,500 |
+| 1024/clustered | 1,000 | 100 | 800 | 21,600 | 100 |
+
+| Policy/layout | Upstream encoded bytes | Downstream encoded bytes | Applied frames | Full frames | Last-view tick range |
+|---|---:|---:|---:|---:|---:|
+| Eager/distributed | 1,533,952 | 2,410,339 | 38,272 | 128 | 299–299 |
+| Eager/clustered | 932,912 | 157,573,445 | 23,247 | 11,155 | 292–295 |
+| 1024/distributed | 1,535,944 | 2,415,671 | 38,358 | 128 | 299–300 |
+| 1024/clustered | 901,312 | 183,556,081 | 22,457 | 13,614 | 294–298 |
+
+No missing baselines or stale received frames, no ingress backpressure in these runs; all 128 clients observed a view, but some final queued frames were not observed at shutdown. Closed submissions occurred (0/2/72/2). Encoded bytes are local payload traffic, not wire throughput. The eager distributed worst tick 122 (60.350 ms) included index 25.294 ms, replication 18.460 ms, commands 8.538 ms and unexplained remainder 8.044 ms. Tick 205 (20.695 ms work) overran following 28.559 ms start lateness. Eager clustered tick 65 (41.364 ms) contained replication 39.336 ms. Budgeted clustered tick 149 (50.238 ms) contained commands 25.062 ms and replication 24.582 ms. Budgeted distributed had one overrun despite max work 9.936 ms, with max start lateness 63.384 ms. Shared-host scheduling is an uncontrolled factor; timings do not establish cause. Although all four P99 upper bounds are below 25 ms, the clustered pressure and keyframe churn, deadline overruns and previous target misses prevent any stable target or optimization claim. Next: reduce unnecessary replication work under full output queues and characterize recovery/keyframe volume under pressure, followed by paired repeat runs and dedicated hardware.

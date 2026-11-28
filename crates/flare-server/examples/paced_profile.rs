@@ -5,7 +5,7 @@ use flare_core::{
 use flare_protocol::{decode_snapshot, encode_client};
 use flare_server::{
     checkpoint::PeriodicCheckpoints,
-    soak::{Bound, Histogram, TimingSummary},
+    soak::{Bound, Histogram, PhaseTimingSummary, TimingSummary},
     Command, FrameError, Host, LocalClient, PacedProfile, RunReport, MAX_SOAK_TICKS,
     OUTPUT_CAPACITY,
 };
@@ -269,6 +269,7 @@ fn print_histogram(label: &str, histogram: &Histogram) {
 enum Profile {
     Exact(PacedProfile),
     Summary(RunReport, Box<TimingSummary>),
+    Phases(RunReport, Box<PhaseTimingSummary>),
 }
 
 fn run(
@@ -277,6 +278,7 @@ fn run(
     policy: Option<ReplicationPolicy>,
     root: Option<&Path>,
     summary: bool,
+    phase_summary: bool,
 ) {
     let layout = if clustered {
         "clustered"
@@ -324,7 +326,11 @@ fn run(
     let (profile, observed) = thread::scope(|scope| {
         let consumer = scope.spawn(|| consume(clients, &done, ticks, policy, observed, !summary));
         let stop = AtomicBool::new(false);
-        let result = if summary {
+        let result = if phase_summary {
+            host.run_phase_summary(&stop, ticks as u64)
+                .map(|(run, timing)| Profile::Phases(run, Box::new(timing)))
+                .map_err(flare_server::checkpoint::CheckpointRunError::from)
+        } else if summary {
             host.run_summary(&stop, ticks as u64)
                 .map(|(run, timing)| Profile::Summary(run, Box::new(timing)))
                 .map_err(flare_server::checkpoint::CheckpointRunError::from)
@@ -337,18 +343,46 @@ fn run(
     });
     match profile {
         Profile::Exact(profile) => report(profile, observed, ticks, layout),
-        Profile::Summary(run, timing) => {
-            assert_eq!(run.ticks, ticks as u64);
-            assert_eq!(timing.work.count(), run.ticks);
-            assert_eq!(timing.start_lateness.count(), run.ticks);
-            assert_eq!(timing.work.max(), Some(run.max_tick_time));
-            assert!(observed.arrivals.is_empty());
-            println!("layout={layout} players={MAX_PLAYERS} entities={MAX_ENTITIES} ticks={} elapsed_ms={} overruns={} host_backpressure={} (fixed-memory summary; no per-frame latency samples)", run.ticks, run.elapsed.as_millis(), run.overruns, run.backpressure);
-            print_histogram("tick_work", &timing.work);
-            print_histogram("start_lateness", &timing.start_lateness);
-            report_counts(&observed);
+        Profile::Summary(run, timing) => report_summary(run, &timing, &observed, ticks, layout),
+        Profile::Phases(run, timing) => {
+            report_summary(run, &timing.timing, &observed, ticks, layout);
+            assert_eq!(timing.overruns, run.overruns);
+            for (name, histogram) in [
+                ("commands", &timing.commands),
+                ("simulation", &timing.simulation),
+                ("spatial_index", &timing.spatial_index),
+                ("replication", &timing.replication),
+                ("unattributed", &timing.unattributed),
+            ] {
+                assert_eq!(histogram.count(), run.ticks);
+                print_histogram(name, histogram);
+            }
+            println!("phase_summary work_at_least_25ms={} deadline_overruns={} (wall-clock attribution, no CPU/preemption inference)",timing.target_misses,timing.overruns);
+            for sample in timing.slowest() {
+                println!("slow_tick tick={} work_us={} start_lateness_us={} overrun={} commands_us={} simulation_us={} spatial_index_us={} replication_us={} unattributed_us={}",
+                    sample.tick,sample.work.as_micros(),sample.start_lateness.as_micros(),sample.overrun,
+                    sample.phases.commands.as_micros(),sample.phases.simulation.as_micros(),sample.phases.spatial_index.as_micros(),sample.phases.replication.as_micros(),sample.unattributed.as_micros());
+            }
         }
     }
+}
+
+fn report_summary(
+    run: RunReport,
+    timing: &TimingSummary,
+    observed: &Observed,
+    ticks: usize,
+    layout: &str,
+) {
+    assert_eq!(run.ticks, ticks as u64);
+    assert_eq!(timing.work.count(), run.ticks);
+    assert_eq!(timing.start_lateness.count(), run.ticks);
+    assert_eq!(timing.work.max(), Some(run.max_tick_time));
+    assert!(observed.arrivals.is_empty());
+    println!("layout={layout} players={MAX_PLAYERS} entities={MAX_ENTITIES} ticks={} elapsed_ms={} overruns={} host_backpressure={} (fixed-memory summary; no per-frame latency samples)", run.ticks, run.elapsed.as_millis(), run.overruns, run.backpressure);
+    print_histogram("tick_work", &timing.work);
+    print_histogram("start_lateness", &timing.start_lateness);
+    report_counts(observed);
 }
 
 fn main() {
@@ -362,7 +396,8 @@ fn main() {
         Some(value) => Some(ReplicationPolicy::new(value.parse().unwrap()).unwrap()),
     };
     let third = args.next();
-    let summary = third.as_deref().is_some_and(|v| v == "--summary");
+    let phase_summary = third.as_deref().is_some_and(|v| v == "--phases");
+    let summary = phase_summary || third.as_deref().is_some_and(|v| v == "--summary");
     let root = if summary {
         None
     } else {
@@ -380,7 +415,14 @@ fn main() {
     if let Some(root) = &root {
         assert!(root.is_dir(), "existing private checkpoint root required");
     }
-    println!("paced original fixture; one concurrent local consumer, no network; budget={:?}, checkpoints={}", policy.map(ReplicationPolicy::delta_bytes), root.is_some());
-    run(false, ticks, policy, root.as_deref(), summary);
-    run(true, ticks, policy, root.as_deref(), summary);
+    println!("paced original fixture; one concurrent local consumer, no network; budget={:?}, checkpoints={}, phase_summary={phase_summary}", policy.map(ReplicationPolicy::delta_bytes), root.is_some());
+    run(
+        false,
+        ticks,
+        policy,
+        root.as_deref(),
+        summary,
+        phase_summary,
+    );
+    run(true, ticks, policy, root.as_deref(), summary, phase_summary);
 }

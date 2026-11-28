@@ -1,8 +1,11 @@
 use flare_server::{
-    soak::{Bound, Histogram},
-    Host, HostError, MAX_SOAK_TICKS,
+    soak::{Bound, Histogram, PhaseTimingSummary, SLOW_TICK_LIMIT},
+    Host, HostError, TickPhases, TickTiming, MAX_SOAK_TICKS,
 };
-use std::{sync::atomic::AtomicBool, time::Duration};
+use std::{
+    sync::atomic::AtomicBool,
+    time::{Duration, Instant},
+};
 
 #[test]
 fn histogram_rounds_up_and_distinguishes_overflow_and_empty() {
@@ -48,6 +51,109 @@ fn fixed_histogram_nearest_rank_matches_upper_bound_at_large_count() {
     );
     assert_eq!(histogram.overflow(), 0);
     assert!(std::mem::size_of::<Histogram>() < 9_000);
+}
+
+#[test]
+fn phase_summary_keeps_exact_threshold_counts_and_bounded_slowest_samples() {
+    let mut summary = PhaseTimingSummary::default();
+    let now = Instant::now();
+    let phases = TickPhases {
+        commands: Duration::from_millis(1),
+        simulation: Duration::from_millis(2),
+        spatial_index: Duration::from_millis(3),
+        replication: Duration::from_millis(4),
+    };
+    for tick in 1..=20 {
+        summary.record(
+            TickTiming {
+                tick,
+                started_at: now,
+                work: Duration::from_millis(14 + tick),
+                start_lateness: Duration::from_micros(tick),
+                overrun: tick >= 19,
+            },
+            phases,
+        );
+    }
+    // Equal work sorts by earlier tick, independent of arrival; insufficient total time clamps residual.
+    summary.record(
+        TickTiming {
+            tick: 0,
+            started_at: now,
+            work: Duration::from_millis(34),
+            start_lateness: Duration::ZERO,
+            overrun: false,
+        },
+        phases,
+    );
+    summary.record(
+        TickTiming {
+            tick: 21,
+            started_at: now,
+            work: Duration::from_millis(5),
+            start_lateness: Duration::ZERO,
+            overrun: false,
+        },
+        phases,
+    );
+    assert_eq!(summary.target_misses, 11);
+    assert_eq!(summary.overruns, 2);
+    assert_eq!(summary.timing.work.count(), 22);
+    assert_eq!(summary.unattributed.count(), 22);
+    assert_eq!(
+        summary.unattributed.percentile(1),
+        Some(Bound::AtMost(Duration::ZERO))
+    );
+    assert_eq!(summary.unattributed.max(), Some(Duration::from_millis(24)));
+    let worst: Vec<_> = summary.slowest().collect();
+    assert_eq!(worst.len(), SLOW_TICK_LIMIT);
+    assert_eq!(
+        worst.iter().map(|s| s.tick).collect::<Vec<_>>(),
+        [0, 20, 19, 18, 17, 16, 15, 14]
+    );
+    assert_eq!(worst[0].work, Duration::from_millis(34));
+    assert_eq!(worst[0].unattributed, Duration::from_millis(24));
+    assert_eq!(worst[1].phases, phases);
+    assert!(worst[1].overrun);
+    assert!(std::mem::size_of::<PhaseTimingSummary>() < 64 * 1024);
+}
+
+#[test]
+fn phase_summary_paces_real_host_and_obeys_limits() {
+    let mut host = Host::default();
+    for invalid in [0, MAX_SOAK_TICKS + 1] {
+        assert!(matches!(
+            host.run_phase_summary(&AtomicBool::new(false), invalid),
+            Err(HostError::InvalidProfileLimit)
+        ));
+    }
+    let (run, summary) = host.run_phase_summary(&AtomicBool::new(false), 3).unwrap();
+    assert_eq!(run.ticks, 3);
+    assert_eq!(summary.timing.work.max(), Some(run.max_tick_time));
+    assert_eq!(summary.overruns, run.overruns);
+    for histogram in [
+        &summary.timing.work,
+        &summary.timing.start_lateness,
+        &summary.commands,
+        &summary.simulation,
+        &summary.spatial_index,
+        &summary.replication,
+        &summary.unattributed,
+    ] {
+        assert_eq!(histogram.count(), run.ticks);
+    }
+    assert_eq!(summary.slowest().count(), 3);
+    assert_eq!(summary.slowest().next().unwrap().work, run.max_tick_time);
+    assert!(matches!(
+        host.run_phase_summary(&AtomicBool::new(false), 1),
+        Err(HostError::Stopped)
+    ));
+    let (stopped, empty) = Host::default()
+        .run_phase_summary(&AtomicBool::new(true), MAX_SOAK_TICKS)
+        .unwrap();
+    assert_eq!(stopped.ticks, 0);
+    assert_eq!(empty.timing.work.count(), 0);
+    assert_eq!(empty.slowest().count(), 0);
 }
 
 #[test]

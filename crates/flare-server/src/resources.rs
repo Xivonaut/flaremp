@@ -219,7 +219,7 @@ impl FixtureHost {
         let mut resources = ResourceTotals::default();
         let supervisor = &mut self.supervisor;
         let gamemode = &self.gamemode;
-        let host = self.host.run_inner(
+        let host = self.host.run_inner::<false, _>(
             stop,
             tick_limit,
             |world| {
@@ -227,7 +227,7 @@ impl FixtureHost {
                 resources.observe(&report);
                 Ok::<(), Error>(())
             },
-            |_| {},
+            |_, _| {},
         );
         // run_inner closes all endpoints even on a failed tick. Stop programs
         // afterwards against the post-session-cleanup world, even on error.

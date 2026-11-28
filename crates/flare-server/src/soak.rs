@@ -1,4 +1,5 @@
 //! Fixed-memory timing summaries for an owned local synthetic soak.
+use crate::{TickPhases, TickTiming};
 use std::time::Duration;
 
 pub const BUCKET_WIDTH_NS: u128 = 100_000;
@@ -78,4 +79,78 @@ impl Histogram {
 pub struct TimingSummary {
     pub work: Histogram,
     pub start_lateness: Histogram,
+}
+
+pub const SLOW_TICK_LIMIT: usize = 8;
+pub const TICK_WORK_TARGET: Duration = Duration::from_millis(25);
+
+/// The largest observed tick work samples, not a transcript or CPU attribution.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SlowTick {
+    pub tick: u64,
+    pub work: Duration,
+    pub start_lateness: Duration,
+    pub overrun: bool,
+    pub phases: TickPhases,
+    pub unattributed: Duration,
+}
+
+/// Fixed number of histograms and slowest samples, independent of run duration.
+#[derive(Debug, Default)]
+pub struct PhaseTimingSummary {
+    pub timing: TimingSummary,
+    pub commands: Histogram,
+    pub simulation: Histogram,
+    pub spatial_index: Histogram,
+    pub replication: Histogram,
+    pub unattributed: Histogram,
+    pub target_misses: u64,
+    pub overruns: u64,
+    slowest: [Option<SlowTick>; SLOW_TICK_LIMIT],
+}
+
+impl PhaseTimingSummary {
+    pub fn record(&mut self, timing: TickTiming, phases: TickPhases) {
+        let measured = phases
+            .commands
+            .saturating_add(phases.simulation)
+            .saturating_add(phases.spatial_index)
+            .saturating_add(phases.replication);
+        let unattributed = timing.work.saturating_sub(measured);
+        self.timing.work.record(timing.work);
+        self.timing.start_lateness.record(timing.start_lateness);
+        self.commands.record(phases.commands);
+        self.simulation.record(phases.simulation);
+        self.spatial_index.record(phases.spatial_index);
+        self.replication.record(phases.replication);
+        self.unattributed.record(unattributed);
+        if timing.work >= TICK_WORK_TARGET {
+            self.target_misses = self.target_misses.saturating_add(1);
+        }
+        if timing.overrun {
+            self.overruns = self.overruns.saturating_add(1);
+        }
+        let sample = SlowTick {
+            tick: timing.tick,
+            work: timing.work,
+            start_lateness: timing.start_lateness,
+            overrun: timing.overrun,
+            phases,
+            unattributed,
+        };
+        if let Some(index) = self.slowest.iter().position(|entry| {
+            entry.is_none_or(|old| {
+                sample.work > old.work || (sample.work == old.work && sample.tick < old.tick)
+            })
+        }) {
+            self.slowest
+                .copy_within(index..SLOW_TICK_LIMIT - 1, index + 1);
+            self.slowest[index] = Some(sample);
+        }
+    }
+
+    /// Sorted by descending work, then ascending tick; no allocation.
+    pub fn slowest(&self) -> impl Iterator<Item = &SlowTick> {
+        self.slowest.iter().flatten()
+    }
 }

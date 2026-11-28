@@ -528,7 +528,7 @@ impl Host {
     /// Fixed-rate local host loop. Stop flag/limit checked between ticks; no catch-up burst.
     /// The caller owns the stop signal and can set it from a control thread.
     pub fn run(&mut self, stop: &AtomicBool, tick_limit: u64) -> Result<RunReport, HostError> {
-        self.run_inner(stop, tick_limit, |_| Ok(()), |_| {})
+        self.run_inner::<false, _>(stop, tick_limit, |_| Ok(()), |_, _| {})
     }
 
     /// Run with bounded, opt-in local periodic checkpoints. The worker is drained
@@ -539,11 +539,11 @@ impl Host {
         tick_limit: u64,
         mut checkpoints: checkpoint::PeriodicCheckpoints,
     ) -> Result<(RunReport, checkpoint::PeriodicReport), checkpoint::CheckpointRunError> {
-        let run = self.run_inner(
+        let run = self.run_inner::<false, _>(
             stop,
             tick_limit,
             |world| checkpoints.after_tick(world),
-            |_| {},
+            |_, _| {},
         );
         let persisted = checkpoints.finish();
         Ok((run?, persisted?))
@@ -561,7 +561,7 @@ impl Host {
             return Err(HostError::InvalidProfileLimit.into());
         }
         let mut samples = Vec::with_capacity(tick_limit as usize);
-        let run = self.run_inner(
+        let run = self.run_inner::<false, _>(
             stop,
             tick_limit,
             |world| {
@@ -570,7 +570,7 @@ impl Host {
                 }
                 Ok::<_, checkpoint::CheckpointRunError>(())
             },
-            |sample| samples.push(sample),
+            |sample, _| samples.push(sample),
         );
         let persisted = checkpoints
             .map(checkpoint::PeriodicCheckpoints::finish)
@@ -593,11 +593,11 @@ impl Host {
             return Err(HostError::InvalidProfileLimit);
         }
         let mut summary = soak::TimingSummary::default();
-        let run = self.run_inner(
+        let run = self.run_inner::<false, _>(
             stop,
             tick_limit,
             |_| Ok::<_, HostError>(()),
-            |sample| {
+            |sample, _| {
                 summary.work.record(sample.work);
                 summary.start_lateness.record(sample.start_lateness);
             },
@@ -605,12 +605,32 @@ impl Host {
         Ok((run, summary))
     }
 
-    fn run_inner<E: From<HostError>>(
+    /// Opt-in fixed-memory phase attribution through the same paced scheduler.
+    /// No checkpoint, network activity or per-tick transcript is retained.
+    pub fn run_phase_summary(
+        &mut self,
+        stop: &AtomicBool,
+        tick_limit: u64,
+    ) -> Result<(RunReport, soak::PhaseTimingSummary), HostError> {
+        if !(1..=MAX_SOAK_TICKS).contains(&tick_limit) {
+            return Err(HostError::InvalidProfileLimit);
+        }
+        let mut summary = soak::PhaseTimingSummary::default();
+        let run = self.run_inner::<true, _>(
+            stop,
+            tick_limit,
+            |_| Ok::<_, HostError>(()),
+            |sample, phases| summary.record(sample, phases),
+        )?;
+        Ok((run, summary))
+    }
+
+    fn run_inner<const PHASES: bool, E: From<HostError>>(
         &mut self,
         stop: &AtomicBool,
         tick_limit: u64,
         mut after_tick: impl FnMut(&World) -> Result<(), E>,
-        mut observe: impl FnMut(TickTiming),
+        mut observe: impl FnMut(TickTiming, TickPhases),
     ) -> Result<RunReport, E> {
         if self.stopped {
             return Err(HostError::Stopped.into());
@@ -630,7 +650,7 @@ impl Host {
                 let start = Instant::now();
                 let start_since_origin = start.duration_since(origin);
                 let start_lateness = start_since_origin.saturating_sub(schedule.deadline);
-                let tick = self.tick_once()?;
+                let (tick, phases) = self.tick_once_inner::<PHASES>()?;
                 after_tick(&self.world)?;
                 let completed = origin.elapsed();
                 let work = completed.saturating_sub(start_since_origin);
@@ -641,13 +661,16 @@ impl Host {
                 if overrun {
                     report.overruns += 1;
                 }
-                observe(TickTiming {
-                    tick: tick.tick,
-                    started_at: start,
-                    work,
-                    start_lateness,
-                    overrun,
-                });
+                observe(
+                    TickTiming {
+                        tick: tick.tick,
+                        started_at: start,
+                        work,
+                        start_lateness,
+                        overrun,
+                    },
+                    phases,
+                );
             }
             report.elapsed = origin.elapsed();
             Ok(report)
