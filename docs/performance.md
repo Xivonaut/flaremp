@@ -549,3 +549,7 @@ The original authored program plan reported five fixed instructions (one start, 
 ### 2026-11-28 — Exact-byte typed authored fixture staging
 
 The original signed local authored staging smoke captured and reverified three canonical files totaling 493 source bytes, 263 lock bytes and a 64-byte detached signature using an ephemeral synthetic key. Separate three-package staging reproduced the ordinary disk verifier's lexical lock order despite a different dependency order. Linux Node 24.22.3: 169 passed, two native-only skipped, zero failed; all sixteen local Node smoke commands passed. No actual runtime activation, production signing, network throughput or native memory/CPU measurement.
+
+### 2026-11-28 — Signed authored revision selection
+
+The original authored profile selected two signed local synthetic revisions and restored a 592-byte checkpoint, then rolled back to revision 1 with highest promoted revision 2 and two stages retained. Mixed file/authored source and failed/corrupt candidate regressions passed. Linux Node 24.22.3: 171 passed, two native-only skipped, zero failed; all sixteen local Node smoke commands passed. Selection data only, not native executable update, actual restart or automatic recovery performance measurement.

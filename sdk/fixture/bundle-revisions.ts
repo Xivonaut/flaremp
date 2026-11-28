@@ -2,8 +2,9 @@
 import { createHash, KeyObject } from "node:crypto";
 import { closeSync, fstatSync, linkSync, lstatSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { stageSignedFixture, verifySignedFixture, type FixtureBundlePin } from "./bundle.ts";
-import { validateResourceId } from "./index.ts";
+import { stageSignedFixture, stageSignedAuthoredFixture, verifySignedFixture, type FixtureBundlePin } from "./bundle.ts";
+import { validateResourceId,type FixtureProgram } from "./index.ts";
+import type { FixtureConfig,FixtureManifest } from "./metadata.ts";
 
 export const MAX_STAGED_REVISIONS = 16;
 export const MAX_REVISION_CHECKPOINT_BYTES = 8192;
@@ -83,12 +84,23 @@ export class LocalFixtureRevisions {
 
     /** Capture and verify a higher explicitly approved revision; no current selection change. */
     prepare(root: string, lockPath: string, signature: Uint8Array, revision: number): FixtureSelection {
+        return this.#prepare(signature,revision,(captured,pin)=>stageSignedFixture(root,lockPath,this.#parent,captured,this.#key,pin));
+    }
+
+    /** Typed authored candidate uses the same revision guard, signed stage and selection state. */
+    prepareAuthored(config:FixtureConfig,manifests:readonly FixtureManifest[],programs:readonly FixtureProgram[],
+        lockPath:string,signature:Uint8Array,revision:number):FixtureSelection {
+        return this.#prepare(signature,revision,(captured,pin)=>stageSignedAuthoredFixture(config,manifests,programs,lockPath,this.#parent,captured,this.#key,pin));
+    }
+
+    // Only the two fixed internal capture paths can call this transition; no external callback interface.
+    #prepare(signature:Uint8Array,revision:number,stage:(captured:Buffer,pin:FixtureBundlePin)=>string):FixtureSelection {
         if (this.#pending) throw new Error("fixture candidate already pending");
         if (!Number.isSafeInteger(revision) || revision <= this.#highest || revision > 0xffff_ffff) throw new Error("fixture revision is not a newer approved revision");
         if (this.#staged >= this.#limit) throw new Error("fixture stage budget exhausted");
         if (!(signature instanceof Uint8Array) || signature.byteLength !== 64) throw new Error("fixture signature bounds rejected");
         const captured = Buffer.from(signature);
-        const directory = stageSignedFixture(root,lockPath,this.#parent,captured,this.#key,this.#pin(revision));
+        const directory = stage(captured,this.#pin(revision));
         const selection = Object.freeze({revision,directory});
         this.#pending={selection,signature:captured};
         this.#staged++;

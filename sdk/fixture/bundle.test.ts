@@ -87,6 +87,46 @@ test("authored lock order is lexicographic independent of dependency order and m
     assert.equal(createFixtureLock(stage),lock);assert.equal(verifyFixture(stage,join(stage,"fixture.fll")).files,7);
 });
 
+test("authored candidates share file-based revision selection, checkpoint and guarded rollback",t=>{
+    const {root,source,lock,out}=setup(t),id="mixed-authored",{publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const owner=new LocalFixtureRevisions(out,id,publicKey,3);
+    const signature1=sign(null,encodeSignedFixtureLock({id,revision:1},readFileSync(lock)),privateKey);
+    const first=owner.promote(owner.prepare(source,lock,signature1,1));
+    const changed={...config,maxPlayers:9},approved=join(root,"authored-v2.fll");
+    writeFileSync(approved,createAuthoredFixtureLock(changed,[manifest],[demo]),{flag:"wx"});
+    const signature2=sign(null,encodeSignedFixtureLock({id,revision:2},readFileSync(approved)),privateKey);
+    const candidate=owner.prepareAuthored(changed,[manifest],[demo],approved,signature2,2);
+    assert.equal(owner.selection(),first);assert.equal(owner.stats().pending,2);
+    assert.throws(()=>owner.prepare(source,lock,signature1,3),/pending/);assert.throws(()=>owner.promote({...candidate}),/ticket/);
+    signature2.fill(0); // owner must hold its own exact detached signature copy
+    assert.equal(owner.promote(candidate),candidate);assert.match(readFileSync(join(candidate.directory,"server.flare"),"utf8"),/max_players=9/);
+    const checkpoint=join(root,"mixed-checkpoint.json"),digest=owner.saveCheckpoint(checkpoint);
+    const restored=LocalFixtureRevisions.restoreCheckpoint(checkpoint,digest,out,id,publicKey);
+    assert.deepEqual(restored.stats(),{current:2,previous:1,pending:null,highestPromoted:2,staged:2});
+    assert.deepEqual(restored.selection(),candidate);assert.deepEqual(restored.rollback(2),first);
+    assert.equal(restored.stats().highestPromoted,2);assert.throws(()=>restored.prepareAuthored(changed,[manifest],[demo],approved,signature2,2),/newer/);
+    assert.deepEqual(restored.history().map(e=>e.action),["prepare","promote","prepare","promote","rollback"]);
+    assert.equal(createFixtureLock(source),readFileSync(lock,"utf8"));assert.equal(readdirSync(out).length,2);
+});
+
+test("authored revision rejects invalid plan, signature and lock without consuming the shared stage budget",t=>{
+    const {root,out}=setup(t),id="authored-owner",{publicKey,privateKey}=generateKeyPairSync("ed25519"),owner=new LocalFixtureRevisions(out,id,publicKey,2);
+    const approved=join(root,"authored.fll");writeFileSync(approved,createAuthoredFixtureLock(config,[manifest],[demo]),{flag:"wx"});
+    const signed=(revision:number)=>sign(null,encodeSignedFixtureLock({id,revision},readFileSync(approved)),privateKey);
+    const initial=owner.stats();
+    assert.throws(()=>owner.prepareAuthored(config,[manifest],[demo],approved,signed(2),1),/signature/);
+    assert.throws(()=>owner.prepareAuthored({...config,maxPlayers:9},[manifest],[demo],approved,signed(1),1),/lock mismatch/);
+    assert.throws(()=>owner.prepareAuthored(config,[manifest],[{...demo,fuel:1}],approved,signed(1),1),/fuel/);
+    assert.deepEqual(owner.stats(),initial);assert.deepEqual(owner.history(),[]);assert.deepEqual(readdirSync(out),[]);
+    const first=owner.promote(owner.prepareAuthored(config,[manifest],[demo],approved,signed(1),1));
+    const next=owner.prepareAuthored(config,[manifest],[demo],approved,signed(2),2);
+    writeFileSync(join(next.directory,"programs/sdk-demo.flp"),"changed");
+    assert.throws(()=>owner.promote(next),/lock mismatch/);assert.equal(owner.selection(),first);assert.equal(owner.stats().pending,2);
+    assert.equal(owner.abort(next),true);assert.equal(owner.abort({...next}),false);assert.equal(owner.stats().staged,2);
+    assert.throws(()=>owner.prepareAuthored(config,[manifest],[demo],approved,signed(3),3),/budget/);
+    assert.equal(owner.stats().highestPromoted,1);assert.equal(readdirSync(out).length,2);
+});
+
 test("config, manifest and program mutations each fail verification before staging", (t) => {
     const { source, lock, out } = setup(t);
     for (const path of inputs.slice(0, 3)) {
