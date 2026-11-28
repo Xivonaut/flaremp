@@ -25,7 +25,7 @@ export function validateResourceId(id: string): void {
     }
 }
 
-function validateVersion(version: string): void {
+export function validatePackageVersion(version: string): void {
     if (typeof version !== "string") throw new RangeError("invalid version");
     const parts = version.split(".");
     if (parts.length !== 3 || parts.some((part) => !/^(0|[1-9][0-9]{0,9})$/u.test(part)
@@ -65,7 +65,7 @@ function encodePhase(phase: readonly Operation[]): string {
 /** Produces only ASCII data, never JavaScript, bytecode or an executable path. */
 export function encodeFixtureProgram(program: FixtureProgram): string {
     validateResourceId(program.id);
-    validateVersion(program.version);
+    validatePackageVersion(program.version);
     if (!Number.isInteger(program.fuel) || program.fuel < 1 || program.fuel > MAX_OPERATIONS) {
         throw new RangeError("invalid phase fuel");
     }

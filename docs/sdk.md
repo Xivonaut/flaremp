@@ -33,6 +33,20 @@ const data = encodeFixtureProgram(authored);
 
 The `Register` type restricts slots to 0–15; `set` and `add` require `bigint` to avoid JavaScript number rounding of signed i64 values. The encoder validates bounds and portable IDs even if callers bypass static types. The runtime tests use Node's type stripping, not a static compiler. A strict no-emit [`tsconfig.json`](../sdk/fixture/tsconfig.json) is included for locally installed TypeScript 5.8+ (`tsc -p sdk/fixture/tsconfig.json`); compiler availability and static verification remain pending in the current offline environment. No npm dependencies are installed or published.
 
+## Typed metadata authoring (format 2)
+
+`sdk/fixture/metadata.ts` exports `FixtureManifest`, `FixtureConfig`, `FixtureSelection`, `FixtureDependency`, `FixtureBudget`, `FixturePermission` and the pure `encodeFixtureManifest`, `encodeFixtureConfig`, `planFixtureMetadata` helpers. The config models one explicit gamemode and up to 63 other selections, each carrying its exact package version and explicit grant list (including empty grants). Manifests declare exact dependency versions, requested permissions and per-resource budget. The encoder preserves the existing format 2 / SDK 1, always 30 Hz, with canonical LF records. IDs/dependencies and grants/pins are sorted deterministically; permissions use the fixed native enum order. It checks portable IDs, exact numeric versions, bounded UTF-8 name, player ceiling, list/byte limits and integer declared budgets even when static types are bypassed. It does not parse arbitrary metadata or discover files.
+
+`planFixtureMetadata(config, manifests)` returns an immutable config string, dependency-ordered manifest strings and declared aggregate budget. It checks exactly the selected set, correct kind, selected pin matches, every dependency's exact pin, requested permission subset of operator grants, aggregate budget, and a finite topological pass that chooses the lexicographically first ready resource before the gamemode. A rejected authoring plan has no effects. The native Rust parser/planner and supervisor independently validate actual selected files; authoring success is not activation authority, signature verification, real CPU/RAM enforcement or a replacement for native parity tests.
+
+The original `examples/sdk-fixture/author.ts` now authors its config, manifest and program together. The Node test compares generated metadata to the existing checked-in LF-normalized files (excluding the config comment); the original lock remains unchanged. A read-only CLI prints the typed plan as JSON for review:
+
+```sh
+node examples/sdk-fixture/print-metadata.ts
+```
+
+No files are overwritten. Explicitly review authored strings and use the existing verified lock/staging and native preflight workflow for owned test fixtures. The static no-emit TypeScript project includes the new authoring module; no compiler was available for fresh static verification.
+
 ## Program record format 1 (not manifest format 2)
 
 Each selected manifest has exactly one expected `<id>.flp` in a trusted, explicit program directory. The parser uses the same bounded UTF-8 key/value line rules as resource metadata; program byte limit 8,192; unknown/duplicate/missing keys rejected. No directory scan, filename field, executable file path, fallback or package extraction. `format=1` here identifies **program records**, not the manifest/config format, which remains 2. `sdk=1` is required; `id` and `version` must equal the manifest and validated operator pin. All inputs parse before startup.

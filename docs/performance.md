@@ -537,3 +537,7 @@ An original slow-consumer regression offered 1,024 local aggregate snapshots, re
 ### 2026-11-28 — Fenced local panel presentation
 
 The original combined channel/panel smoke prepared the initial update, coalesced intervening publication, rejected the obsolete initial ticket and rendered only sequence 3: two ready synthetic slots, 32,768 logical resident bytes and 100 logical voice fanout bytes. Observed output 6,222 HTML bytes including CLI newline (24 KiB renderer cap); disconnect invalidated display. Linux Node 24.22.3: 158 passed, two native-only skipped, zero failed; all thirteen local Node smoke commands passed. This is headless HTML generation, not actual browser/native render timing or FPS.
+
+### 2026-11-28 — Typed fixture metadata authoring
+
+Local authoring reproduced the original checked-in single-gamemode config/manifest (ignoring its config comment), declared total 500 CPU microseconds/tick, 1,024 KiB and eight events/tick. One observed plan JSON output was 562 bytes including newline. A separate original 64-package bounded plan test and deterministic four-package dependency order passed; negative cases reject invalid metadata without side effects. Linux Node 24.22.3: 162 passed, two native-only skipped, zero failed; all fourteen local Node smoke commands passed. Declared budgets are not measured CPU/RSS/events throughput; native/static verification remains pending.

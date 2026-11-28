@@ -18,6 +18,7 @@ node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/ass
 node examples/voice-fixture/profile.ts
 node examples/asset-fixture/profile.ts
 node examples/sdk-fixture/signed-profile.ts
+node examples/sdk-fixture/print-metadata.ts
 node examples/asset-fixture/inspector.ts
 node examples/asset-fixture/inspector.ts --json
 node examples/asset-fixture/inspector.ts --timeline

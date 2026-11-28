@@ -49,6 +49,8 @@ CPU and memory declarations must be positive; event quota may be zero. The sum a
 
 Format 1 is intentionally rejected instead of silently accepting unpinned metadata. Migrate operator-owned fixture files explicitly: set `format=2` in config and all manifests, declare a `version` in each manifest, add the corresponding `pin.<id>` entries (including the gamemode), and annotate each dependency `id@version`. The checked-in example is migrated. SDK compatibility stays 1 and network framing is unaffected. An operator-controlled future release can preflight successfully if all pins match, but the compiled-in example catalogue supports only version `1.0.0`; it rejects other versions before host activation.
 
+The internal TypeScript authoring helper in [sdk.md](sdk.md#typed-metadata-authoring-format-2) can generate the exact format-2 config and manifests and preflight typed selections without reading/writing files. It is a local convenience gate, not a substitute for this native parser/planner and supervisor.
+
 ## Planning and security boundaries
 
 The loader reads only the exact configured set, not arbitrary files or a directory scan. Direct symlink files/root are rejected; the directory and its parent components must remain operator-controlled. Package signing and secure extraction are not implemented. The planner rejects unknown and duplicate manifests, mismatched IDs, missing dependencies, cyclic graphs and resources depending on the gamemode. Among ready regular resources choose stable lexicographic IDs, then the gamemode last. `Plan` exposes read-only validated metadata. The CLI exits nonzero on invalid input and cannot be combined with run/restore/checkpoint flags. It does not admit a session or change world state.
