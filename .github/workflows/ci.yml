@@ -140,6 +140,8 @@ jobs:
         run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5 eager --summary
       - name: Fixed-memory paced phase attribution smoke test
         run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5 1024 --phases
+      - name: Deterministic output pressure smoke test
+        run: cargo +stable run --locked --release -p flare-server --example pressure_profile -- 12 1024
       - name: Virtual impairment smoke test
         run: cargo +stable run --locked --release -p flare-sim --example impairment_profile -- 2 100 60
       - name: Budgeted impairment smoke test

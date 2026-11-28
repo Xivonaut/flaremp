@@ -7,7 +7,7 @@ use flare_server::{
     Command, Host, HostError, LocalClient, COMMANDS_PER_SESSION_TICK, INPUT_CAPACITY,
     OUTPUT_CAPACITY,
 };
-use flare_sync::ClientView;
+use flare_sync::{ClientView, ReplicationPolicy};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{TryRecvError, TrySendError};
 
@@ -266,7 +266,9 @@ fn slow_consumer_gets_full_snapshot_after_backpressure() {
     for _ in 0..OUTPUT_CAPACITY {
         assert_eq!(host.tick_once().unwrap().sent, 1);
     }
-    assert_eq!(host.tick_once().unwrap().backpressure, 1);
+    let blocked = host.tick_once().unwrap();
+    assert_eq!(blocked.backpressure, 1);
+    assert_eq!(blocked.replication_skipped, 1);
     for _ in 0..OUTPUT_CAPACITY {
         assert_eq!(client.try_receive().unwrap().baseline, Some(initial.tick));
     }
@@ -278,6 +280,125 @@ fn slow_consumer_gets_full_snapshot_after_backpressure() {
     assert_eq!(recovered.tick, 5);
     assert_eq!(recovered.baseline, None);
     assert!(ClientView::default().apply(&recovered));
+}
+
+#[test]
+fn saturated_peer_skips_generation_without_blocking_fast_peer_or_confirming_unsent_ticks() {
+    for policy in [None, Some(ReplicationPolicy::new(1024).unwrap())] {
+        let mut host = policy.map_or_else(Host::default, Host::with_replication_policy);
+        let slow = admit(&mut host, 1);
+        let fast = admit(&mut host, 2);
+        host.tick_once().unwrap();
+        let initial = slow.try_receive().unwrap();
+        let mut fast_view = ClientView::default();
+        let first = fast.try_receive().unwrap();
+        assert!(fast_view.apply(&first));
+        slow.try_submit(Command::Acknowledge(initial.tick)).unwrap();
+        fast.try_submit(Command::Acknowledge(first.tick)).unwrap();
+        for tick in 2..=10 {
+            slow.try_submit(input(tick - 1)).unwrap();
+            let report = host.tick_once().unwrap();
+            assert_eq!(report.sent, if tick <= 3 { 2 } else { 1 });
+            assert_eq!(report.replication_skipped, usize::from(tick > 3));
+            assert_eq!(report.backpressure, report.replication_skipped);
+            let snapshot = fast.try_receive().unwrap();
+            assert_eq!(snapshot.tick, tick);
+            assert!(fast_view.apply(&snapshot));
+            fast.try_submit(Command::Acknowledge(snapshot.tick))
+                .unwrap();
+        }
+        assert_eq!(slow.try_receive().unwrap().tick, 2);
+        assert_eq!(slow.try_receive().unwrap().tick, 3);
+        assert_eq!(slow.try_receive(), Err(TryRecvError::Empty));
+        // Neither queued pre-resync frames nor skipped ticks can establish a baseline now.
+        slow.try_submit(Command::Acknowledge(3)).unwrap();
+        slow.try_submit(Command::Acknowledge(10)).unwrap();
+        let report = host.tick_once().unwrap();
+        assert_eq!(report.rejected, 2);
+        assert_eq!(report.sent, 2);
+        assert_eq!(report.replication_skipped, 0);
+        let newest = slow.try_receive().unwrap();
+        assert_eq!(newest.tick, 11);
+        assert_eq!(newest.baseline, None);
+        let own = host.world().session(slow.session()).unwrap().entity;
+        assert!(newest.upserts.contains(&host.world().entities()[&own]));
+        assert!(ClientView::default().apply(&newest));
+        slow.try_submit(Command::Acknowledge(newest.tick)).unwrap();
+        host.tick_once().unwrap();
+        let delta = slow.try_receive().unwrap();
+        assert_eq!(delta.baseline, Some(newest.tick));
+    }
+}
+
+#[test]
+fn full_old_endpoint_does_not_consume_resumed_endpoint_slots_and_run_counts_skips() {
+    let mut host = Host::default().with_reconnect_grace(20).unwrap();
+    let old = admit(&mut host, 1);
+    let session = old.session();
+    for _ in 0..OUTPUT_CAPACITY {
+        assert_eq!(host.tick_once().unwrap().sent, 1);
+    }
+    assert_eq!(host.tick_once().unwrap().replication_skipped, 1);
+    host.disconnect_fixture(session).unwrap();
+    assert_eq!(old.try_receive(), Err(TryRecvError::Disconnected));
+    let new = host
+        .resume_fixture(session, AccountId(1), CharacterId(1), ConnectionId(2))
+        .unwrap();
+    let tick = host.tick_once().unwrap();
+    assert_eq!(tick.sent, 1);
+    assert_eq!(tick.replication_skipped, 0);
+    assert_eq!(new.try_receive().unwrap().baseline, None);
+    let run = host.run(&AtomicBool::new(false), 5).unwrap();
+    assert_eq!(run.replication_skipped, 3);
+    assert_eq!(run.backpressure, 3);
+}
+
+#[test]
+fn concurrent_snapshot_dequeues_and_reservations_preserve_delivery_accounting() {
+    use std::sync::mpsc::sync_channel;
+    use std::time::Duration;
+    let mut host = Host::default();
+    let client = admit(&mut host, 1);
+    let (start_tx, start_rx) = sync_channel::<()>(1);
+    let (done_tx, done_rx) = sync_channel(1);
+    let mut sent = 0;
+    let mut skipped = 0;
+    let received = std::thread::scope(|scope| {
+        let consumer = scope.spawn(move || {
+            let mut ticks = Vec::new();
+            for _ in 0..256 {
+                start_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+                match client.try_receive() {
+                    Ok(s) => ticks.push(s.tick),
+                    Err(TryRecvError::Empty) => {}
+                    Err(e) => panic!("unexpected receive: {e:?}"),
+                }
+                done_tx.send(()).unwrap();
+            }
+            // Main thread may still be completing the last tick. Wait for its explicit signal.
+            start_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            for _ in 0..OUTPUT_CAPACITY {
+                if let Ok(s) = client.try_receive() {
+                    ticks.push(s.tick)
+                }
+            }
+            assert_eq!(client.try_receive(), Err(TryRecvError::Empty));
+            ticks
+        });
+        for _ in 0..256 {
+            start_tx.send(()).unwrap();
+            let tick = host.tick_once().unwrap();
+            sent += tick.sent;
+            skipped += tick.replication_skipped;
+            done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        }
+        start_tx.send(()).unwrap();
+        consumer.join().unwrap()
+    });
+    assert_eq!(sent + skipped, 256);
+    assert_eq!(sent, received.len());
+    assert!(sent > 0);
+    assert!(received.windows(2).all(|pair| pair[0] < pair[1]));
 }
 
 #[test]

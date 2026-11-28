@@ -11,7 +11,7 @@ pub use flare_protocol::ClientMessage as Command;
 use flare_protocol::{decode_client, encode_snapshot, CodecError};
 use flare_sync::{ClientReplica, ReplicationPolicy, Snapshot, SpatialIndex};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -36,11 +36,35 @@ enum LocalCommand {
     Owned(OwnedInput),
 }
 
+// One host producer and one endpoint consumer. Count a reservation before the
+// snapshot is constructed/published; release it only after dequeue or failed send.
+// The sync_channel remains the actual bounded queue. A concurrent dequeue can
+// make a full observation conservative, never over-admit another snapshot.
+#[derive(Default)]
+struct SnapshotSlots(AtomicUsize);
+
+impl SnapshotSlots {
+    fn reserve(&self) -> bool {
+        if self.0.load(Ordering::Acquire) >= OUTPUT_CAPACITY {
+            return false;
+        }
+        let previous = self.0.fetch_add(1, Ordering::AcqRel);
+        debug_assert!(previous < OUTPUT_CAPACITY);
+        true
+    }
+
+    fn release(&self) {
+        let previous = self.0.fetch_sub(1, Ordering::AcqRel);
+        debug_assert!(previous > 0 && previous <= OUTPUT_CAPACITY);
+    }
+}
+
 /// A local capability for exactly one synthetic session. Commands contain no session ID.
 pub struct LocalClient {
     session: SessionId,
     commands: SyncSender<LocalCommand>,
     snapshots: Receiver<Snapshot>,
+    snapshot_slots: Arc<SnapshotSlots>,
     open: Arc<AtomicBool>,
 }
 
@@ -84,7 +108,9 @@ impl LocalClient {
         if !self.open.load(Ordering::Acquire) {
             return Err(TryRecvError::Disconnected);
         }
-        self.snapshots.try_recv()
+        let snapshot = self.snapshots.try_recv()?;
+        self.snapshot_slots.release();
+        Ok(snapshot)
     }
 
     /// Decode one complete original fixture frame outside the simulation tick.
@@ -124,6 +150,7 @@ impl From<WorldError> for HostError {
 struct Peer {
     commands: Receiver<LocalCommand>,
     snapshots: SyncSender<Snapshot>,
+    snapshot_slots: Arc<SnapshotSlots>,
     replica: ClientReplica,
     open: Arc<AtomicBool>,
 }
@@ -141,6 +168,8 @@ pub struct TickReport {
     pub rejected: usize,
     pub sent: usize,
     pub backpressure: usize,
+    /// Full output slot detected before snapshot construction (subset of backpressure).
+    pub replication_skipped: usize,
     pub disconnected: usize,
     pub expired: usize,
 }
@@ -160,6 +189,7 @@ pub struct RunReport {
     pub overruns: u64,
     pub max_tick_time: Duration,
     pub backpressure: u64,
+    pub replication_skipped: u64,
     pub elapsed: Duration,
 }
 
@@ -335,11 +365,13 @@ impl Host {
         let (command_tx, command_rx) = mpsc::sync_channel(INPUT_CAPACITY);
         let (snapshot_tx, snapshot_rx) = mpsc::sync_channel(OUTPUT_CAPACITY);
         let open = Arc::new(AtomicBool::new(true));
+        let snapshot_slots = Arc::new(SnapshotSlots::default());
         self.peers.insert(
             session,
             Peer {
                 commands: command_rx,
                 snapshots: snapshot_tx,
+                snapshot_slots: Arc::clone(&snapshot_slots),
                 replica: self
                     .policy
                     .map_or_else(ClientReplica::default, ClientReplica::with_policy),
@@ -350,6 +382,7 @@ impl Host {
             session,
             commands: command_tx,
             snapshots: snapshot_rx,
+            snapshot_slots,
             open,
         }
     }
@@ -495,6 +528,18 @@ impl Host {
         let index = SpatialIndex::build(&self.world);
         let spatial_index = mark();
         for (&session, peer) in &mut self.peers {
+            if !peer.open.load(Ordering::Acquire) {
+                disconnected.push(session);
+                continue;
+            }
+            if !peer.snapshot_slots.reserve() {
+                report.backpressure += 1;
+                report.replication_skipped += 1;
+                // Preserve the existing recovery contract: no ACKable state for
+                // the skipped tick, and the next deliverable snapshot is full.
+                peer.replica.request_resync();
+                continue;
+            }
             let snapshot = peer
                 .replica
                 .snapshot(&index, session)
@@ -502,11 +547,15 @@ impl Host {
             match peer.snapshots.try_send(snapshot) {
                 Ok(()) => report.sent += 1,
                 Err(TrySendError::Full(_)) => {
+                    peer.snapshot_slots.release();
                     report.backpressure += 1;
                     // Do not retain a dropped snapshot as an acknowledgeable baseline.
                     peer.replica.request_resync();
                 }
-                Err(TrySendError::Disconnected(_)) => disconnected.push(session),
+                Err(TrySendError::Disconnected(_)) => {
+                    peer.snapshot_slots.release();
+                    disconnected.push(session);
+                }
             }
         }
         for session in disconnected {
@@ -657,6 +706,7 @@ impl Host {
                 report.max_tick_time = report.max_tick_time.max(work);
                 report.ticks += 1;
                 report.backpressure += tick.backpressure as u64;
+                report.replication_skipped += tick.replication_skipped as u64;
                 let overrun = schedule.complete(completed);
                 if overrun {
                     report.overruns += 1;

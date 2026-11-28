@@ -193,8 +193,8 @@ fn report(profile: PacedProfile, observed: Observed, ticks: usize, layout: &str)
             .unwrap(),
         profile.run.max_tick_time
     );
-    println!("layout={layout} players={MAX_PLAYERS} entities={MAX_ENTITIES} ticks={} elapsed_ms={} overruns={} host_backpressure={}",
-        profile.run.ticks, profile.run.elapsed.as_millis(), profile.run.overruns, profile.run.backpressure);
+    println!("layout={layout} players={MAX_PLAYERS} entities={MAX_ENTITIES} ticks={} elapsed_ms={} overruns={} host_backpressure={} replication_skipped={}",
+        profile.run.ticks, profile.run.elapsed.as_millis(), profile.run.overruns, profile.run.backpressure,profile.run.replication_skipped);
     if ticks > 1 {
         let elapsed = profile
             .samples
@@ -379,7 +379,7 @@ fn report_summary(
     assert_eq!(timing.start_lateness.count(), run.ticks);
     assert_eq!(timing.work.max(), Some(run.max_tick_time));
     assert!(observed.arrivals.is_empty());
-    println!("layout={layout} players={MAX_PLAYERS} entities={MAX_ENTITIES} ticks={} elapsed_ms={} overruns={} host_backpressure={} (fixed-memory summary; no per-frame latency samples)", run.ticks, run.elapsed.as_millis(), run.overruns, run.backpressure);
+    println!("layout={layout} players={MAX_PLAYERS} entities={MAX_ENTITIES} ticks={} elapsed_ms={} overruns={} host_backpressure={} replication_skipped={} (fixed-memory summary; no per-frame latency samples)", run.ticks, run.elapsed.as_millis(), run.overruns, run.backpressure,run.replication_skipped);
     print_histogram("tick_work", &timing.work);
     print_histogram("start_lateness", &timing.start_lateness);
     report_counts(observed);

@@ -622,3 +622,27 @@ Fresh Linux x86_64 local Rust 1.85.1/Node 24.22.3: 178 Rust and 184 strict Node 
 | 1024/clustered | 901,312 | 183,556,081 | 22,457 | 13,614 | 294–298 |
 
 No missing baselines or stale received frames, no ingress backpressure in these runs; all 128 clients observed a view, but some final queued frames were not observed at shutdown. Closed submissions occurred (0/2/72/2). Encoded bytes are local payload traffic, not wire throughput. The eager distributed worst tick 122 (60.350 ms) included index 25.294 ms, replication 18.460 ms, commands 8.538 ms and unexplained remainder 8.044 ms. Tick 205 (20.695 ms work) overran following 28.559 ms start lateness. Eager clustered tick 65 (41.364 ms) contained replication 39.336 ms. Budgeted clustered tick 149 (50.238 ms) contained commands 25.062 ms and replication 24.582 ms. Budgeted distributed had one overrun despite max work 9.936 ms, with max start lateness 63.384 ms. Shared-host scheduling is an uncontrolled factor; timings do not establish cause. Although all four P99 upper bounds are below 25 ms, the clustered pressure and keyframe churn, deadline overruns and previous target misses prevent any stable target or optimization claim. Next: reduce unnecessary replication work under full output queues and characterize recovery/keyframe volume under pressure, followed by paired repeat runs and dedicated hardware.
+
+### 2026-11-28 — Reserve output before snapshot generation
+
+Fresh Linux x86_64 Rust 1.85.1/Node 24.22.3: 181 Rust and 184 strict Node tests passed with no skips/failures; format, Clippy, all-target check, release build, 24 native and 19 Node smoke commands passed. `replication_skipped` counts the subset of local backpressure detected before snapshot construction; the queue remains capacity 2 and next-deliverable full/resync policy is unchanged.
+
+Controlled `pressure_profile 120 eager` and `pressure_profile 120 1024`: 128 players/10,000 entities, 32 slow consumers drained every sixth tick (first/final ticks also drained), 96 fast consumers drained every tick. Unpaced, measured 120 ticks plus one settle tick (counts include settle); every layout/policy skipped 2,528 constructions, applied all 12,960 sent frames, verified 640 recovery full frames, and all views reached tick 121. Work excludes consumer encoding/application. Histogram quantiles are 100 µs upper bounds.
+
+| Policy/layout | Work P50 µs ≤ | P95 µs ≤ | P99 µs ≤ | Max µs | Replication P99 µs ≤ | Full frames | Downstream encoded bytes |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Eager/distributed | 1,800 | 2,300 | 2,900 | 3,153 | 600 | 1,376 | 1,102,470 |
+| Eager/clustered | 8,600 | 15,700 | 17,000 | 32,845 | 16,600 | 1,376 | 31,372,022 |
+| 1024/distributed | 1,900 | 2,200 | 2,600 | 2,663 | 700 | 1,376 | 1,102,470 |
+| 1024/clustered | 12,500 | 18,600 | 21,700 | 27,314 | 21,100 | 1,403 | 29,574,962 |
+
+Fresh concurrent paced `300 eager --phases` and `300 1024 --phases` on the same shared execution environment, 128 players/10,000 entities, no checkpoints. All four had zero host/ingress pressure, zero skipped constructions, zero missing/stale frames and closed submissions. Prior pressured runs and these unpressured runs are not directly comparable; do not infer the timing improvement from this change where the optimization did not execute.
+
+| Policy/layout | Work P50 µs ≤ | P95 µs ≤ | P99 µs ≤ | Max µs | Work ≥25 ms | Overruns | Applied/full frames | Downstream encoded bytes |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Eager/distributed | 2,400 | 6,300 | 14,300 | 53,913 | 1 | 1 | 38,332/128 | 2,414,059 |
+| Eager/clustered | 10,200 | 13,100 | 17,700 | 102,248 | 3 | 2 | 38,400/128 | 54,286,692 |
+| 1024/distributed | 2,400 | 4,000 | 8,900 | 30,063 | 2 | 0 | 38,400/128 | 2,418,275 |
+| 1024/clustered | 20,500 | 24,000 | 51,900 | 73,070 | 12 | 7 | 38,400/145 | 40,443,151 |
+
+Replication P99 upper bounds 1,500/16,700/1,500/31,800 µs respectively. Eager distributed worst tick had 52.452 ms index work, clustered worst 101.284 ms replication; budgeted clustered worst tick had 32.471 ms index and 32.654 ms replication. Eager clustered one histogram overflow. Upstream 1,536,352/1,539,072/1,539,072/1,539,072 bytes. Final-view tick range 299–300 for eager distributed, 300 for other layouts. All 128 observed views; concurrent shutdown can discard unobserved frames. These are local payload bytes, not wire bandwidth/network latency or guaranteed deadline stability. The slow-consumer controlled test proves the intended work avoidance and recovery correctness, not a universal speedup; dense budgeted per-peer scheduling cost and shared-host stalls need further study.
