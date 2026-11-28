@@ -21,6 +21,7 @@ import { captureLocalClientReport,encodeLocalClientReport,formatLocalClientRepor
 import { renderLocalClientHtml,MAX_LOCAL_CLIENT_HTML_BYTES,renderLocalClientHistoryHtml,MAX_LOCAL_CLIENT_HISTORY_HTML_BYTES } from "./client-html.ts";
 import { LocalClientReportHistory,LOCAL_CLIENT_HISTORY_LIMIT } from "./client-history.ts";
 import { LocalClientDiagnosticChannel } from "./client-channel.ts";
+import { LocalClientPanel } from "./client-panel.ts";
 import { LocalVoiceRouter } from "./voice-routing.ts";
 import { ResourceReportHistory,RESOURCE_HISTORY_LIMIT } from "./asset-history.ts";
 import { LocalEntityAssets,MAX_SYNTHETIC_VIEW_ENTITIES,type SyntheticEntity,type EntityAssetBindings } from "./entity-assets.ts";
@@ -1148,6 +1149,39 @@ test("a slow diagnostic consumer retains only the newest of a bounded synthetic 
     assert.equal(connection.consumer.take()?.sequence,1024);assert.equal(connection.consumer.take(),null);
     assert.deepEqual(channel.stats(),{connections:1,offered:1024,replaced:1023,taken:1,discarded:0,connected:true,pending:0,lastEpoch:"1"});
     connection.disconnect();await owner.close();
+});
+
+test("local client panel renders only the current prepared update and keeps one ticket",async t=>{
+    const {item,bytes,catalog,cacheRoot,source}=await setup(t);
+    const owner=new LocalAssetVisibility(cacheRoot,catalog,new Map([[item.id,source]]),1,bytes.length,36);
+    const voice=new LocalVoiceRouter(30,32,8,1024,100,"fair-batch"),channel=new LocalClientDiagnosticChannel(owner,voice),connection=channel.connect(1n),panel=new LocalClientPanel();
+    assert.equal(panel.prepare().kind,"unbound");panel.bind(connection.consumer);assert.equal(panel.prepare().kind,"empty");
+    assert.throws(()=>panel.bind(connection.consumer),/detach/);connection.publisher.publish(0);
+    const initial=panel.prepare();assert.equal(initial.kind,"prepared");if(initial.kind!=="prepared") throw Error("expected ticket");
+    assert.equal(panel.prepare().kind,"busy");assert.equal(panel.finish({...initial.ticket}),"stale");assert.equal(panel.prepare().kind,"busy");
+    owner.setDesired(1,[{slot:45,id:item.id,priority:255}]);await owner.step().settled;
+    const peers=[11n,22n].map(id=>({id,generation:1n,x:0,y:0,z:0,dimension:0,canSpeak:true,canListen:true}));
+    voice.replace(1n,peers);voice.admitFrameBatch(1n,peers.map(sender=>({sender,mode:"proximity",encodedBytes:100})));
+    connection.publisher.publish(1);assert.equal(panel.finish(initial.ticket),"stale");assert.equal(panel.display(),null);
+    const ready=panel.prepare();if(ready.kind!=="prepared") throw Error("expected ready ticket");
+    assert.ok(Object.isFrozen(ready.ticket));assert.equal(panel.finish(ready.ticket),"rendered");const frame=panel.display()!;
+    assert.equal(frame.epoch,"1");assert.equal(frame.sequence,2);assert.ok(Object.isFrozen(frame));assert.match(frame.html,/1 ready slots/);
+    assert.match(frame.html,/<meter min="0" max="100" value="100">/);assert.ok(Buffer.byteLength(frame.html)<MAX_LOCAL_CLIENT_HTML_BYTES);
+    assert.equal(panel.finish(ready.ticket),"stale");assert.equal(panel.display(),frame);assert.equal(panel.prepare().kind,"empty");
+    connection.publisher.publish(2);assert.equal(panel.display(),null);connection.disconnect();panel.detach();await owner.close();
+});
+
+test("local client panel rejects obsolete tickets across detach, cancellation and reconnection",async t=>{
+    const {item,catalog,cacheRoot,source}=await setup(t);const owner=new LocalAssetVisibility(cacheRoot,catalog,new Map([[item.id,source]]));
+    const channel=new LocalClientDiagnosticChannel(owner,new LocalVoiceRouter()),a=channel.connect(7n),panel=new LocalClientPanel();
+    panel.bind(a.consumer);a.publisher.publish(0);const old=panel.prepare();if(old.kind!=="prepared") throw Error("expected ticket");
+    a.disconnect();assert.equal(panel.finish(old.ticket),"stale");assert.equal(panel.prepare().kind,"unavailable");assert.equal(panel.prepare().kind,"unbound");
+    const b=channel.connect(8n);panel.bind(b.consumer);b.publisher.publish(0);const next=panel.prepare();if(next.kind!=="prepared") throw Error("expected ticket");
+    assert.equal(panel.finish(old.ticket),"stale");assert.equal(panel.cancel(old.ticket),false);assert.equal(panel.prepare().kind,"busy");
+    assert.equal(panel.cancel(next.ticket),true);assert.equal(panel.cancel(next.ticket),false);assert.equal(panel.finish(next.ticket),"stale");
+    b.publisher.publish(1);const ready=panel.prepare();if(ready.kind!=="prepared") throw Error("expected ticket");
+    assert.equal(panel.finish(ready.ticket),"rendered");assert.equal(panel.display()?.epoch,"8");
+    b.disconnect();assert.equal(panel.display(),null);panel.detach();await owner.close();
 });
 
 test("resource history rolls over in chronological order and rejects invalid samples atomically",async t=>{

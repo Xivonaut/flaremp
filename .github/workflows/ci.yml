@@ -45,6 +45,8 @@ jobs:
         run: node examples/asset-fixture/inspector.ts --client-timeline-html
       - name: Bounded local client diagnostic channel smoke test
         run: node examples/asset-fixture/inspector.ts --client-channel
+      - name: Fenced local client panel HTML smoke test
+        run: node examples/asset-fixture/inspector.ts --client-panel-html
   verify:
     strategy:
       fail-fast: false

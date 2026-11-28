@@ -24,6 +24,8 @@ The optional `renderLocalClientHtml` in `sdk/fixture/client-html.ts` renders the
 
 `LocalClientDiagnosticChannel` in `sdk/fixture/client-channel.ts` is an optional typed local, one-slot presentation channel, independent of the offline history. A trusted owner calls `connect(epoch)` with a strictly increasing nonzero uint64 synthetic display epoch and passes the separate `publisher` and read-only `consumer` handles to owned fixture code. `publisher.publish(elapsedMs)` captures a fresh owner-generated report, returning `queued` or `replaced`; elapsed time is finite, nonnegative and strictly increasing within the connection. `consumer.take()` removes the latest pending full update or returns `null`. The immutable schema-1 envelope holds the decimal display epoch, positive sequence, local milliseconds and combined aggregate report. Before applying a deferred display result, `consumer.isCurrent(update)` checks the originating connection and latest taken/published sequence and epoch; a newer publication invalidates an older result even before it is taken. The supplied envelope is trusted local data, not an authenticated external message. Disconnect discards the pending report and fences old handles, without modifying either source. New connection resets sequence/time, not source lifetime counters. The channel retains one report, not caller-owned results; no timer, callbacks, remote source or native/browser bridge.
 
+`LocalClientPanel` in `sdk/fixture/client-panel.ts` binds one trusted read-only channel consumer. `prepare()` consumes the newest update and returns one frozen identity ticket, or `empty`, `busy`, `unbound` or `unavailable`. `finish(ticket)` accepts only the exact outstanding ticket and uses the fixed HTML renderer, returning `rendered`, `stale` or `failed`. It checks consumer freshness before and after rendering; `display()` returns the immutable epoch/sequence/HTML frame only while still current. A newer publication makes old display unavailable. `cancel(ticket)` releases only exact pending work, and `detach()` clears prepared/displayed state before a new binding. A deferred caller must complete or cancel its ticket explicitly. The adapter has no timer, callbacks, arbitrary HTML/report input or DOM/browser/game bridge; the output is still an offline headless snapshot, not a native overlay. The caller owns any already returned frame and must check current display immediately before applying it in future UI integrations.
+
 Local verification (Node 24):
 
 ```sh
@@ -35,6 +37,7 @@ node examples/asset-fixture/inspector.ts --client-html > client-diagnostics.html
 node examples/asset-fixture/inspector.ts --client-timeline
 node examples/asset-fixture/inspector.ts --client-timeline-html > client-history.html
 node examples/asset-fixture/inspector.ts --client-channel
+node examples/asset-fixture/inspector.ts --client-panel-html > client-panel.html
 ```
 
 The profile routes only synthetic identity pairs, not packets or audio. See `docs/performance.md` for observed local computation; production voice, radio and phone acceptance remain open.

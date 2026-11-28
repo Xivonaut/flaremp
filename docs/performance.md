@@ -533,3 +533,7 @@ Four explicit original lifecycle samples (initial/pending/ready/closed) showed o
 ### 2026-11-28 — Bounded local diagnostic channel
 
 An original slow-consumer regression offered 1,024 local aggregate snapshots, replaced 1,023 pending values, retained one and consumed sequence 1,024. The original combined smoke emitted three lifecycle updates, coalesced two and consumed only the final ready report (two ready slots, 32,768 logical resident bytes, 100 logical voice fanout bytes). One observed combined JSON output: 1,933 bytes including CLI newline. Linux Node 24.22.3: 156 passed, two native-only skipped, zero failed; all twelve local Node smoke commands passed. These are bounded local counts, not actual IPC throughput, measured RTT, graphics or server tick performance.
+
+### 2026-11-28 — Fenced local panel presentation
+
+The original combined channel/panel smoke prepared the initial update, coalesced intervening publication, rejected the obsolete initial ticket and rendered only sequence 3: two ready synthetic slots, 32,768 logical resident bytes and 100 logical voice fanout bytes. Observed output 6,222 HTML bytes including CLI newline (24 KiB renderer cap); disconnect invalidated display. Linux Node 24.22.3: 158 passed, two native-only skipped, zero failed; all thirteen local Node smoke commands passed. This is headless HTML generation, not actual browser/native render timing or FPS.

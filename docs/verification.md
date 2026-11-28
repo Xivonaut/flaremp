@@ -27,6 +27,7 @@ node examples/asset-fixture/inspector.ts --client-html
 node examples/asset-fixture/inspector.ts --client-timeline
 node examples/asset-fixture/inspector.ts --client-timeline-html
 node examples/asset-fixture/inspector.ts --client-channel
+node examples/asset-fixture/inspector.ts --client-panel-html
 ```
 
 On a machine with stable Rust and a native target toolchain:
