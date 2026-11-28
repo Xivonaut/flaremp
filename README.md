@@ -110,6 +110,8 @@ cargo run --locked --release -p flare-sim --example prediction_profile -- 128 10
 
 Adaptive replication preserves confirmed and already advertised state, prioritizes the controlling entity, checks mandatory removals first, and schedules eligible changes by age and distance. The local host remains eager by default until the adaptive mode consistently meets the tick-budget target. See [performance evidence](docs/performance.md).
 
+Candidate accounting reuses the prior state from the sorted diff and computes each independent byte adjustment once. If all positive byte adjustments fit, every eligible change is admitted without sorting; if positive adjustments are uniform and exceed the budget, partial selection retains exactly the best fitting candidates. Mixed adjustments retain the full priority pass, including the rule that an earlier rejected candidate is not retried after a later refund. A reference-sort oracle verifies identical selected state and fairness metadata.
+
 The exact fine-cell spatial index prunes distant cells without changing visibility, hysteresis or the 512-entity priority cap. The local host profile reports P50/P95/P99 for command processing, simulation, index construction and replication individually; ordinary ticks do not sample those phase clocks.
 
 For wall-clock pacing and actual concurrent local consumer behavior, run:

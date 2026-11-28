@@ -300,55 +300,121 @@ impl ClientReplica {
         });
         staged.insert(observer.id, *observer);
         self.selected_at.insert(observer.id, tick);
-        let mut bytes = delta_size(base, &staged);
+        let bytes = delta_size(base, &staged);
         if bytes > policy.delta_bytes {
             // Mandatory removals or carried state cannot fit. A full current keyframe clears
             // stale entries and remains within the independently bounded full-frame cap.
             self.selected_at = current.keys().map(|id| (*id, tick)).collect();
             return (current, true);
         }
-        let mut candidates = Vec::new();
-        for_diff(&staged, &current, |prior, next| {
-            if let Some(entity) = next.filter(|entity| entity.id != observer.id) {
-                let distance = observer.position.distance_squared(entity.position);
-                let age = self
-                    .selected_at
-                    .get(&entity.id)
-                    .map_or(u64::MAX, |last| tick.saturating_sub(*last));
-                if prior.is_none() || age >= update_interval(entity.kind, distance) {
-                    candidates.push((age, distance, entity));
-                }
+        schedule_candidates(
+            &mut staged,
+            &current,
+            base,
+            &mut self.selected_at,
+            observer,
+            tick,
+            CandidateBudget {
+                used: bytes,
+                limit: policy.delta_bytes,
+            },
+        );
+        (staged, false)
+    }
+}
+
+struct Candidate<'a> {
+    age: u64,
+    distance: f32,
+    entity: &'a Entity,
+    cost: isize,
+}
+
+fn priority(a: &Candidate<'_>, b: &Candidate<'_>) -> std::cmp::Ordering {
+    // Age dominates distance; the unique ID makes ties deterministic.
+    b.age
+        .cmp(&a.age)
+        .then_with(|| a.distance.total_cmp(&b.distance))
+        .then_with(|| a.entity.id.cmp(&b.entity.id))
+}
+
+struct CandidateBudget {
+    used: usize,
+    limit: usize,
+}
+
+fn schedule_candidates(
+    staged: &mut State,
+    current: &State,
+    base: &State,
+    selected_at: &mut BTreeMap<EntityId, u64>,
+    observer: &Entity,
+    tick: u64,
+    budget: CandidateBudget,
+) {
+    let mut bytes = budget.used;
+    let mut candidates = Vec::new();
+    let mut positive = 0usize;
+    // Reuse the prior state exposed by for_diff to avoid a second staged lookup.
+    // Sparse changes use keyed lookups rather than scanning unrelated baseline entries.
+    for_diff(staged, current, |prior, next| {
+        if let Some(entity) = next.filter(|e| e.id != observer.id) {
+            let distance = observer.position.distance_squared(entity.position);
+            let age = selected_at
+                .get(&entity.id)
+                .map_or(u64::MAX, |last| tick.saturating_sub(*last));
+            if prior.is_some() && age < update_interval(entity.kind, distance) {
+                return;
             }
-        });
-        // Age dominates distance after the controlled entity. Unselected eligible changes
-        // retain their age; a constantly changing near entity cannot monopolize every slot.
-        candidates.sort_unstable_by(|a, b| {
-            b.0.cmp(&a.0)
-                .then_with(|| a.1.total_cmp(&b.1))
-                .then_with(|| a.2.id.cmp(&b.2.id))
-        });
-        for (_, _, entity) in candidates {
-            let prior = staged.get(&entity.id);
-            let baseline = base.get(&entity.id);
-            let before = match (prior, baseline) {
+            let old = base.get(&entity.id);
+            let before = match (prior, old) {
                 (Some(a), Some(b)) if a == b => 0,
                 (Some(_), _) => UPSERT_BYTES,
                 (None, Some(_)) => REMOVE_BYTES,
                 (None, None) => 0,
             };
-            let after = if baseline == Some(entity) {
-                0
-            } else {
-                UPSERT_BYTES
-            };
-            let next = bytes - before + after;
-            if next <= policy.delta_bytes {
-                staged.insert(entity.id, *entity);
-                self.selected_at.insert(entity.id, tick);
-                bytes = next;
+            let after = if old == Some(entity) { 0 } else { UPSERT_BYTES };
+            let cost = after as isize - before as isize;
+            if cost > 0 {
+                positive += cost as usize;
             }
+            candidates.push(Candidate {
+                age,
+                distance,
+                entity,
+                cost,
+            });
         }
-        (staged, false)
+    });
+    let remaining = budget.limit - bytes;
+    if positive > remaining {
+        // Uniform positive adjustments admit exactly the best k candidates;
+        // their application order cannot affect any other unique ID or byte cost.
+        // Mixed costs must preserve the original full ordered pass: later refunds
+        // may enable a subsequent candidate, but never retry an earlier rejection.
+        if let Some(first) = candidates
+            .first()
+            .filter(|first| first.cost > 0 && candidates.iter().all(|c| c.cost == first.cost))
+        {
+            let keep = remaining / first.cost as usize;
+            if keep > 0 {
+                candidates.select_nth_unstable_by(keep, priority);
+            }
+            candidates.truncate(keep);
+        } else {
+            candidates.sort_unstable_by(priority);
+        }
+    }
+    // When all positive costs fit, every candidate is admissible in any order.
+    for candidate in candidates {
+        let next = bytes
+            .checked_add_signed(candidate.cost)
+            .expect("bounded delta adjustment");
+        if next <= budget.limit {
+            staged.insert(candidate.entity.id, *candidate.entity);
+            selected_at.insert(candidate.entity.id, tick);
+            bytes = next;
+        }
     }
 }
 
@@ -404,6 +470,227 @@ fn update_interval(kind: EntityKind, distance_squared: f32) -> u64 {
         EntityKind::Object => distance_interval.max(4),
         EntityKind::Npc => distance_interval.max(2),
         EntityKind::Player | EntityKind::Vehicle => distance_interval,
+    }
+}
+
+#[cfg(test)]
+mod adaptive_selection_tests {
+    use super::*;
+    use flare_core::Vec3;
+
+    fn entity(id: u64, x: f32) -> Entity {
+        Entity {
+            id: EntityId(id),
+            kind: EntityKind::Player,
+            dimension: 0,
+            position: Vec3::new(x, 0.0, 0.0),
+        }
+    }
+
+    // Reference: original full sort and per-candidate budget lookups. Keep this
+    // independent from the precomputed-cost/partition implementation for exact parity.
+    fn reference(
+        staged: &mut State,
+        current: &State,
+        base: &State,
+        selected_at: &mut BTreeMap<EntityId, u64>,
+        observer: &Entity,
+        tick: u64,
+        budget: CandidateBudget,
+    ) {
+        let mut bytes = budget.used;
+        let mut candidates = Vec::new();
+        for_diff(staged, current, |prior, next| {
+            if let Some(e) = next.filter(|e| e.id != observer.id) {
+                let distance = observer.position.distance_squared(e.position);
+                let age = selected_at
+                    .get(&e.id)
+                    .map_or(u64::MAX, |last| tick.saturating_sub(*last));
+                if prior.is_none() || age >= update_interval(e.kind, distance) {
+                    candidates.push((age, distance, e));
+                }
+            }
+        });
+        candidates.sort_unstable_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| a.1.total_cmp(&b.1))
+                .then_with(|| a.2.id.cmp(&b.2.id))
+        });
+        for (_, _, e) in candidates {
+            let before = match (staged.get(&e.id), base.get(&e.id)) {
+                (Some(a), Some(b)) if a == b => 0,
+                (Some(_), _) => UPSERT_BYTES,
+                (None, Some(_)) => REMOVE_BYTES,
+                (None, None) => 0,
+            };
+            let after = if base.get(&e.id) == Some(e) {
+                0
+            } else {
+                UPSERT_BYTES
+            };
+            let next = bytes - before + after;
+            if next <= budget.limit {
+                staged.insert(e.id, *e);
+                selected_at.insert(e.id, tick);
+                bytes = next;
+            }
+        }
+    }
+
+    fn parity(
+        staged: &State,
+        current: &State,
+        base: &State,
+        ages: &BTreeMap<EntityId, u64>,
+        observer: &Entity,
+        tick: u64,
+        limit: usize,
+    ) -> (State, BTreeMap<EntityId, u64>) {
+        let used = delta_size(base, staged);
+        assert!(used <= limit);
+        let mut actual = staged.clone();
+        let mut actual_ages = ages.clone();
+        let mut expected = staged.clone();
+        let mut expected_ages = ages.clone();
+        schedule_candidates(
+            &mut actual,
+            current,
+            base,
+            &mut actual_ages,
+            observer,
+            tick,
+            CandidateBudget { used, limit },
+        );
+        reference(
+            &mut expected,
+            current,
+            base,
+            &mut expected_ages,
+            observer,
+            tick,
+            CandidateBudget { used, limit },
+        );
+        assert_eq!(actual, expected);
+        assert_eq!(actual_ages, expected_ages);
+        assert!(delta_size(base, &actual) <= limit);
+        (actual, actual_ages)
+    }
+
+    #[test]
+    fn uniform_positive_partition_matches_full_sort_for_every_slot_budget_and_id_tie() {
+        let observer = entity(1, 0.0);
+        let base: State = (1..=MAX_VISIBLE as u64)
+            .map(|id| (EntityId(id), entity(id, 0.0)))
+            .collect();
+        let mut current = base.clone();
+        for id in 2..=MAX_VISIBLE as u64 {
+            current.insert(EntityId(id), entity(id, 1.0));
+        }
+        let ages: BTreeMap<_, _> = base.keys().map(|id| (*id, 1)).collect();
+        for slots in [0, 1, 2, 16, 128, 510, 511] {
+            let (actual, updated) = parity(
+                &base,
+                &current,
+                &base,
+                &ages,
+                &observer,
+                10,
+                SNAPSHOT_FRAME_OVERHEAD + slots * UPSERT_BYTES,
+            );
+            let chosen: Vec<_> = actual
+                .iter()
+                .filter(|(id, e)| base.get(id) != Some(*e))
+                .map(|(id, _)| id.0)
+                .collect();
+            assert_eq!(chosen, (2..2 + slots as u64).collect::<Vec<_>>());
+            assert_eq!(updated.values().filter(|&&t| t == 10).count(), slots);
+        }
+    }
+
+    #[test]
+    fn mixed_cost_pass_preserves_priority_rejection_before_later_refund() {
+        let observer = entity(1, 0.0);
+        let base: State = [observer, entity(2, 1.0), entity(3, 3.0), entity(4, 5.0)]
+            .into_iter()
+            .map(|e| (e.id, e))
+            .collect();
+        let mut staged = base.clone();
+        staged.insert(EntityId(2), entity(2, 2.0));
+        let mut current = base.clone();
+        current.insert(EntityId(3), entity(3, 4.0));
+        current.insert(EntityId(4), entity(4, 6.0));
+        let ages = BTreeMap::from([(EntityId(2), 15), (EntityId(3), 10), (EntityId(4), 19)]);
+        let used = delta_size(&base, &staged);
+        let (actual, updated) = parity(&staged, &current, &base, &ages, &observer, 20, used);
+        assert_eq!(actual[&EntityId(2)], base[&EntityId(2)]);
+        assert_eq!(actual[&EntityId(3)], base[&EntityId(3)]);
+        assert_eq!(actual[&EntityId(4)], current[&EntityId(4)]);
+        assert_eq!(updated[&EntityId(3)], 10);
+        assert_eq!(
+            parity(
+                &staged,
+                &current,
+                &base,
+                &ages,
+                &observer,
+                20,
+                used + 2 * UPSERT_BYTES
+            )
+            .0,
+            current
+        );
+    }
+
+    #[test]
+    fn precomputed_costs_and_order_match_reference_across_dense_deterministic_states() {
+        let observer = entity(1, 0.0);
+        let mut seed = 0x51a3u32;
+        let mut random = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            seed
+        };
+        for tick in 10..=40 {
+            let mut base = State::from([(observer.id, observer)]);
+            let mut staged = base.clone();
+            let mut current = base.clone();
+            let mut ages = BTreeMap::new();
+            for id in 2..=MAX_VISIBLE as u64 {
+                let r = random();
+                let mut old = entity(id, (r % 180) as f32);
+                old.kind = match r % 4 {
+                    0 => EntityKind::Object,
+                    1 => EntityKind::Npc,
+                    2 => EntityKind::Vehicle,
+                    _ => EntityKind::Player,
+                };
+                let mut next = old;
+                next.position.x += 1.0;
+                if r & 1 != 0 {
+                    base.insert(old.id, old);
+                }
+                if r & 2 != 0 {
+                    current.insert(old.id, if r & 4 != 0 { next } else { old });
+                    if r & 8 != 0 {
+                        staged.insert(old.id, if r & 16 != 0 { next } else { old });
+                    }
+                    if r & 32 != 0 {
+                        ages.insert(old.id, tick - (u64::from(r % 8)));
+                    }
+                }
+            }
+            let used = delta_size(&base, &staged);
+            for spare in [0, 1, 17, 24, 25, 49, 100, 512, MAX_DELTA_FRAME_BYTES - used] {
+                parity(
+                    &staged,
+                    &current,
+                    &base,
+                    &ages,
+                    &observer,
+                    tick,
+                    used + spare,
+                );
+            }
+        }
     }
 }
 
