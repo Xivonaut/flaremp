@@ -58,7 +58,80 @@ impl Default for ReplicationPolicy {
     }
 }
 
-type State = BTreeMap<EntityId, Entity>;
+// Server snapshots have at most MAX_VISIBLE unique records. Keep them in one
+// ID-sorted allocation for cheap baseline copies and sequential diff scans.
+// ClientView retains its map interface independently.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct State(Vec<Entity>);
+
+impl State {
+    fn keys(&self) -> impl Iterator<Item = &EntityId> {
+        self.0.iter().map(|e| &e.id)
+    }
+
+    fn values(&self) -> std::slice::Iter<'_, Entity> {
+        self.0.iter()
+    }
+
+    fn get(&self, id: &EntityId) -> Option<&Entity> {
+        self.0
+            .binary_search_by_key(id, |e| e.id)
+            .ok()
+            .map(|i| &self.0[i])
+    }
+
+    fn insert(&mut self, id: EntityId, entity: Entity) {
+        debug_assert_eq!(id, entity.id);
+        match self.0.binary_search_by_key(&id, |e| e.id) {
+            Ok(i) => self.0[i] = entity,
+            Err(i) => {
+                debug_assert!(self.0.len() < MAX_VISIBLE);
+                self.0.insert(i, entity);
+            }
+        }
+    }
+
+    fn retain(&mut self, mut keep: impl FnMut(&EntityId, &Entity) -> bool) {
+        self.0.retain(|e| keep(&e.id, e));
+    }
+}
+
+impl FromIterator<(EntityId, Entity)> for State {
+    fn from_iter<T: IntoIterator<Item = (EntityId, Entity)>>(iter: T) -> Self {
+        let mut entries: Vec<_> = iter
+            .into_iter()
+            .map(|(id, e)| {
+                debug_assert_eq!(id, e.id);
+                e
+            })
+            .collect();
+        entries.sort_unstable_by_key(|e| e.id);
+        debug_assert!(entries.len() <= MAX_VISIBLE);
+        debug_assert!(entries.windows(2).all(|w| w[0].id < w[1].id));
+        Self(entries)
+    }
+}
+
+#[cfg(test)]
+impl State {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+    fn contains_key(&self, id: &EntityId) -> bool {
+        self.get(id).is_some()
+    }
+    fn iter(&self) -> impl Iterator<Item = (&EntityId, &Entity)> {
+        self.0.iter().map(|e| (&e.id, e))
+    }
+}
+
+#[cfg(test)]
+impl std::ops::Index<&EntityId> for State {
+    type Output = Entity;
+    fn index(&self, id: &EntityId) -> &Self::Output {
+        self.get(id).unwrap()
+    }
+}
 
 #[derive(Default)]
 pub struct ClientReplica {
@@ -328,13 +401,15 @@ impl ClientReplica {
         policy: ReplicationPolicy,
     ) -> (State, bool) {
         // Sorted iteration narrows the per-replica metadata without repeated tree lookups.
-        let mut relevant = current.keys().peekable();
-        self.selected_at.retain(|id, _| {
-            while relevant.peek().is_some_and(|key| *key < id) {
-                relevant.next();
-            }
-            relevant.peek().is_some_and(|key| *key == id)
-        });
+        {
+            let mut relevant = current.keys().peekable();
+            self.selected_at.retain(|id, _| {
+                while relevant.peek().is_some_and(|key| *key < id) {
+                    relevant.next();
+                }
+                relevant.peek().is_some_and(|key| *key == id)
+            });
+        }
         let Some((base_tick, base)) = self
             .acknowledged
             .as_ref()
@@ -350,13 +425,15 @@ impl ClientReplica {
             .back()
             .filter(|(last, _)| last > base_tick)
             .map_or_else(|| base.clone(), |(_, state)| state.clone());
-        let mut relevant = current.keys().peekable();
-        staged.retain(|id, _| {
-            while relevant.peek().is_some_and(|key| *key < id) {
-                relevant.next();
-            }
-            relevant.peek().is_some_and(|key| *key == id)
-        });
+        {
+            let mut relevant = current.keys().peekable();
+            staged.retain(|id, _| {
+                while relevant.peek().is_some_and(|key| *key < id) {
+                    relevant.next();
+                }
+                relevant.peek().is_some_and(|key| *key == id)
+            });
+        }
         staged.insert(observer.id, *observer);
         self.selected_at.insert(observer.id, tick);
         let bytes = delta_size(base, &staged);
@@ -546,12 +623,69 @@ mod adaptive_selection_tests {
         }
     }
 
+    #[test]
+    fn contiguous_state_mutation_and_diff_match_independent_map_at_capacity() {
+        let mut state: State = (1..=MAX_VISIBLE as u64)
+            .rev()
+            .map(|id| (EntityId(id), entity(id, 0.0)))
+            .collect();
+        let base = state.clone();
+        let mut expected: BTreeMap<_, _> = base.iter().map(|(id, e)| (*id, *e)).collect();
+        let original = expected.clone();
+        state.retain(|id, _| id.0 % 2 == 0);
+        expected.retain(|id, _| id.0 % 2 == 0);
+        for id in (2..=MAX_VISIBLE as u64).step_by(4) {
+            state.insert(EntityId(id), entity(id, 1.0));
+            expected.insert(EntityId(id), entity(id, 1.0));
+        }
+        for id in (MAX_VISIBLE as u64 + 1..=MAX_VISIBLE as u64 * 3 / 2).rev() {
+            state.insert(EntityId(id), entity(id, 2.0));
+            expected.insert(EntityId(id), entity(id, 2.0));
+        }
+        assert_eq!(state.len(), MAX_VISIBLE);
+        assert_eq!(
+            state.keys().copied().collect::<Vec<_>>(),
+            expected.keys().copied().collect::<Vec<_>>()
+        );
+        assert_eq!(
+            state.values().copied().collect::<Vec<_>>(),
+            expected.values().copied().collect::<Vec<_>>()
+        );
+        let mut upserts = Vec::new();
+        let mut removes = Vec::new();
+        for_diff(&base, &state, |before, after| match (before, after) {
+            (_, Some(e)) => upserts.push(*e),
+            (Some(e), None) => removes.push(e.id),
+            _ => unreachable!(),
+        });
+        assert_eq!(
+            upserts,
+            expected
+                .values()
+                .filter(|e| original.get(&e.id) != Some(*e))
+                .copied()
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            removes,
+            original
+                .keys()
+                .filter(|id| !expected.contains_key(id))
+                .copied()
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            delta_size(&base, &state),
+            SNAPSHOT_FRAME_OVERHEAD + upserts.len() * UPSERT_BYTES + removes.len() * REMOVE_BYTES
+        );
+    }
+
     // Reference: original full sort and per-candidate budget lookups. Keep this
     // independent from the precomputed-cost/partition implementation for exact parity.
     fn reference(
-        staged: &mut State,
-        current: &State,
-        base: &State,
+        staged: &mut BTreeMap<EntityId, Entity>,
+        current: &BTreeMap<EntityId, Entity>,
+        base: &BTreeMap<EntityId, Entity>,
         selected_at: &mut BTreeMap<EntityId, u64>,
         observer: &Entity,
         tick: u64,
@@ -559,8 +693,9 @@ mod adaptive_selection_tests {
     ) {
         let mut bytes = budget.used;
         let mut candidates = Vec::new();
-        for_diff(staged, current, |prior, next| {
-            if let Some(e) = next.filter(|e| e.id != observer.id) {
+        for e in current.values() {
+            let prior = staged.get(&e.id);
+            if e.id != observer.id && prior != Some(e) {
                 let distance = observer.position.distance_squared(e.position);
                 let age = selected_at
                     .get(&e.id)
@@ -569,7 +704,7 @@ mod adaptive_selection_tests {
                     candidates.push((age, distance, e));
                 }
             }
-        });
+        }
         candidates.sort_unstable_by(|a, b| {
             b.0.cmp(&a.0)
                 .then_with(|| a.1.total_cmp(&b.1))
@@ -609,7 +744,9 @@ mod adaptive_selection_tests {
         assert!(used <= limit);
         let mut actual = staged.clone();
         let mut actual_ages = ages.clone();
-        let mut expected = staged.clone();
+        let mut expected: BTreeMap<_, _> = staged.iter().map(|(id, e)| (*id, *e)).collect();
+        let current_map = current.iter().map(|(id, e)| (*id, *e)).collect();
+        let base_map = base.iter().map(|(id, e)| (*id, *e)).collect();
         let mut expected_ages = ages.clone();
         schedule_candidates(
             &mut actual,
@@ -622,14 +759,20 @@ mod adaptive_selection_tests {
         );
         reference(
             &mut expected,
-            current,
-            base,
+            &current_map,
+            &base_map,
             &mut expected_ages,
             observer,
             tick,
             CandidateBudget { used, limit },
         );
-        assert_eq!(actual, expected);
+        assert_eq!(
+            actual
+                .iter()
+                .map(|(id, e)| (*id, *e))
+                .collect::<BTreeMap<_, _>>(),
+            expected
+        );
         assert_eq!(actual_ages, expected_ages);
         assert!(delta_size(base, &actual) <= limit);
         (actual, actual_ages)
@@ -709,7 +852,7 @@ mod adaptive_selection_tests {
             seed
         };
         for tick in 10..=40 {
-            let mut base = State::from([(observer.id, observer)]);
+            let mut base: State = [(observer.id, observer)].into_iter().collect();
             let mut staged = base.clone();
             let mut current = base.clone();
             let mut ages = BTreeMap::new();
@@ -755,8 +898,8 @@ mod adaptive_selection_tests {
 
 #[derive(Default)]
 pub struct ClientView {
-    latest: Option<(u64, State)>,
-    history: VecDeque<(u64, State)>,
+    latest: Option<(u64, BTreeMap<EntityId, Entity>)>,
+    history: VecDeque<(u64, BTreeMap<EntityId, Entity>)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -772,7 +915,7 @@ impl ClientView {
         self.latest.as_ref().map(|(tick, _)| *tick)
     }
 
-    pub fn entities(&self) -> Option<&State> {
+    pub fn entities(&self) -> Option<&BTreeMap<EntityId, Entity>> {
         self.latest.as_ref().map(|(_, state)| state)
     }
 
@@ -796,7 +939,7 @@ impl ClientView {
             return ApplyStatus::Stale;
         }
         let mut state = match snapshot.baseline {
-            None => State::new(),
+            None => BTreeMap::new(),
             Some(baseline) => {
                 let Some((_, base)) = self.history.iter().find(|(tick, _)| *tick == baseline)
                 else {

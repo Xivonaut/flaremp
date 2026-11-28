@@ -260,6 +260,14 @@ The exact fine-cell index now uses sorted borrowed entries, exactly counted occu
 
 Fresh local Linux: 186 Rust and 184 strict Node tests passed, zero failures/skips; format, Clippy, all-target check, release build and 24 native/19 Node smoke commands passed. Concurrent 300-tick repeats showed eager/budgeted distributed P99 upper bounds 3.7/6.5 ms and dense 30.4/26.5 ms, one deadline overrun per run, no host/ingress pressure or missing/stale views. Dense replication remains the main measured phase in this run.
 
+### Contiguous server replica state (M04/M05; code)
+
+Server-side snapshot history, confirmed baseline and adaptive staging now use sorted contiguous entity buffers, with unchanged client map API, visibility and history caps, byte accounting and deterministic delta order. Added a capacity mutation/diff oracle and strengthened the adaptive oracle to use independent map lookup and full sorted selection. Paired 300-tick 128-player/10,000-entity local profiles show dense replication median 10.517–10.518 ms → 6.419–7.118 ms (eager), 14.399–14.796 ms → 8.982–9.778 ms (1024-byte budget), with identical frame/event totals and zero host backpressure. Whole-child CPU/RSS decreased in these paired repetitions. Dense budgeted work P99 still exceeded 25 ms in one repeat (26.007 ms); no stable target/capacity or transport acceptance. Prior exact-head CI run 46179626412 failed all four jobs without recorded steps or available logs; no merge.
+
+Fresh local Linux Rust 1.85.1 and Node 24.22.3: 187 Rust and 184 strict Node tests passed, no failures/skips; format, Clippy, all-target check, release build and 24 native/19 Node smoke commands passed. Cross-platform exact-commit checks remain required.
+
+The rebuilt candidate's 300-tick concurrent consumer runs recorded distributed work P99 4.300/5.770 ms and dense 18.359/19.890 ms (eager/1024). All 128 clients had views and no host/ingress pressure, stale or missing views. Dense budgeted max work 87.081 ms caused two overruns and mean cadence 29.634 Hz; target stability and 72-hour soak remain unaccepted. Local tick-start-to-applied-view P99 dense 25.052/19.628 ms; no wire latency claim.
+
 ## Performance acceptance
 
 Measure server simulation plus replication tick duration (P50/P95/P99), encoded bytes per client, replication latency and process memory on declared hardware. Distinguish protocol estimates from actual wire bandwidth. Separate crowded and geographically distributed original synthetic worlds. Targets (unverified): 128 concurrent players, 10,000 entities, 30 Hz, P99 <25 ms, 5% packet loss and up to 250 ms latency, 1,000 synthetic clients across test deployments, and 72-hour soak without unbounded growth. Include deterministic jitter, duplicates, reordering, reconnect, baseline expiry and ownership handover. Do not advance infrastructure acceptance until evidence exists.

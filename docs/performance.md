@@ -700,3 +700,33 @@ Fresh concurrent `paced_profile 300 eager --phases` and `300 1024 --phases`, sam
 | 1024/clustered | 19,600 / 23,000 / 26,500 | 46,535 | 900 | 25,300 | 5 | 1 | 38,400/130 | 40,280,794 |
 
 Upstream bytes 1,538,752/1,538,552/1,534,792/1,539,072; six closed submissions in eager clustered only. Distributed start-lateness maxima 84.114/52.212 ms caused overruns despite sub-25-ms maximum work. Clustered worst ticks contained 39.896/45.642 ms replication wall time. No per-frame latency observations in summary mode; these are encoded payload bytes, not actual network throughput. Dedicated host, longer verification and stable target remain pending. Fresh Linux Rust 1.85.1/Node 24.22.3: 186 Rust and 184 strict Node passed with no failures/skips, format, Clippy, check, release build and all 24 native/19 Node smoke commands passed.
+
+### 2026-11-28 — Contiguous server replica state
+
+Current/staged/retained server entity records now reside in ID-sorted vectors; no client API change. A new independent map oracle checks insertion, replacement, retention, ordered exact diff and encoded size at the full 512-record cap. The adaptive reference now uses independent map lookups instead of the production diff. The earlier spatial and adaptive tests remain. Paired unpaced `host_profile 300` / `host_profile 300 1024` with 128 players and 10,000 entities, old `3a93e21` vs candidate, Linux x86_64 shared host, Rust 1.85.1. Each policy uses old/new/new/old order; process CPU/RSS from separate `RUSAGE_CHILDREN` observations across both layouts. No concurrent build/test during these final repeats.
+
+| Policy/run | CPU ms | Peak RSS KiB | Distributed work P50/P95/P99 µs | Clustered work P50/P95/P99 µs | Clustered replication P50/P95/P99 µs |
+|---|---:|---:|---:|---:|---:|
+| 1024 old A | 5,298.412 | 15,092 | 864 / 1,211 / 1,421 | 15,355 / 19,114 / 52,009 | 14,399 / 18,045 / 45,292 |
+| 1024 new A | 3,246.815 | 10,356 | 740 / 1,044 / 1,443 | 9,286 / 11,485 / 14,510 | 8,982 / 11,014 / 14,202 |
+| 1024 new B | 3,611.205 | 10,212 | 756 / 1,399 / 1,592 | 10,125 / 13,877 / 26,007 | 9,778 / 13,359 / 25,347 |
+| 1024 old B | 5,359.870 | 15,136 | 866 / 1,282 / 1,675 | 15,797 / 18,991 / 35,327 | 14,796 / 17,959 / 33,107 |
+| Eager old A | 4,006.241 | 10,120 | 790 / 1,117 / 1,308 | 11,265 / 16,232 / 32,986 | 10,517 / 14,744 / 28,359 |
+| Eager new A | 2,496.936 | 8,544 | 710 / 1,176 / 2,445 | 6,722 / 8,479 / 16,090 | 6,419 / 8,165 / 14,592 |
+| Eager new B | 2,686.240 | 8,564 | 728 / 1,350 / 1,558 | 7,522 / 9,226 / 10,863 | 7,118 / 8,789 / 10,346 |
+| Eager old B | 3,966.402 | 10,244 | 849 / 1,488 / 2,362 | 11,387 / 15,303 / 17,388 | 10,518 / 14,643 / 16,503 |
+
+Identical totals in every run: 1,536,000 upstream bytes per layout; zero host backpressure. Distributed 39,899 upserts/0 removes/128 full frames, 2,418,275 downstream bytes, max delta/full 112/287. Eager clustered 2,085,679 upserts/98,118 removes/128 full, 54,347,719 downstream bytes, max delta/full 2,211/12,837; budgeted clustered 1,521,883 upserts/98,118 removes/128 full, 40,252,819 downstream bytes, max delta/full 1,020/12,837. CPU, RSS and dense medians improved in these paired repeats, but P99 remains variable; the distributed eager new A P99 is above both old observations, and budgeted new B exceeds 25 ms. No actual wire measurement, isolated allocation measurement or stable capacity acceptance. The initial comparison also showed higher tails during shared build/test contention; not used for the final paired estimates.
+
+Fresh local Linux Rust 1.85.1/Node 24.22.3: 187 Rust and 184 strict Node tests passed with zero failures/skips, format, Clippy, all-target check, release build and 24 native/19 Node smoke commands passed. Native CI acceptance remains independent.
+
+Final rebuilt candidate, concurrent local consumer `paced_profile 300 eager` and `300 1024`, 128/10,000, no checkpoints. Actual elapsed wall-clock quantiles (µs), not network RTT or renderer latency. Every layout had 128 clients with a view, zero missing/stale frames, host skips, host/ingress pressure; queue shutdown can discard the last unobserved samples.
+
+| Policy/layout | Work P50/P95/P99 µs | Work max µs | Tick-start-to-applied-view P50/P95/P99 µs | Overruns | Applied/full | Downstream bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| Eager distributed | 852 / 1,687 / 4,300 | 12,724 | 1,442 / 2,649 / 6,990 | 0 | 38,333/128 | 2,414,121 |
+| Eager clustered | 7,045 / 12,094 / 18,359 | 23,590 | 5,238 / 16,388 / 25,052 | 0 | 38,389/172 | 54,724,557 |
+| 1024 distributed | 1,031 / 2,542 / 5,770 | 8,510 | 1,568 / 2,852 / 6,035 | 0 | 38,272/128 | 2,410,339 |
+| 1024 clustered | 11,022 / 14,565 / 19,890 | 87,081 | 6,779 / 12,833 / 19,628 | 2 | 38,395/128 | 40,247,737 |
+
+Mean tick-start cadence 30.000 Hz for the first three layouts and 29.634 Hz for clustered 1024. Upstream encoded bytes 1,536,112/1,538,552/1,533,952/1,538,792 respectively. All four P99 work observations below 25 ms, but the budgeted cluster still missed deadlines and its unpaced repeat exceeded the P99 target. Dedicated 72-hour soak and network impairment acceptance remain open.

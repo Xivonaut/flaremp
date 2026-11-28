@@ -114,6 +114,8 @@ Candidate accounting reuses the prior state from the sorted diff and computes ea
 
 The exact fine-cell spatial index uses contiguous sorted entity entries and disjoint row/cell ranges rather than allocating a separate vector per cell. Binary-search range selection and conservative cell pruning preserve visibility, dimensions, hysteresis and the 512-entity priority cap. The local host profile reports P50/P95/P99 for command processing, simulation, index construction and replication individually; ordinary ticks do not sample those phase clocks.
 
+Server replica states now use one ID-sorted entity buffer per retained snapshot instead of a tree. Baseline copies and diff scans are contiguous; the client view retains its map API. Reference-map tests cover capacity, changes/removals/insertions and adaptive selection. Local paired capacity profiles show reduced dense replication median and process CPU; stable P99 acceptance remains open.
+
 For wall-clock pacing and actual concurrent local consumer behavior, run:
 
 ```sh
