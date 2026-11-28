@@ -48,4 +48,12 @@ for(const dense of [false,true]) {
     const fanout=router.frameBudgetStats();
     assert.deepEqual(fanout,{accountedBytes:260400,admittedFrames:93,deniedFrames:35,maxBytes:262144});
     console.log(`voice_fixture_fanout layout=${dense?"dense":"distributed"} ${JSON.stringify(fanout)}`);
+    router.replace(303n,peers.map(p=>({...p,blockedSenders:[p.phonePeer!]})));
+    let blockedRadio=0,blockedPhone=0;
+    for(const source of peers) {
+        blockedRadio+=router.route(source,"radio").length;
+        blockedPhone+=router.route(source,"phone").length;
+    }
+    assert.equal(blockedRadio,128*6);assert.equal(blockedPhone,0);
+    console.log(`voice_fixture_blocks layout=${dense?"dense":"distributed"} participants=128 radio_recipients=${blockedRadio} phone_recipients=${blockedPhone}`);
 }

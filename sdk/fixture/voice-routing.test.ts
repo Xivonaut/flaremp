@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LocalVoiceRouter, MAX_VOICE_PARTICIPANTS, type VoiceParticipant } from "./voice-routing.ts";
+import { LocalVoiceRouter, MAX_VOICE_PARTICIPANTS, MAX_VOICE_BLOCKED_SENDERS, type VoiceParticipant } from "./voice-routing.ts";
 
 const participant=(id:bigint,options:Partial<VoiceParticipant>={}):VoiceParticipant=>({id,generation:1n,dimension:0,x:0,y:0,z:0,canSpeak:true,canListen:true,...options});
 const sender={id:1n,generation:1n};
@@ -137,4 +137,47 @@ test("voice frame uses delivery revision budget after revalidation and rejects i
     assert.equal(router.planFrame(sender,"proximity",300).consume().outcome,"budget");
     router.replace(3n,peers);assert.equal(router.frameBudgetStats().accountedBytes,0);
     assert.throws(()=>new LocalVoiceRouter(30,32,8,1024,0),/frame budget/);
+});
+
+test("recipient blocks apply before selection in every mode, with exact synthetic generation scope",()=>{
+    const router=new LocalVoiceRouter(30,1);
+    const a=participant(1n,{radioChannel:1,phonePeer:{id:2n,generation:1n}});
+    const b=participant(2n,{radioChannel:1,phonePeer:sender,blockedSenders:[sender]});
+    const c=participant(3n,{radioChannel:1,x:5});
+    router.replace(1n,[a,b,c]);
+    assert.deepEqual(ids(router.route(sender,"proximity")),[3n]);
+    assert.deepEqual(ids(router.route(sender,"radio")),[3n]);
+    assert.deepEqual(router.route(sender,"phone"),[]);
+    assert.deepEqual(ids(router.route(b,"phone")),[1n]); // directional policy
+    const newer={...a,generation:2n};
+    router.replace(2n,[newer,{...b,phonePeer:newer},c]);
+    for(const mode of ["proximity","radio","phone"] as const) assert.deepEqual(ids(router.route(newer,mode)),[2n]);
+});
+
+test("recipient block policy is copied, bounded and atomically validated",()=>{
+    const router=new LocalVoiceRouter();
+    const blocked={...sender},list=[blocked];
+    const a=participant(1n),b=participant(2n,{blockedSenders:list});
+    router.replace(1n,[a,b]);blocked.generation=2n;list.length=0;
+    assert.deepEqual(router.route(sender,"proximity"),[]);
+    for(const invalid of [[{id:1n,generation:0n}],[{id:2n,generation:1n}],[sender,{...sender,generation:2n}],
+        Array.from({length:MAX_VOICE_BLOCKED_SENDERS+1},(_,i)=>({id:BigInt(i+3),generation:1n}))]) {
+        assert.throws(()=>router.replace(2n,[a,{...b,blockedSenders:invalid}]),/block policy/);
+        assert.equal(router.stats().revision,1n);
+        assert.deepEqual(router.route(sender,"proximity"),[]);
+    }
+    router.replace(2n,[a,{...b,blockedSenders:Array.from({length:MAX_VOICE_BLOCKED_SENDERS},(_,i)=>({id:BigInt(i+3),generation:1n}))}]);
+    assert.deepEqual(ids(router.route(sender,"proximity")),[2n]);
+});
+
+test("pending plans honor new blocks, cannot add newly unblocked recipients, and charge only retained fanout",()=>{
+    const router=new LocalVoiceRouter(30,32,8,1024,1000);
+    const a=participant(1n,{radioChannel:1}),b=participant(2n,{radioChannel:1}),c=participant(3n,{radioChannel:1,blockedSenders:[sender]}),d=participant(4n,{radioChannel:1});
+    router.replace(1n,[a,b,c,d]);
+    const plan=router.plan(sender,"proximity"),frame=router.planFrame(sender,"radio",400);
+    router.replace(2n,[a,{...b,blockedSenders:[sender]},{...c,blockedSenders:[]},d]);
+    assert.deepEqual(ids(plan.consume()),[4n]);
+    assert.deepEqual(frame.consume(),{recipients:[{id:4n,generation:1n}],accountedBytes:400,outcome:"admitted"});
+    assert.equal(router.frameBudgetStats().accountedBytes,400);
+    assert.deepEqual(ids(router.route(sender,"radio")),[3n,4n]);
 });

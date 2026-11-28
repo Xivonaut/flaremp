@@ -10,6 +10,8 @@ Optional third/fourth constructor arguments cap admitted plans per sender (1–8
 
 `planFrame(boundSender, mode, encodedBytes)` wraps one admitted recipient plan and accounts a trusted encoded-size observation of 1–1,200 bytes. `consume()` revalidates recipients, charges their count times size against the current revision's fixed fanout budget (optional fifth constructor argument, 1–262,144 bytes), and returns an empty result if the whole fanout exceeds remaining budget. Repeated consume never charges again. `frameBudgetStats()` exposes accounted bytes and admitted/denied frame counts. New accepted snapshots reset accounting; stale/invalid ones do not. The budget models only local synthetic encoded payload copies, not packet headers, retransmissions, actual traffic or fairness; the future transport must derive size from actual encoding, not trust client-supplied metadata.
 
+Optional `blockedSenders` is a trusted recipient-side policy of at most 16 distinct sender IDs with exact nonzero generations. Self references, duplicate IDs and invalid identities are rejected atomically. The list and identity pairs are copied; a match excludes that sender before proximity/radio ranking or phone selection. This is directional: a block on B does not mute B towards A. Older generations do not block newer generations automatically; the trusted owner must supply any updated policy. Pending plans respect newly applied blocks and cannot add newly unblocked recipients; fanout accounting charges only retained recipients. Persistent account-level preferences and real moderation remain planned.
+
 Local verification (Node 24):
 
 ```sh

@@ -311,6 +311,10 @@ flowchart TD
 
 **Decision:** wrap one bounded recipient plan with a trusted encoded-size observation, charge all currently authorized recipients at one-use consumption against current revision's fixed byte cap, refuse whole over-budget fanout. Invalid sizes reject before work allocation; no actual media retained. **Acceptance:** exact cost/boundary, atomic refusal, repeated consumption, invalid snapshot preserves charge, revalidation changes cost, new revision reset, 128-participant original profile. **Consequences:** local logical payload-byte model only, no actual audio, media transport, packet overhead, time-based rate control, fairness or production admission.
 
+## ADR-073 — Bounded local recipient-side voice block policy
+
+**Decision:** accept an optional trusted per-recipient list of at most 16 distinct sender IDs with exact nonzero generations, copy it during atomic snapshot replacement, and exclude matches before ranking/capping in every voice mode. The existing one-use revalidation intersects original and current selections, including blocks, before byte accounting. **Acceptance:** all modes, directionality, generation scope, copied input, invalid list atomicity, maximum size, block/unblock during pending plans, exact fanout charge and original 128-participant profile. **Consequences:** synthetic session-scoped metadata only; no durable account-level preferences, remote moderation, authentication or actual media delivery.
+
 ## Performance targets (not fully verified)
 
 128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.

@@ -509,3 +509,7 @@ Both original 128-participant layouts admitted 1,024 plans in one revision (8 pe
 ### 2026-11-27 — Local voice fanout accounting
 
 Both original 128-participant layouts submitted 128 synthetic radio frame plans, each 400 logical encoded payload bytes and seven eligible recipients. Under the 262,144-byte revision cap the first 93 fanouts accounted 260,400 bytes, remaining 35 refused entirely. This is a deterministic logical count, not measured wire bandwidth, packet delivery or audio encoding.
+
+### 2026-11-28 — Local voice recipient block policy
+
+Both original 128-participant layouts with one paired-phone sender blocked per recipient produced 768 radio recipient pairs (six per sender) and zero phone pairs. Three dedicated regressions also verify generation scope, pre-cap exclusion, atomic list validation, copied metadata and revalidation before fanout accounting. Linux Node 24.22.3: 143 passed, two native-only skipped, zero failures. Counts are local synthetic routing observations, not actual audio delivery or network measurements.

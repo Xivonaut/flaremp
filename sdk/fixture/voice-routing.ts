@@ -1,6 +1,7 @@
 /** Original data-only local voice recipient model. No audio, network or game integration. */
 export const MAX_VOICE_PARTICIPANTS=128;
 export const MAX_VOICE_RECIPIENTS=32;
+export const MAX_VOICE_BLOCKED_SENDERS=16;
 export const MAX_VOICE_PLANS_PER_SENDER=8;
 export const MAX_VOICE_PLANS_PER_REVISION=1024;
 export const MAX_VOICE_FRAME_BYTES=1200;
@@ -14,6 +15,8 @@ export interface VoiceParticipant extends VoiceIdentity {
     readonly canSpeak:boolean;readonly canListen:boolean;
     readonly radioChannel?:number;
     readonly phonePeer?:VoiceIdentity;
+    /** Trusted recipient-side policy for exact current synthetic sender generations. */
+    readonly blockedSenders?:readonly VoiceIdentity[];
 }
 export type VoiceMode="proximity"|"radio"|"phone";
 export interface LocalVoiceRecipientPlan {
@@ -63,9 +66,19 @@ export class LocalVoiceRouter {
                 typeof p.canSpeak!=="boolean"||typeof p.canListen!=="boolean"||
                 (p.radioChannel!==undefined&&(!u32(p.radioChannel)||p.radioChannel===0||p.radioChannel>4096))||
                 (p.phonePeer!==undefined&&(!identity(p.phonePeer)||p.phonePeer.id===p.id))) throw new Error("local voice participant rejected");
+            const blocked:VoiceIdentity[]=[];
+            const blockedIds=new Set<bigint>();
+            if(p.blockedSenders!==undefined) {
+                if(!Array.isArray(p.blockedSenders)||p.blockedSenders.length>MAX_VOICE_BLOCKED_SENDERS) throw new Error("local voice block policy rejected");
+                for(const b of p.blockedSenders) {
+                    if(!identity(b)||b.id===p.id||blockedIds.has(b.id)) throw new Error("local voice block policy rejected");
+                    blockedIds.add(b.id);blocked.push(Object.freeze({id:b.id,generation:b.generation}));
+                }
+            }
             next.set(p.id,Object.freeze({id:p.id,generation:p.generation,dimension:p.dimension,x:p.x,y:p.y,z:p.z,
                 canSpeak:p.canSpeak,canListen:p.canListen,radioChannel:p.radioChannel,
-                phonePeer:p.phonePeer?Object.freeze({id:p.phonePeer.id,generation:p.phonePeer.generation}):undefined}));
+                phonePeer:p.phonePeer?Object.freeze({id:p.phonePeer.id,generation:p.phonePeer.generation}):undefined,
+                blockedSenders:Object.freeze(blocked)}));
         }
         this.#participants=next;this.#revision=revision;
         this.#planCounts.clear();this.#budget={admitted:0,senderDenied:0,revisionDenied:0,identityDenied:0};
@@ -78,7 +91,7 @@ export class LocalVoiceRouter {
         if(!actor||!equal(actor,sender)||!actor.canSpeak) return Object.freeze([]);
         const eligible:{participant:VoiceParticipant;distance:number}[]=[];
         for(const p of this.#participants.values()) {
-            if(p.id===actor.id||!p.canListen) continue;
+            if(p.id===actor.id||!p.canListen||p.blockedSenders?.some(b=>equal(b,actor))) continue;
             const distance=(p.x-actor.x)**2+(p.y-actor.y)**2+(p.z-actor.z)**2;
             const allowed=mode==="proximity"?p.dimension===actor.dimension&&distance<=this.#radiusSquared:
                 mode==="radio"?actor.radioChannel!==undefined&&p.radioChannel===actor.radioChannel:
