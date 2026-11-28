@@ -71,11 +71,29 @@ pub struct ClientReplica {
     selected_at: BTreeMap<EntityId, u64>,
 }
 
-type Rows<'world> = BTreeMap<(u32, i32), BTreeMap<i32, Vec<&'world Entity>>>;
+// Three contiguous buffers instead of a tree and one Vec allocation per cell.
+// Each entry carries its cell key only to build the sorted index; ranges are
+// immutable and borrow the same authoritative world for the entire tick.
+struct SpatialEntry<'world> {
+    key: (u32, i32, i32),
+    entity: &'world Entity,
+}
+
+struct SpatialCell {
+    y: i32,
+    entries: std::ops::Range<usize>,
+}
+
+struct SpatialRow {
+    key: (u32, i32),
+    cells: std::ops::Range<usize>,
+}
 
 pub struct SpatialIndex<'world> {
     world: &'world World,
-    rows: Rows<'world>,
+    entries: Vec<SpatialEntry<'world>>,
+    cells: Vec<SpatialCell>,
+    rows: Vec<SpatialRow>,
 }
 
 fn cell(entity: &Entity) -> (u32, i32, i32) {
@@ -100,16 +118,50 @@ fn axis_gap(position: f32, index: i32) -> f32 {
 
 impl<'world> SpatialIndex<'world> {
     pub fn build(world: &'world World) -> Self {
-        let mut rows = Rows::new();
-        for entity in world.entities().values() {
-            let (dimension, x, y) = cell(entity);
-            rows.entry((dimension, x))
-                .or_default()
-                .entry(y)
-                .or_default()
-                .push(entity);
+        let mut entries: Vec<_> = world
+            .entities()
+            .values()
+            .map(|entity| SpatialEntry {
+                key: cell(entity),
+                entity,
+            })
+            .collect();
+        // Within a cell the traversal order is irrelevant: candidate selection
+        // has a total identity tie-breaker and prunes only strict distance bounds.
+        // Sorting only cell keys also avoids comparing IDs for dense equal keys.
+        entries.sort_unstable_by_key(|entry| entry.key);
+        let mut cell_count = usize::from(!entries.is_empty());
+        let mut row_count = cell_count;
+        for pair in entries.windows(2) {
+            let a = pair[0].key;
+            let b = pair[1].key;
+            cell_count += usize::from(a != b);
+            row_count += usize::from((a.0, a.1) != (b.0, b.1));
         }
-        Self { world, rows }
+        let mut cells: Vec<SpatialCell> = Vec::with_capacity(cell_count);
+        let mut rows: Vec<SpatialRow> = Vec::with_capacity(row_count);
+        for (i, entry) in entries.iter().enumerate() {
+            let (dimension, x, y) = entry.key;
+            let key = (dimension, x);
+            let new_row = rows.last().is_none_or(|row| row.key != key);
+            if new_row {
+                rows.push(SpatialRow {
+                    key,
+                    cells: cells.len()..cells.len(),
+                });
+            }
+            if new_row || cells.last().is_none_or(|cell| cell.y != y) {
+                cells.push(SpatialCell { y, entries: i..i });
+                rows.last_mut().expect("row exists").cells.end = cells.len();
+            }
+            cells.last_mut().expect("cell exists").entries.end = i + 1;
+        }
+        Self {
+            world,
+            entries,
+            cells,
+            rows,
+        }
     }
 
     fn relevant(&self, observer: &Entity, visible: &BTreeSet<EntityId>) -> State {
@@ -120,16 +172,22 @@ impl<'world> SpatialIndex<'world> {
         // Enumerate occupied rows/cells only. Their 2D lower bounds are conservative
         // for the original 3D distance, including negative coordinates and cell edges.
         let mut nearby = Vec::new();
-        for (&(_, cx), row) in self
+        let row_start = self
             .rows
-            .range((dimension, x - QUERY_SPAN)..=(dimension, x + QUERY_SPAN))
-        {
-            let dx = axis_gap(observer.position.x, cx);
-            for (&cy, entities) in row.range(y - QUERY_SPAN..=y + QUERY_SPAN) {
-                let dy = axis_gap(observer.position.y, cy);
+            .partition_point(|row| row.key < (dimension, x - QUERY_SPAN));
+        let row_end = self
+            .rows
+            .partition_point(|row| row.key <= (dimension, x + QUERY_SPAN));
+        for row in &self.rows[row_start..row_end] {
+            let dx = axis_gap(observer.position.x, row.key.1);
+            let cells = &self.cells[row.cells.clone()];
+            let cell_start = cells.partition_point(|cell| cell.y < y - QUERY_SPAN);
+            let cell_end = cells.partition_point(|cell| cell.y <= y + QUERY_SPAN);
+            for cell in &cells[cell_start..cell_end] {
+                let dy = axis_gap(observer.position.y, cell.y);
                 let lower = dx * dx + dy * dy;
                 if lower <= exit_squared {
-                    nearby.push((lower, entities));
+                    nearby.push((lower, &self.entries[cell.entries.clone()]));
                 }
             }
         }
@@ -147,7 +205,8 @@ impl<'world> SpatialIndex<'world> {
             if lower > cutoff {
                 break;
             }
-            for &entity in entities {
+            for entry in entities {
+                let entity = entry.entity;
                 let distance = observer.position.distance_squared(entity.position);
                 if distance <= cutoff
                     && (distance <= enter_squared
@@ -802,6 +861,84 @@ mod spatial_tests {
                 position,
             )
             .unwrap()
+    }
+
+    #[test]
+    fn flat_index_ranges_are_exact_disjoint_and_bounded_for_sparse_capacity() {
+        let empty = World::default();
+        let index = SpatialIndex::build(&empty);
+        assert!(index.entries.is_empty() && index.cells.is_empty() && index.rows.is_empty());
+        let mut world = World::default();
+        let observer = join(&mut world, 1, 0, Vec3::default());
+        for i in 1..MAX_ENTITIES {
+            let x = (i % 100) as f32 * 32.0;
+            let y = (i / 100) as f32 * 32.0;
+            world
+                .spawn_object((i % 3) as u32, Vec3::new(x, y, 0.0))
+                .unwrap();
+        }
+        let index = SpatialIndex::build(&world);
+        assert_eq!(index.entries.len(), MAX_ENTITIES);
+        assert_eq!(index.cells.len(), MAX_ENTITIES);
+        assert!(index.rows.len() <= index.cells.len());
+        assert!(index.rows.windows(2).all(|r| r[0].key < r[1].key));
+        let mut next_cell = 0;
+        let mut next_entry = 0;
+        for row in &index.rows {
+            assert_eq!(row.cells.start, next_cell);
+            assert!(!row.cells.is_empty());
+            let cells = &index.cells[row.cells.clone()];
+            assert!(cells.windows(2).all(|c| c[0].y < c[1].y));
+            for cell in cells {
+                assert_eq!(cell.entries.start, next_entry);
+                assert!(!cell.entries.is_empty());
+                let entries = &index.entries[cell.entries.clone()];
+                for e in entries {
+                    assert_eq!(e.key, (row.key.0, row.key.1, cell.y));
+                    assert!(std::ptr::eq(e.entity, &world.entities()[&e.entity.id]));
+                }
+                next_entry = cell.entries.end;
+            }
+            next_cell = row.cells.end;
+        }
+        assert_eq!(next_entry, index.entries.len());
+        assert_eq!(next_cell, index.cells.len());
+        let observer = world.entities()[&world.session(observer).unwrap().entity];
+        assert_eq!(
+            index.relevant(&observer, &BTreeSet::new()),
+            reference(&world, observer, &BTreeSet::new())
+        );
+    }
+
+    #[test]
+    fn flat_index_groups_dense_cells_and_separates_identical_coordinates_across_dimensions() {
+        let mut world = World::default();
+        let mut sessions = Vec::new();
+        for dim in [0, 1, 9, u32::MAX] {
+            let observer = join(
+                &mut world,
+                u64::from(dim) + 1,
+                dim,
+                Vec3::new(-16.0, -16.0, 0.0),
+            );
+            sessions.push(observer);
+            for _ in 0..600 {
+                world
+                    .spawn_object(dim, Vec3::new(-16.0, -16.0, 0.0))
+                    .unwrap();
+            }
+        }
+        let index = SpatialIndex::build(&world);
+        assert_eq!(index.rows.len(), 4);
+        assert_eq!(index.cells.len(), 4);
+        assert!(index.cells.iter().all(|cell| cell.entries.len() == 601));
+        for s in sessions {
+            let observer = world.entities()[&world.session(s).unwrap().entity];
+            let actual = index.relevant(&observer, &BTreeSet::new());
+            assert_eq!(actual, reference(&world, observer, &BTreeSet::new()));
+            assert_eq!(actual.len(), MAX_VISIBLE);
+            assert!(actual.values().all(|e| e.dimension == observer.dimension));
+        }
     }
 
     #[test]

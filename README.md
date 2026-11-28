@@ -112,7 +112,7 @@ Adaptive replication preserves confirmed and already advertised state, prioritiz
 
 Candidate accounting reuses the prior state from the sorted diff and computes each independent byte adjustment once. If all positive byte adjustments fit, every eligible change is admitted without sorting; if positive adjustments are uniform and exceed the budget, partial selection retains exactly the best fitting candidates. Mixed adjustments retain the full priority pass, including the rule that an earlier rejected candidate is not retried after a later refund. A reference-sort oracle verifies identical selected state and fairness metadata.
 
-The exact fine-cell spatial index prunes distant cells without changing visibility, hysteresis or the 512-entity priority cap. The local host profile reports P50/P95/P99 for command processing, simulation, index construction and replication individually; ordinary ticks do not sample those phase clocks.
+The exact fine-cell spatial index uses contiguous sorted entity entries and disjoint row/cell ranges rather than allocating a separate vector per cell. Binary-search range selection and conservative cell pruning preserve visibility, dimensions, hysteresis and the 512-entity priority cap. The local host profile reports P50/P95/P99 for command processing, simulation, index construction and replication individually; ordinary ticks do not sample those phase clocks.
 
 For wall-clock pacing and actual concurrent local consumer behavior, run:
 

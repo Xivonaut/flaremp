@@ -663,3 +663,40 @@ Final paired sequence old `58a9fe9` / candidate / candidate / old, `host_profile
 Identical across all four runs: distributed 39,899 upserts/0 removals/128 full frames, 2,418,275 downstream encoded bytes, max delta/full 112/287; clustered 1,521,883 upserts/98,118 removals/128 full frames, 40,252,819 downstream encoded bytes, max delta/full 1,020/12,837. Both upstream 1,536,000 bytes and zero host backpressure. Thus the logical output counts and caps match; the unit oracle additionally compares exact selected entities and ages, rather than inferring equivalence from totals alone. Candidate process CPU lies between the old repetitions, and dense P99 remains above 25 ms. No reliable measured speedup, stable timing or production/network acceptance; keep eager default and investigate shared-host stalls and dense state construction before further policy tuning.
 
 The final budgeted `pressure_profile 120 1024` retained exactly the prior skip/apply/recovery counts and identical downstream totals: 1,102,470 distributed / 29,574,962 clustered bytes, 1,376 / 1,403 full frames, tick 121 at all clients. Work P99 upper bound 5.6/21.7 ms; replication P99 upper bound 2.5/20.0 ms. Local fresh Rust 1.85.1 and Node 24.22.3: 184 Rust and 184 strict Node tests passed with zero skips/failures; fmt, Clippy, check, release and all 24 native/19 Node smoke checks passed. Windows/CI remains independent.
+
+### 2026-11-28 — Contiguous spatial index ranges and paired capacity evidence
+
+The index build uses bounded sorted entries and exactly counted cell/row ranges, no per-cell entity-vector allocation. Two additional tests verify disjoint coverage for 10,000 sparse cells and dense same-position dimension separation including `u32::MAX`; the existing full-scan oracle covers moving observers, hysteresis, negative/world-edge coordinates, exact ties and 3D bounds. The first prototype sorted by cell and ID: dense eager index P50 651/705 µs versus old 315/317 µs. Because the existing total priority already resolves identity ties, the final build sorts only by cell key. No change to accepted view.
+
+Final paired unpaced `host_profile 300` (eager) and `host_profile 300 1024` at 128 players/10,000 entities, old `a432213` vs final candidate, Linux x86_64 shared host, Rust 1.85.1. CPU = child user+system time across both layouts; RSS = per-child `RUSAGE_CHILDREN.ru_maxrss` from a fresh measurement process (not per-layout, not isolated index allocations). Quantiles are measured wall-clock microseconds; no transport or pacing in this profile.
+
+| Policy/run | Process CPU ms | Peak RSS KiB | Distributed work P50/P95/P99 µs | Clustered work P50/P95/P99 µs |
+|---|---:|---:|---:|---:|
+| Eager old A | 3,733.250 | 10,092 | 1,752 / 4,731 / 7,066 | 9,443 / 12,384 / 21,164 |
+| Eager new A | 3,431.397 | 10,220 | 768 / 1,168 / 1,974 | 9,896 / 11,692 / 20,941 |
+| Eager new B | 3,633.136 | 10,244 | 805 / 1,941 / 2,527 | 10,256 / 11,948 / 24,373 |
+| Eager old B | 3,645.255 | 10,100 | 1,737 / 2,377 / 2,884 | 9,471 / 11,334 / 19,275 |
+| 1024 old | 5,601.943 | 14,836 | 1,834 / 2,567 / 3,708 | 15,561 / 20,723 / 28,757 |
+| 1024 new | 5,399.505 | 15,084 | 841 / 1,123 / 1,348 | 15,577 / 23,643 / 38,715 |
+
+| Policy/run | Distributed index P50/P95/P99 µs | Clustered index P50/P95/P99 µs |
+|---|---:|---:|
+| Eager old A | 1,193 / 2,230 / 4,922 | 311 / 558 / 865 |
+| Eager new A | 499 / 787 / 1,724 | 266 / 442 / 966 |
+| Eager new B | 508 / 957 / 1,105 | 296 / 452 / 771 |
+| Eager old B | 1,185 / 1,624 / 1,852 | 314 / 485 / 805 |
+| 1024 old | 1,209 / 1,709 / 2,261 | 348 / 618 / 832 |
+| 1024 new | 494 / 696 / 1,021 | 316 / 498 / 758 |
+
+All runs preserved upstream 1,536,000 bytes, zero backpressure, distributed 39,899 upserts/0 removals/128 full frames, 2,418,275 downstream bytes, max delta/full 112/287. Eager clustered 2,085,679 upserts/98,118 removals/128 full, 54,347,719 downstream bytes, max delta/full 2,211/12,837; 1024 clustered 1,521,883 upserts/98,118 removals/128 full, 40,252,819 downstream bytes, max delta/full 1,020/12,837. New distributed median index time is about 57–59% lower in these paired runs, but clustered work/tails and process RSS are not uniformly improved. This is shared-host evidence only; production timing target remains unaccepted.
+
+Fresh concurrent `paced_profile 300 eager --phases` and `300 1024 --phases`, same 128/10k capacity, no checkpoints; fixed-bin upper bounds (µs), not exact quantiles. Zero host/ingress backpressure, skips, missing baselines and stale received frames in all four layouts. All 128 clients have a view; eager and budgeted distributed/eager dense had some final queued frames unobserved by shutdown.
+
+| Policy/layout | Work P50/P95/P99 µs ≤ | Work max µs | Index P99 ≤ | Replication P99 ≤ | ≥25 ms work | Overruns | Applied/full | Downstream bytes |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Eager/distributed | 1,400 / 2,200 / 3,700 | 19,341 | 1,900 | 1,600 | 0 | 1 | 38,392/128 | 2,417,779 |
+| Eager/clustered | 10,700 / 14,600 / 30,400 | 41,057 | 900 | 27,600 | 6 | 1 | 38,390/144 | 54,528,500 |
+| 1024/distributed | 1,100 / 2,500 / 6,500 | 9,228 | 3,100 | 2,400 | 0 | 1 | 38,293/128 | 2,411,641 |
+| 1024/clustered | 19,600 / 23,000 / 26,500 | 46,535 | 900 | 25,300 | 5 | 1 | 38,400/130 | 40,280,794 |
+
+Upstream bytes 1,538,752/1,538,552/1,534,792/1,539,072; six closed submissions in eager clustered only. Distributed start-lateness maxima 84.114/52.212 ms caused overruns despite sub-25-ms maximum work. Clustered worst ticks contained 39.896/45.642 ms replication wall time. No per-frame latency observations in summary mode; these are encoded payload bytes, not actual network throughput. Dedicated host, longer verification and stable target remain pending. Fresh Linux Rust 1.85.1/Node 24.22.3: 186 Rust and 184 strict Node passed with no failures/skips, format, Clippy, check, release build and all 24 native/19 Node smoke commands passed.
