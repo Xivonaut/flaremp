@@ -94,6 +94,7 @@
   #status .signed-bundle{padding:10px}
   #status .voice-story>.voice-fanout,#status .voice-story>.voice-budget,#status .voice-story>.voice-plan{padding:10px}
   #status .voice-story>.voice-block{padding:10px}
+  #status .voice-story>.voice-rotation{padding:10px}
   #status .voice-story .capacity-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-block:10px}
   #status .voice-story .capacity-controls .control{width:100%;min-height:44px;line-height:1.4;text-align:left;padding:10px 12px;overflow-wrap:anywhere}
   #status .voice-story .capacity-controls .control:focus-visible{outline-offset:2px}
