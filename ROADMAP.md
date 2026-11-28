@@ -246,6 +246,8 @@ The real fixed-rate scheduler now supports an optional phase summary with fixed 
 
 ### Local snapshot reservation and deterministic pressure profile (M04/M05; code)
 
+Historical recovery contract: automatic resync after a pre-generation skip is superseded by ADR-095 below; all counts in this entry describe the original behavior.
+
 The single host producer now reserves capacity before constructing a per-peer snapshot, while the owning endpoint releases after actual dequeue. Full output avoids snapshot generation and increments `replication_skipped` (a subset of backpressure), preserving conservative resync/full recovery; old full endpoints cannot consume replacement slots. Three additional native tests passed (181 Rust and 184 strict Node tests, zero failed/skipped); concurrent reservations/dequeues, slow/fast peer isolation, skipped/queued ACK rejection, resume and paced counters tested. Format, Clippy, all-target check, fresh release, 24 native and 19 Node smoke commands passed. A new deterministic 128-player/10,000-entity pressure fixture (32 slow peers; 120 measured ticks plus one settlement) skipped exactly 2,528 constructions per layout/policy, applied all 12,960 sent frames, verified 640 recovery full frames and reached tick 121 at all peers. Four concurrent 300-tick repeats had zero host pressure/skips; this cannot establish a timing speedup, and 1024-byte-budget clustered P99 upper bound 51.9 ms still misses target. Previous exact-head CI run 46163375915 failed. Keyframe volume, distributed index spikes, budgeted dense workload and dedicated-hardware soak remain open; no network/production acceptance.
 
 ### Exact adaptive candidate selection fast paths (M04/M05; code)
@@ -275,6 +277,14 @@ Removed the duplicate visibility tree; the latest outstanding state or confirmed
 Fresh Linux Rust 1.85.1 and Node 24.22.3: 189 Rust and 184 strict Node tests passed, zero failures/skips; format, Clippy, all-target check, release build and 24 native/19 Node smoke commands passed.
 
 Paced 300-tick repeats: eager dense work P99 18.165 ms, no overruns; budgeted dense 28.031/28.721 ms, four/three overruns. First budgeted run had 4,121 skipped replicas and 2,942 full frames, repeat zero skips and 131 full frames; both above target, cause unproven. Full-capacity virtual impairment (both layouts/policies, 5% periodic loss, 0–250 ms delay) converges 128/128 clients in each, no missing baseline or overflow. Actual transport, stable cadence and total/keyframe budget not accepted.
+
+### Local output-pressure recovery without gratuitous keyframes (M04/M05; code)
+
+The pre-generation full-slot skip no longer invalidates previously enqueued replica state. Acknowledged queued frames remain eligible under ordinary bounded-history and expiry rules; skipped ticks are never ACKable. Explicit resync, actual failed sends, expired/no baseline and mandatory adaptive removals still recover with a complete frame when required. Deterministic 128-player/10,000-entity comparison (32 slow peers, 120 measured ticks plus settle): all 12,960 sent frames applied, 2,528 skips, all 128 views tick 121 in both policies/layouts; each of the 640 first recovery frames is now an exact confirmed delta instead of a full frame. Total dense encoded bytes 31,372,022 → 17,775,928 (eager), 29,574,962 → 21,111,913 (1024); full frame counts 1,376 → 128 and 1,403 → 687 respectively. Remaining adaptive mandatory keyframes, total byte caps, real transport, stable P99 and native CI remain open. Prior exact-head CI run 46189533088 failed all four jobs without recorded steps/logs.
+
+Fresh local Linux Rust 1.85.1 and Node 24.22.3: 191 Rust and 184 strict Node tests passed, zero failures/skips; format, Clippy, all-target check, release build and 24 native/19 Node smoke commands passed.
+
+Paced 300-tick dense work P99 25.094/19.332 ms (eager/1024), two/one overruns, zero pressure/skips; this does not prove stable improvement under paced load. Fresh 5% loss/0–250 ms virtual budgeted capacity run converges 128/128 in both layouts. No production network or stable capacity acceptance.
 
 ## Performance acceptance
 

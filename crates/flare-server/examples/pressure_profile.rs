@@ -55,8 +55,9 @@ fn run(clustered: bool, ticks: usize, policy: Option<ReplicationPolicy>) {
     let mut full = 0;
     let mut bytes = 0;
     let mut recovered = 0;
+    let mut recovered_full = 0;
     let mut slow_queued = 0;
-    let mut reset_pending = false;
+    let mut recovery_pending = false;
     let mut recovery_tick = None;
     // Last iteration drains the final current view after all prior queued frames were consumed.
     for tick in 1..=ticks + 1 {
@@ -84,12 +85,12 @@ fn run(clustered: bool, ticks: usize, policy: Option<ReplicationPolicy>) {
         assert_eq!(report.backpressure, expected);
         assert_eq!(report.sent + report.replication_skipped, MAX_PLAYERS);
         if expected > 0 {
-            reset_pending = true;
+            recovery_pending = true;
         } else {
             slow_queued += 1;
-            if reset_pending {
+            if recovery_pending {
                 recovery_tick = Some(tick as u64);
-                reset_pending = false;
+                recovery_pending = false;
             }
         }
         skipped += report.replication_skipped;
@@ -107,12 +108,23 @@ fn run(clustered: bool, ticks: usize, policy: Option<ReplicationPolicy>) {
                 let frame = client.try_receive_frame().unwrap();
                 bytes += frame.len();
                 let snapshot = decode_snapshot(&frame).unwrap();
+                let previous_tick = view.latest_tick();
+                if let Some(policy) = policy.filter(|_| snapshot.baseline.is_some()) {
+                    assert!(frame.len() <= policy.delta_bytes());
+                }
                 assert!(view.apply(&snapshot));
                 if i >= SLOW {
                     assert_eq!(snapshot.tick, tick as u64);
                 }
                 if i < SLOW && Some(snapshot.tick) == recovery_tick {
-                    assert!(snapshot.baseline.is_none());
+                    if let Some(base) = snapshot.baseline {
+                        assert_eq!(Some(base), previous_tick);
+                    } else {
+                        // The ordinary adaptive mandatory-state fallback may
+                        // still require a complete frame; eager cannot here.
+                        assert!(policy.is_some());
+                        recovered_full += 1;
+                    }
                     recovered += 1;
                 }
                 full += usize::from(snapshot.baseline.is_none());
@@ -137,7 +149,7 @@ fn run(clustered: bool, ticks: usize, policy: Option<ReplicationPolicy>) {
     } else {
         "distributed"
     };
-    println!("layout={layout} players={MAX_PLAYERS} entities={MAX_ENTITIES} measured_ticks={ticks} settle_ticks=1 slow_peers={SLOW} drain_interval={DRAIN_INTERVAL} sent={sent} applied={applied} skipped={skipped} full={full} verified_recovery_frames={recovered} downstream_encoded_bytes={bytes}");
+    println!("layout={layout} players={MAX_PLAYERS} entities={MAX_ENTITIES} measured_ticks={ticks} settle_ticks=1 slow_peers={SLOW} drain_interval={DRAIN_INTERVAL} sent={sent} applied={applied} skipped={skipped} full={full} verified_recovery_frames={recovered} recovery_full={recovered_full} recovery_delta={} downstream_encoded_bytes={bytes}", recovered - recovered_full);
     for (name, histogram) in [("work", work), ("replication", replication)] {
         let bound = |percent| match histogram.percentile(percent) {
             Some(Bound::AtMost(d)) => format!("<={}", d.as_micros()),

@@ -255,11 +255,13 @@ fn bounded_command_processing_is_fair_and_rejects_invalid_inputs() {
 }
 
 #[test]
-fn slow_consumer_gets_full_snapshot_after_backpressure() {
+fn slow_consumer_can_resume_from_confirmed_baseline_after_skipped_generation() {
     let mut host = Host::default();
     let client = admit(&mut host, 1);
     host.tick_once().unwrap();
     let initial = client.try_receive().unwrap();
+    let mut view = ClientView::default();
+    assert!(view.apply(&initial));
     client
         .try_submit(Command::Acknowledge(initial.tick))
         .unwrap();
@@ -270,7 +272,9 @@ fn slow_consumer_gets_full_snapshot_after_backpressure() {
     assert_eq!(blocked.backpressure, 1);
     assert_eq!(blocked.replication_skipped, 1);
     for _ in 0..OUTPUT_CAPACITY {
-        assert_eq!(client.try_receive().unwrap().baseline, Some(initial.tick));
+        let queued = client.try_receive().unwrap();
+        assert_eq!(queued.baseline, Some(initial.tick));
+        assert!(view.apply(&queued));
     }
     assert_eq!(client.try_receive(), Err(TryRecvError::Empty));
     client.try_submit(Command::Acknowledge(4)).unwrap();
@@ -278,8 +282,8 @@ fn slow_consumer_gets_full_snapshot_after_backpressure() {
     assert_eq!(report.rejected, 1);
     let recovered = client.try_receive().unwrap();
     assert_eq!(recovered.tick, 5);
-    assert_eq!(recovered.baseline, None);
-    assert!(ClientView::default().apply(&recovered));
+    assert_eq!(recovered.baseline, Some(initial.tick));
+    assert!(view.apply(&recovered));
 }
 
 #[test]
@@ -290,6 +294,8 @@ fn saturated_peer_skips_generation_without_blocking_fast_peer_or_confirming_unse
         let fast = admit(&mut host, 2);
         host.tick_once().unwrap();
         let initial = slow.try_receive().unwrap();
+        let mut slow_view = ClientView::default();
+        assert!(slow_view.apply(&initial));
         let mut fast_view = ClientView::default();
         let first = fast.try_receive().unwrap();
         assert!(fast_view.apply(&first));
@@ -307,27 +313,115 @@ fn saturated_peer_skips_generation_without_blocking_fast_peer_or_confirming_unse
             fast.try_submit(Command::Acknowledge(snapshot.tick))
                 .unwrap();
         }
-        assert_eq!(slow.try_receive().unwrap().tick, 2);
-        assert_eq!(slow.try_receive().unwrap().tick, 3);
+        for tick in 2..=3 {
+            let queued = slow.try_receive().unwrap();
+            assert_eq!(queued.tick, tick);
+            assert!(slow_view.apply(&queued));
+        }
         assert_eq!(slow.try_receive(), Err(TryRecvError::Empty));
-        // Neither queued pre-resync frames nor skipped ticks can establish a baseline now.
+        // A delivered queued frame can be acknowledged, but a skipped tick cannot.
         slow.try_submit(Command::Acknowledge(3)).unwrap();
         slow.try_submit(Command::Acknowledge(10)).unwrap();
         let report = host.tick_once().unwrap();
-        assert_eq!(report.rejected, 2);
+        assert_eq!(report.rejected, 1);
         assert_eq!(report.sent, 2);
         assert_eq!(report.replication_skipped, 0);
         let newest = slow.try_receive().unwrap();
         assert_eq!(newest.tick, 11);
-        assert_eq!(newest.baseline, None);
+        assert_eq!(newest.baseline, Some(3));
         let own = host.world().session(slow.session()).unwrap().entity;
         assert!(newest.upserts.contains(&host.world().entities()[&own]));
-        assert!(ClientView::default().apply(&newest));
+        assert!(slow_view.apply(&newest));
+        assert_eq!(
+            slow_view.entities().unwrap()[&own],
+            host.world().entities()[&own]
+        );
         slow.try_submit(Command::Acknowledge(newest.tick)).unwrap();
         host.tick_once().unwrap();
         let delta = slow.try_receive().unwrap();
         assert_eq!(delta.baseline, Some(newest.tick));
+        assert!(slow_view.apply(&delta));
     }
+}
+
+#[test]
+fn long_pressure_and_explicit_resync_still_require_complete_recovery() {
+    for policy in [None, Some(ReplicationPolicy::default())] {
+        for explicit in [false, true] {
+            let mut host = policy.map_or_else(Host::default, Host::with_replication_policy);
+            let client = admit(&mut host, 1);
+            host.tick_once().unwrap();
+            let initial = client.try_receive().unwrap();
+            client
+                .try_submit(Command::Acknowledge(initial.tick))
+                .unwrap();
+            for _ in 0..OUTPUT_CAPACITY {
+                assert_eq!(host.tick_once().unwrap().sent, 1);
+            }
+            let skip_ticks = if explicit { 1 } else { 40 };
+            for _ in 0..skip_ticks {
+                assert_eq!(host.tick_once().unwrap().replication_skipped, 1);
+            }
+            let mut latest_queued = initial.tick;
+            for _ in 0..OUTPUT_CAPACITY {
+                latest_queued = client.try_receive().unwrap().tick;
+            }
+            if explicit {
+                client.try_submit(Command::Resync).unwrap();
+            }
+            // Even a genuinely delivered old frame cannot enable an expired
+            // baseline; explicit resync invalidates all previously sent ACKs.
+            client
+                .try_submit(Command::Acknowledge(latest_queued))
+                .unwrap();
+            let report = host.tick_once().unwrap();
+            assert_eq!(report.rejected, usize::from(explicit));
+            let recovery = client.try_receive().unwrap();
+            assert_eq!(recovery.baseline, None);
+            assert!(ClientView::default().apply(&recovery));
+            client
+                .try_submit(Command::Acknowledge(recovery.tick))
+                .unwrap();
+            host.tick_once().unwrap();
+            assert_eq!(client.try_receive().unwrap().baseline, Some(recovery.tick));
+        }
+    }
+}
+
+#[test]
+fn pressure_recovery_still_uses_full_frame_when_mandatory_removals_exceed_budget() {
+    let mut host = Host::with_replication_policy(ReplicationPolicy::new(62).unwrap());
+    let client = admit(&mut host, 1);
+    let objects: Vec<_> = (0..8)
+        .map(|_| host.spawn_fixture_object(0, Vec3::default()).unwrap())
+        .collect();
+    let mut view = ClientView::default();
+    host.tick_once().unwrap();
+    let initial = client.try_receive().unwrap();
+    assert!(view.apply(&initial));
+    client
+        .try_submit(Command::Acknowledge(initial.tick))
+        .unwrap();
+    for _ in 0..OUTPUT_CAPACITY {
+        assert_eq!(host.tick_once().unwrap().sent, 1);
+    }
+    assert_eq!(host.tick_once().unwrap().replication_skipped, 1);
+    for _ in 0..OUTPUT_CAPACITY {
+        let queued = client.try_receive().unwrap();
+        assert!(view.apply(&queued));
+        client
+            .try_submit(Command::Acknowledge(queued.tick))
+            .unwrap();
+    }
+    for object in objects {
+        host.despawn_fixture_non_player(object).unwrap();
+    }
+    let report = host.tick_once().unwrap();
+    assert_eq!(report.rejected, 0);
+    let recovery = client.try_receive().unwrap();
+    assert_eq!(recovery.baseline, None);
+    assert!(view.apply(&recovery));
+    assert_eq!(view.entities().unwrap().len(), 1);
 }
 
 #[test]

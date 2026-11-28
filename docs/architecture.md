@@ -381,6 +381,8 @@ flowchart TD
 
 ## ADR-090 — Reserve bounded local snapshot output before work
 
+Historical decision: ADR-095 supersedes only the automatic resync-on-pre-generation-skip portion below.
+
 **Decision:** pair the existing fixed capacity snapshot channel with a private atomic count of reserved/queued slots, owned by the one host producer and one consumer. Reserve before any per-peer snapshot construction, release on actual dequeue or failed send; if full, count backpressure plus `replication_skipped` and preserve conservative resync, without generating state for the skipped tick. Fresh attach/resume creates independent slots. No full wait, replacement of queued frames, client-controlled credits or transport changes. **Acceptance:** saturated versus fast peer isolation under both replication policies, skipped/old ACK rejection, newest full then confirmed delta recovery, old full endpoint replacement, paced aggregate counts and concurrent dequeue/reservation accounting, fresh full-suite verification and measured capacity comparison. **Consequences:** directly avoids wasted per-peer computation during local pressure; may conservatively skip on concurrent dequeue; shared-host timings, keyframe churn and transport-level byte budget remain separate evidence/gates.
 
 ## ADR-091 — Exact adaptive candidate partition and additive budget accounting
@@ -398,6 +400,10 @@ flowchart TD
 ## ADR-094 — Derive hysteresis from the latest advertised replica
 
 **Decision:** remove the duplicate per-peer visibility tree. The most recent advertised membership is exactly the back of the outstanding sent queue, or the confirmed state if the queue is empty after ACK. Use binary search of that immutable state only in the exit-only distance band; do not use the confirmed delta baseline when a newer outstanding state exists. Keep baseline expiry separate from membership and clear both on resync. **Acceptance:** map/full-scan spatial oracle, delayed ACK and expiry with newly entered member, capacity eviction with old ACK still retained, both eager and budgeted modes; paired local capacity measurements. **Consequences:** removes redundant allocation and reconstruction, but may shift hysteresis lookup costs; no policy/wire changes or guaranteed speedup.
+
+## ADR-095 — Preserve ACKable state when local output generation is skipped
+
+**Decision:** supersede only the automatic resync-on-reservation-failure rule of ADR-090. A full local FIFO before construction generates no snapshot, therefore discards no frame or baseline. Preserve the bounded sent/confirmed states and latest-advertised membership. ACKs of actual retained states remain valid; absent ticks cannot be acknowledged. Real send failure after construction still clears state, explicit resync/reattach remain independent, and ordinary age expiry or mandatory byte-budget fallback still produces a full view. **Acceptance:** short pressure with old and newly acknowledged queued baselines, impossible/skipped ACK rejection, fast-peer isolation, long pressure with expired ACK, explicit resync and mandatory removal fallback, deterministic 32-slow-peer comparison with all views current and delta cap enforced. **Consequences:** avoids gratuitous keyframes after congestion without raising queues or changing the protocol; only the original local FIFO contract is established. Global bandwidth/keyframe pacing, real transport and stable tick target remain open.
 
 ## Performance targets (not fully verified)
 

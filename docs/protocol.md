@@ -20,7 +20,7 @@ All integers and IEEE-754 `f32` values use little-endian order. A complete frame
 | Client → host | 3 | Resync request, empty payload; total 8 bytes |
 | Host → client | 4 | Snapshot prefix and bounded entity lists (below) |
 
-No client command carries an account, entity, connection or target session ID. The trusted local endpoint binds it to its own session before submitting it to the world writer. Input sequence must be nonzero; axes must be finite and within [-1, 1]. Freshness and authoritative movement are still checked by the world. ACKs must reference actual retained snapshots; resync clears the replica baseline.
+No client command carries an account, entity, connection or target session ID. The trusted local endpoint binds it to its own session before submitting it to the world writer. Input sequence must be nonzero; axes must be finite and within [-1, 1]. Freshness and authoritative movement are still checked by the world. ACKs must reference actual retained snapshots; resync clears the replica baseline. Local pre-generation output skips have no ACKable tick and do not invalidate already enqueued frames; baseline expiry and mandatory byte limits still apply to the next snapshot. This is not a guarantee for a lossy transport.
 
 ## Snapshot payload
 

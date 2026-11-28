@@ -766,3 +766,31 @@ Rebuilt candidate `paced_profile 300 eager` and two `300 1024` repetitions, 128/
 The dense budgeted A run experienced substantial output pressure, independently counted as 4,121 skips and recovery keyframes with greater encoded traffic; B did not reproduce that pressure, but both dense budgeted P99 values exceed target. Mean tick-start Hz 30.000/30.000/29.715/29.265/29.871/29.666; upstream 1,533,952/1,534,352/1,533,952/1,374,232/1,533,952/1,538,832 bytes respectively. Do not infer cause from shared-host wall time; stable cadence and total/keyframe throughput remain open. Eager remains default.
 
 Fresh `impairment_profile 128 10000 120` and `120 1024`: four original virtual runs (two policies/two layouts), 180 virtual ticks each. All 128 clients converge; periodic 5% loss/0–250 ms delay, duplicates/reordering: upstream 25,045 offered/1,254 lost, downstream 23,040 offered/1,152 lost; each 9,685 applied/12,299 stale, no missing baseline, resync, overflow or backpressure; applied virtual latency P50/P95/P99 0/66,667/133,333 µs. Not actual network latency or production impairment acceptance.
+
+### 2026-11-28 — Preserve local confirmed state under pre-generation pressure
+
+ADR-095 removes automatic resync only when reservation fails before snapshot construction; local FIFO previously queued frames are not discarded. Updated host tests verify exact old/queued baseline recovery, impossible skipped ACK rejection, fast-peer isolation, long pressure or explicit resync requiring full recovery, and mandatory-removal fallback. The pressure profiler classifies recovery frames, validates actual acknowledged base for deltas and applies every frame with the existing client view.
+
+Paired `pressure_profile 120 eager` and `120 1024`, previous `374a361` versus candidate, Linux x86_64 shared host, Rust 1.85.1. 128 synthetic players/10,000 entities, 32 slow consumers (drain every six ticks), 96 fast consumers, 120 measured + one settle tick, unpaced. All eight layout runs have precisely 12,960 sent and applied, 2,528 pre-generation skips, 640 verified first recovery frames, all 128 views at tick 121. Work/replication quantiles are fixed histogram upper bounds in µs.
+
+| Policy/layout | Full frames old/new | First recovery full→delta | Downstream bytes old/new | Work P50/P95/P99 old | Work P50/P95/P99 new |
+|---|---:|---:|---:|---:|---:|
+| Eager distributed | 1,376 / 128 | 640 → 640 | 1,102,470 / 835,470 | 800 / 1,400 / 1,700 | 800 / 1,200 / 1,500 |
+| Eager clustered | 1,376 / 128 | 640 → 640 | 31,372,022 / 17,775,928 | 5,300 / 10,500 / 11,100 | 5,400 / 7,900 / 10,200 |
+| 1024 distributed | 1,376 / 128 | 640 → 640 | 1,102,470 / 835,470 | 900 / 1,300 / 2,300 | 800 / 1,100 / 1,400 |
+| 1024 clustered | 1,403 / 687 | 640 → 640 | 29,574,962 / 21,111,913 | 7,300 / 16,100 / 18,700 | 6,700 / 10,300 / 11,300 |
+
+All 640 first recovery frames per candidate layout are deltas against the actual last applied/acknowledged view, zero recovery full; other mandatory adaptive keyframes remain. Dense encoded byte reductions 43.34% eager, 28.62% budgeted (distributed 24.22% both). Eager process CPU across both layouts 1,677.709→1,485.713 ms; peak child RSS 172,492→169,828 KiB; budgeted CPU 2,026.002→1,657.761 ms and peak RSS 173,940→174,028 KiB (`RUSAGE_CHILDREN`, includes reconstructed client histories). Dense replication P99 bound eager 10,000→9,800 µs, budgeted 16,400→10,500 µs. One paired measurement per mode, not a stable CPU/RSS/latency acceptance or network bandwidth claim. The synthetic pressure behavior is a deterministic local FIFO result, not transport delivery/loss proof.
+
+Fresh local Linux Rust 1.85.1/Node 24.22.3: 191 Rust and 184 strict Node tests passed with zero failures/skips; format, Clippy, all-target check, release build and 24 native/19 Node smoke commands passed.
+
+Rebuilt candidate `paced_profile 300 eager` and `300 1024`, same 128/10,000 and concurrent local consumer. Wall-clock quantiles in µs; no socket/renderer. All 128 clients observed a view in each run, zero host/ingress pressure, skips, missing or stale snapshots; shutdown may discard the last queued samples.
+
+| Policy/layout | Work P50/P95/P99 | Work max | Tick-start-to-view P50/P95/P99 | Overruns | Applied/full | Downstream bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| Eager distributed | 1,104 / 1,693 / 10,459 | 18,104 | 1,629 / 2,942 / 12,146 | 0 | 38,392/128 | 2,417,779 |
+| Eager clustered | 6,001 / 8,812 / 25,094 | 36,439 | 5,049 / 17,222 / 38,971 | 2 | 38,366/128 | 54,085,832 |
+| 1024 distributed | 1,163 / 2,056 / 14,557 | 22,465 | 1,611 / 2,684 / 16,245 | 0 | 38,400/128 | 2,418,275 |
+| 1024 clustered | 11,198 / 13,991 / 19,332 | 38,873 | 7,006 / 14,868 / 25,330 | 1 | 38,397/128 | 40,249,777 |
+
+Mean tick-start Hz 30.000/29.763/30.000/29.883; upstream encoded bytes 1,538,384/1,537,632/1,539,072/1,538,872. No concurrent pressure in these runs, so they cannot establish a real-time pressure improvement. Eager clustered P99 misses target, and both clustered layouts have deadline overruns. `impairment_profile 128 10000 120 1024` again converged all 128 clients in both layouts after 180 virtual ticks, upstream 25,045 offered/1,254 lost, downstream 23,040 offered/1,152 lost, zero missing baseline, overflow or pressure, virtual applied P99 133,333 µs. Actual network, dedicated-hardware and 72-hour soak gates remain open.

@@ -535,9 +535,9 @@ impl Host {
             if !peer.snapshot_slots.reserve() {
                 report.backpressure += 1;
                 report.replication_skipped += 1;
-                // Preserve the existing recovery contract: no ACKable state for
-                // the skipped tick, and the next deliverable snapshot is full.
-                peer.replica.request_resync();
+                // Nothing was generated or dropped: the reliable local FIFO
+                // still owns every previously enqueued frame. Preserve those
+                // ACKable states; normal expiry and byte limits govern recovery.
                 continue;
             }
             let snapshot = peer
