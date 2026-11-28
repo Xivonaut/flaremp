@@ -116,6 +116,8 @@ The exact fine-cell spatial index uses contiguous sorted entity entries and disj
 
 Server replica states now use one ID-sorted entity buffer per retained snapshot instead of a tree. Baseline copies and diff scans are contiguous; the client view retains its map API. Reference-map tests cover capacity, changes/removals/insertions and adaptive selection. Local paired capacity profiles show reduced dense replication median and process CPU; stable P99 acceptance remains open.
 
+Hysteresis now reads the newest advertised replica state (outstanding snapshot or, after its ACK, the confirmed state), eliminating a redundant per-tick visibility tree. Delayed ACKs, capacity eviction, baseline expiry and resync retain their original membership semantics.
+
 For wall-clock pacing and actual concurrent local consumer behavior, run:
 
 ```sh

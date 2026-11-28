@@ -67,6 +67,127 @@ fn delayed_ack_does_not_revert_previously_advertised_changes() {
 }
 
 #[test]
+fn hysteresis_uses_latest_advertised_membership_across_ack_expiry_and_resync() {
+    for adaptive in [false, true] {
+        let mut world = World::default();
+        let observer = join(&mut world, 1, 0.0);
+        let object = world.spawn_object(0, Vec3::new(180.1, 0.0, 0.0)).unwrap();
+        let mut replica = if adaptive {
+            ClientReplica::with_policy(ReplicationPolicy::default())
+        } else {
+            ClientReplica::default()
+        };
+        let mut view = ClientView::default();
+        let initial = replica
+            .snapshot(&SpatialIndex::build(&world), observer)
+            .unwrap();
+        assert!(view.apply(&initial));
+        assert!(!view.entities().unwrap().contains_key(&object));
+        assert!(replica.acknowledge(initial.tick));
+
+        move_all(&mut world, &[observer], 1);
+        let entered = replica
+            .snapshot(&SpatialIndex::build(&world), observer)
+            .unwrap();
+        assert!(view.apply(&entered));
+        assert!(view.entities().unwrap().contains_key(&object));
+
+        // Move back into the exit-only band; the old confirmed baseline did not
+        // contain this object, but the newest advertised view does.
+        world
+            .move_input(
+                observer,
+                Input {
+                    sequence: 2,
+                    x: -1.0,
+                    y: 0.0,
+                },
+            )
+            .unwrap();
+        world.step();
+        let retained = replica
+            .snapshot(&SpatialIndex::build(&world), observer)
+            .unwrap();
+        assert!(view.apply(&retained));
+        assert!(view.entities().unwrap().contains_key(&object));
+        assert!(replica.acknowledge(entered.tick));
+        assert!(replica.acknowledge(retained.tick));
+        assert!(!replica.acknowledge(entered.tick));
+
+        // The last outstanding entry has moved into the confirmed state. Even
+        // after baseline expiry, full frames preserve latest visible membership.
+        for _ in 0..34 {
+            world.step();
+            let snapshot = replica
+                .snapshot(&SpatialIndex::build(&world), observer)
+                .unwrap();
+            assert!(view.apply(&snapshot));
+            assert!(view.entities().unwrap().contains_key(&object));
+        }
+        replica.request_resync();
+        world.step();
+        let reset = replica
+            .snapshot(&SpatialIndex::build(&world), observer)
+            .unwrap();
+        assert_eq!(reset.baseline, None);
+        assert!(view.apply(&reset));
+        assert!(!view.entities().unwrap().contains_key(&object));
+    }
+}
+
+#[test]
+fn old_confirmed_membership_cannot_readmit_entity_evicted_from_latest_view() {
+    for adaptive in [false, true] {
+        let mut world = World::default();
+        let observer = join(&mut world, 1, 0.0);
+        let object = world.spawn_object(0, Vec3::new(179.9, 0.0, 0.0)).unwrap();
+        let mut replica = if adaptive {
+            ClientReplica::with_policy(ReplicationPolicy::default())
+        } else {
+            ClientReplica::default()
+        };
+        let mut view = ClientView::default();
+        let initial = replica
+            .snapshot(&SpatialIndex::build(&world), observer)
+            .unwrap();
+        assert!(view.apply(&initial));
+        assert!(view.entities().unwrap().contains_key(&object));
+        assert!(replica.acknowledge(initial.tick));
+
+        let crowd: Vec<_> = (0..flare_sync::MAX_VISIBLE - 1)
+            .map(|_| world.spawn_object(0, Vec3::default()).unwrap())
+            .collect();
+        world
+            .move_input(
+                observer,
+                Input {
+                    sequence: 1,
+                    x: -1.0,
+                    y: 0.0,
+                },
+            )
+            .unwrap();
+        world.step();
+        let evicted = replica
+            .snapshot(&SpatialIndex::build(&world), observer)
+            .unwrap();
+        assert!(view.apply(&evicted));
+        assert!(!view.entities().unwrap().contains_key(&object));
+        // Deliberately leave the eviction unacknowledged and free the slots.
+        // The object now lies in the exit-only band and must not reenter.
+        for id in crowd {
+            world.despawn_non_player(id).unwrap();
+        }
+        world.step();
+        let after = replica
+            .snapshot(&SpatialIndex::build(&world), observer)
+            .unwrap();
+        assert!(view.apply(&after));
+        assert!(!view.entities().unwrap().contains_key(&object));
+    }
+}
+
+#[test]
 fn age_promotes_deferred_updates_and_static_entities_are_dormant() {
     let mut world = World::default();
     let sessions: Vec<_> = (1..=7).map(|id| join(&mut world, id, id as f32)).collect();

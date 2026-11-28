@@ -730,3 +730,39 @@ Final rebuilt candidate, concurrent local consumer `paced_profile 300 eager` and
 | 1024 clustered | 11,022 / 14,565 / 19,890 | 87,081 | 6,779 / 12,833 / 19,628 | 2 | 38,395/128 | 40,247,737 |
 
 Mean tick-start cadence 30.000 Hz for the first three layouts and 29.634 Hz for clustered 1024. Upstream encoded bytes 1,536,112/1,538,552/1,533,952/1,538,792 respectively. All four P99 work observations below 25 ms, but the budgeted cluster still missed deadlines and its unpaced repeat exceeded the P99 target. Dedicated 72-hour soak and network impairment acceptance remain open.
+
+### 2026-11-28 — Latest-advertised hysteresis membership
+
+The server no longer reconstructs a duplicate visibility set each snapshot. Latest advertised membership is borrowed from outstanding history or the confirmed state after the latest ACK. Two added integration tests for both eager and adaptive policies check entry/retention despite an old ACK, ACK movement, expiry, resync and cap eviction followed by freeing slots while the old ACK remains. Existing exact spatial and adaptive oracles remain unchanged in semantics.
+
+Paired 300-tick unpaced `host_profile` runs, 128 players/10,000 entities, Linux x86_64 shared host, Rust 1.85.1; old `c98cb6f` / new / new / old for each policy. Whole-child process CPU and peak RSS measured across both layouts using `RUSAGE_CHILDREN`; wall-clock work and phase percentiles in µs.
+
+| Policy/run | CPU ms | Peak RSS KiB | Distributed work P50/P95/P99 | Dense work P50/P95/P99 | Dense replication P50/P95/P99 |
+|---|---:|---:|---:|---:|---:|
+| Eager old A | 2,590.374 | 8,448 | 715 / 1,366 / 2,015 | 6,884 / 10,107 / 14,712 | 6,526 / 9,837 / 14,352 |
+| Eager new A | 3,113.068 | 8,448 | 790 / 1,499 / 5,720 | 7,416 / 17,743 / 22,205 | 6,940 / 17,123 / 21,011 |
+| Eager new B | 2,466.044 | 8,448 | 786 / 1,613 / 3,212 | 6,551 / 8,873 / 12,663 | 6,183 / 8,524 / 11,423 |
+| Eager old B | 2,907.948 | 8,540 | 775 / 1,418 / 1,839 | 7,436 / 11,849 / 30,420 | 7,083 / 11,473 / 29,787 |
+| 1024 old A | 3,755.330 | 10,252 | 762 / 1,558 / 3,831 | 9,939 / 16,858 / 26,696 | 9,518 / 16,453 / 21,990 |
+| 1024 new A | 3,258.253 | 9,592 | 817 / 1,907 / 3,460 | 8,733 / 13,440 / 22,557 | 8,376 / 13,175 / 20,318 |
+| 1024 new B | 3,211.891 | 9,568 | 751 / 1,115 / 1,494 | 8,973 / 12,583 / 22,688 | 8,597 / 11,860 / 21,286 |
+| 1024 old B | 3,912.900 | 10,256 | 807 / 1,277 / 1,829 | 11,603 / 15,681 / 21,844 | 11,228 / 15,093 / 21,031 |
+
+Every run matched the previous increment's exact aggregate totals and caps: distributed 2,418,275 downstream bytes/39,899 upserts/0 removes; eager dense 54,347,719 bytes/2,085,679 upserts/98,118 removes; budgeted dense 40,252,819 bytes/1,521,883 upserts/98,118 removes; 128 full frames, 1,536,000 upstream bytes and no backpressure in each layout. Eager results overlap with variable distributed tails; budgeted medians, RSS and CPU are lower here. No isolated allocation or actual wire measurements; no stable P99 or dedicated-host acceptance.
+
+Fresh local Linux Rust 1.85.1/Node 24.22.3: 189 Rust and 184 strict Node tests passed with zero failures/skips; format, Clippy, all-target check, release build and 24 native/19 Node smoke commands passed.
+
+Rebuilt candidate `paced_profile 300 eager` and two `300 1024` repetitions, 128/10,000, concurrent local consumer, no checkpoints. Wall-clock quantiles (µs) and encoded downstream bytes, not wire timings. All 128 clients observed views in each layout; no missing/stale views or ingress pressure. Shutdown may discard last unobserved samples.
+
+| Policy/layout | Work P50/P95/P99 | Work max | Tick-start-to-view P50/P95/P99 | Overruns | Host skips | Applied/full | Downstream bytes |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Eager distributed | 901 / 2,258 / 5,843 | 13,390 | 1,548 / 3,333 / 9,665 | 0 | 0 | 38,272/128 | 2,410,339 |
+| Eager dense | 6,588 / 9,829 / 18,165 | 24,337 | 5,224 / 14,917 / 23,414 | 0 | 0 | 38,284/128 | 54,126,091 |
+| 1024 A distributed | 1,027 / 3,978 / 10,922 | 66,305 | 1,557 / 4,494 / 12,063 | 1 | 0 | 38,272/128 | 2,410,339 |
+| 1024 A dense | 9,181 / 14,176 / 28,031 | 99,469 | 7,753 / 108,632 / 205,858 | 4 | 4,121 | 34,279/2,942 | 69,293,302 |
+| 1024 B distributed | 891 / 5,105 / 20,081 | 42,268 | 1,445 / 5,236 / 18,554 | 1 | 0 | 38,272/128 | 2,410,339 |
+| 1024 B dense | 10,672 / 13,304 / 28,721 | 40,690 | 6,841 / 13,938 / 30,936 | 3 | 0 | 38,395/131 | 40,275,008 |
+
+The dense budgeted A run experienced substantial output pressure, independently counted as 4,121 skips and recovery keyframes with greater encoded traffic; B did not reproduce that pressure, but both dense budgeted P99 values exceed target. Mean tick-start Hz 30.000/30.000/29.715/29.265/29.871/29.666; upstream 1,533,952/1,534,352/1,533,952/1,374,232/1,533,952/1,538,832 bytes respectively. Do not infer cause from shared-host wall time; stable cadence and total/keyframe throughput remain open. Eager remains default.
+
+Fresh `impairment_profile 128 10000 120` and `120 1024`: four original virtual runs (two policies/two layouts), 180 virtual ticks each. All 128 clients converge; periodic 5% loss/0–250 ms delay, duplicates/reordering: upstream 25,045 offered/1,254 lost, downstream 23,040 offered/1,152 lost; each 9,685 applied/12,299 stale, no missing baseline, resync, overflow or backpressure; applied virtual latency P50/P95/P99 0/66,667/133,333 µs. Not actual network latency or production impairment acceptance.

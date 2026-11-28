@@ -268,6 +268,14 @@ Fresh local Linux Rust 1.85.1 and Node 24.22.3: 187 Rust and 184 strict Node tes
 
 The rebuilt candidate's 300-tick concurrent consumer runs recorded distributed work P99 4.300/5.770 ms and dense 18.359/19.890 ms (eager/1024). All 128 clients had views and no host/ingress pressure, stale or missing views. Dense budgeted max work 87.081 ms caused two overruns and mean cadence 29.634 Hz; target stability and 72-hour soak remain unaccepted. Local tick-start-to-applied-view P99 dense 25.052/19.628 ms; no wire latency claim.
 
+### Latest-advertised hysteresis membership (M04/M05; code)
+
+Removed the duplicate visibility tree; the latest outstanding state or confirmed state after ACK supplies membership, independent of confirmed baseline age. Regression tests cover newly entered and capacity-evicted records with old ACKs, expiry and resync in both policies. Exact 128-player/10,000-entity paired output totals and caps unchanged; dense budgeted replication P50 9.518–11.228 ms → 8.376–8.597 ms, while eager medians and CPU overlap. Local budgeted process RSS 10,252–10,256 → 9,568–9,592 KiB; no claim of a universal speedup. Prior exact-head CI run 46184716523 failed all four jobs without steps or logs. Stable capacity, network and native CI acceptance remain open.
+
+Fresh Linux Rust 1.85.1 and Node 24.22.3: 189 Rust and 184 strict Node tests passed, zero failures/skips; format, Clippy, all-target check, release build and 24 native/19 Node smoke commands passed.
+
+Paced 300-tick repeats: eager dense work P99 18.165 ms, no overruns; budgeted dense 28.031/28.721 ms, four/three overruns. First budgeted run had 4,121 skipped replicas and 2,942 full frames, repeat zero skips and 131 full frames; both above target, cause unproven. Full-capacity virtual impairment (both layouts/policies, 5% periodic loss, 0–250 ms delay) converges 128/128 clients in each, no missing baseline or overflow. Actual transport, stable cadence and total/keyframe budget not accepted.
+
 ## Performance acceptance
 
 Measure server simulation plus replication tick duration (P50/P95/P99), encoded bytes per client, replication latency and process memory on declared hardware. Distinguish protocol estimates from actual wire bandwidth. Separate crowded and geographically distributed original synthetic worlds. Targets (unverified): 128 concurrent players, 10,000 entities, 30 Hz, P99 <25 ms, 5% packet loss and up to 250 ms latency, 1,000 synthetic clients across test deployments, and 72-hour soak without unbounded growth. Include deterministic jitter, duplicates, reordering, reconnect, baseline expiry and ownership handover. Do not advance infrastructure acceptance until evidence exists.

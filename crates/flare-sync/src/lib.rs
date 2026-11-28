@@ -1,5 +1,7 @@
 use flare_core::{Entity, EntityId, EntityKind, SessionId, World};
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+#[cfg(test)]
+use std::collections::BTreeSet;
+use std::collections::{BTreeMap, VecDeque};
 
 const ENTER_RADIUS: f32 = 180.0;
 const EXIT_RADIUS: f32 = 210.0;
@@ -137,7 +139,6 @@ impl std::ops::Index<&EntityId> for State {
 pub struct ClientReplica {
     session: Option<SessionId>,
     last_sent: Option<u64>,
-    visible: BTreeSet<EntityId>,
     sent: VecDeque<(u64, State)>,
     acknowledged: Option<(u64, State)>,
     policy: Option<ReplicationPolicy>,
@@ -237,7 +238,7 @@ impl<'world> SpatialIndex<'world> {
         }
     }
 
-    fn relevant(&self, observer: &Entity, visible: &BTreeSet<EntityId>) -> State {
+    fn relevant(&self, observer: &Entity, visible: impl Fn(&EntityId) -> bool) -> State {
         let (dimension, x, y) = cell(observer);
         let mut candidates = Vec::with_capacity(MAX_VISIBLE);
         let enter_squared = ENTER_RADIUS * ENTER_RADIUS;
@@ -283,7 +284,7 @@ impl<'world> SpatialIndex<'world> {
                 let distance = observer.position.distance_squared(entity.position);
                 if distance <= cutoff
                     && (distance <= enter_squared
-                        || (distance <= exit_squared && visible.contains(&entity.id)))
+                        || (distance <= exit_squared && visible(&entity.id)))
                 {
                     candidates.push((distance, entity));
                 }
@@ -338,13 +339,18 @@ impl ClientReplica {
         if self.last_sent.is_some_and(|last| last >= tick) {
             return None;
         }
-        let current = index.relevant(observer, &self.visible);
+        // The latest advertised view is always the newest outstanding state,
+        // or the confirmed state when its ACK consumed the last outstanding entry.
+        // Resync clears both. Do not use the older delta baseline for hysteresis.
+        let latest = self.sent.back().or(self.acknowledged.as_ref());
+        let current = index.relevant(observer, |id| {
+            latest.is_some_and(|(_, state)| state.get(id).is_some())
+        });
         let (current, force_full) = if let Some(policy) = self.policy {
             self.schedule_state(current, observer, tick, policy)
         } else {
             (current, false)
         };
-        self.visible = current.keys().copied().collect();
         let usable_baseline = self
             .acknowledged
             .as_ref()
@@ -389,7 +395,6 @@ impl ClientReplica {
     pub fn request_resync(&mut self) {
         self.acknowledged = None;
         self.sent.clear();
-        self.visible.clear();
         self.selected_at.clear();
     }
 
@@ -1048,7 +1053,7 @@ mod spatial_tests {
         assert_eq!(next_cell, index.cells.len());
         let observer = world.entities()[&world.session(observer).unwrap().entity];
         assert_eq!(
-            index.relevant(&observer, &BTreeSet::new()),
+            index.relevant(&observer, |_| false),
             reference(&world, observer, &BTreeSet::new())
         );
     }
@@ -1077,7 +1082,7 @@ mod spatial_tests {
         assert!(index.cells.iter().all(|cell| cell.entries.len() == 601));
         for s in sessions {
             let observer = world.entities()[&world.session(s).unwrap().entity];
-            let actual = index.relevant(&observer, &BTreeSet::new());
+            let actual = index.relevant(&observer, |_| false);
             assert_eq!(actual, reference(&world, observer, &BTreeSet::new()));
             assert_eq!(actual.len(), MAX_VISIBLE);
             assert!(actual.values().all(|e| e.dimension == observer.dimension));
@@ -1161,7 +1166,7 @@ mod spatial_tests {
             for (session, visible) in &mut sessions {
                 let observer = world.entities()[&world.session(*session).unwrap().entity];
                 let expected = reference(&world, observer, visible);
-                let actual = index.relevant(&observer, visible);
+                let actual = index.relevant(&observer, |id| visible.contains(id));
                 assert_eq!(actual, expected, "session {session:?}, tick {step}");
                 *visible = expected.keys().copied().collect();
             }
@@ -1186,7 +1191,7 @@ mod spatial_tests {
         let observer = world.entities()[&world.session(session).unwrap().entity];
         let index = SpatialIndex::build(&world);
         let visible = BTreeSet::new();
-        let actual = index.relevant(&observer, &visible);
+        let actual = index.relevant(&observer, |id| visible.contains(id));
         assert_eq!(actual, reference(&world, observer, &visible));
         assert_eq!(actual.len(), MAX_VISIBLE);
         assert!(actual.contains_key(&observer.id));
@@ -1209,7 +1214,7 @@ mod spatial_tests {
             .unwrap();
         let index = SpatialIndex::build(&world);
         let visible = BTreeSet::from([at_exit, beyond_exit, elevated, other]);
-        let actual = index.relevant(&observer, &visible);
+        let actual = index.relevant(&observer, |id| visible.contains(id));
         assert_eq!(actual, reference(&world, observer, &visible));
         for id in [observer.id, at_entry, at_exit, tiny] {
             assert!(actual.contains_key(&id));
@@ -1217,7 +1222,6 @@ mod spatial_tests {
         for id in [beyond_exit, elevated, other] {
             assert!(!actual.contains_key(&id));
         }
-        let empty = BTreeSet::new();
-        assert!(!index.relevant(&observer, &empty).contains_key(&at_exit));
+        assert!(!index.relevant(&observer, |_| false).contains_key(&at_exit));
     }
 }
