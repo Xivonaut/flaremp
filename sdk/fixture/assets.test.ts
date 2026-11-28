@@ -17,6 +17,8 @@ import { ASSET_CHUNK_HEADER_BYTES, MAX_ASSET_FRAME_BYTES, MAX_ASSET_BATCH_BYTES,
 import { LocalFramedAssetCache, loadLocalFramedAsset } from "./framed-asset-cache.ts";
 import { AssetTimingWindow, ASSET_TIMING_WINDOW, saturatingAdd } from "./asset-metrics.ts";
 import { captureResourceReport,encodeResourceReport,formatResourceReport,RESOURCE_REPORT_VERSION } from "./asset-readout.ts";
+import { captureLocalClientReport,encodeLocalClientReport,formatLocalClientReport } from "./client-readout.ts";
+import { LocalVoiceRouter } from "./voice-routing.ts";
 import { ResourceReportHistory,RESOURCE_HISTORY_LIMIT } from "./asset-history.ts";
 import { LocalEntityAssets,MAX_SYNTHETIC_VIEW_ENTITIES,type SyntheticEntity,type EntityAssetBindings } from "./entity-assets.ts";
 import { decodeLocalFullView,encodeLocalFullView,syncLocalFullView,offerLocalFullView,MAX_LOCAL_FULL_VIEW_BYTES } from "./entity-view-frame.ts";
@@ -1010,6 +1012,25 @@ test("resource readout distinguishes empty timing, direct backend and failed loc
     assert.equal(failed.jobs.service.samples,1);
     assert.equal(failed.residency.residentBytes,0);
     await owner.close();
+});
+
+test("combined local client readout composes immutable resource and voice aggregates without identities",async t=>{
+    const {item,bytes,catalog,cacheRoot,source}=await setup(t);
+    const owner=new LocalAssetVisibility(cacheRoot,catalog,new Map([[item.id,source]]),1,bytes.length,36);
+    const voice=new LocalVoiceRouter(30,32,8,1024,100,"fair-batch");
+    const peers=[11n,22n].map(id=>({id,generation:1n,x:0,y:0,z:0,dimension:0,canSpeak:true,canListen:true}));
+    const initial=captureLocalClientReport(owner,voice);assert.match(formatLocalClientReport(initial),/Voice batch: no current batch/);
+    owner.setDesired(1,[{slot:45,id:item.id,priority:255}]);await owner.step().settled;
+    voice.replace(1n,peers);voice.admitFrameBatch(1n,peers.map(sender=>({sender,mode:"proximity",encodedBytes:100})));
+    const active=captureLocalClientReport(owner,voice);const json=encodeLocalClientReport(active),human=formatLocalClientReport(active);
+    assert.deepEqual(JSON.parse(json),active);assert.ok(Object.isFrozen(active));assert.equal(active.resources.visibility.ready,1);
+    assert.equal(active.voice.batch?.current?.budgetDenied,1);assert.match(human,/Voice logical fanout: 100\/100 bytes/);
+    assert.match(human,/Local batch wall time \(1 samples\): P50/);assert.match(human,/not measured audio\/wire bandwidth/);
+    assert.doesNotMatch(json,/"(?:id|generation|sender|recipients|radioChannel)"/);
+    for(const value of [item.id,source,item.sha256]) {assert.ok(!json.includes(value));assert.ok(!human.includes(value));}
+    assert.ok(Buffer.byteLength(json)<8192);
+    voice.replace(2n,[]);await owner.close();const closed=captureLocalClientReport(owner,voice);
+    assert.equal(closed.resources.residency.closed,true);assert.equal(closed.voice.batch?.current,null);assert.equal(initial.resources.visibility.ready,0);assert.equal(active.voice.batch?.current?.accountedBytes,100);
 });
 
 test("resource history rolls over in chronological order and rejects invalid samples atomically",async t=>{

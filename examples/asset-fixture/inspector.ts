@@ -7,10 +7,12 @@ import { AssetCatalog,MAX_TRANSFER_BYTES } from "../../sdk/fixture/assets.ts";
 import { LocalAssetVisibility } from "../../sdk/fixture/asset-visibility.ts";
 import { captureResourceReport,encodeResourceReport,formatResourceReport } from "../../sdk/fixture/asset-readout.ts";
 import { ResourceReportHistory } from "../../sdk/fixture/asset-history.ts";
+import { captureLocalClientReport,encodeLocalClientReport,formatLocalClientReport } from "../../sdk/fixture/client-readout.ts";
+import { LocalVoiceRouter } from "../../sdk/fixture/voice-routing.ts";
 import assert from "node:assert/strict";
 
 const args=process.argv.slice(2);
-if(args.length>1||(args.length===1&&args[0]!=="--json"&&args[0]!=="--timeline")) throw new Error("usage: node examples/asset-fixture/inspector.ts [--json|--timeline]");
+if(args.length>1||(args.length===1&&!['--json','--timeline','--client','--client-json'].includes(args[0]))) throw new Error("usage: node examples/asset-fixture/inspector.ts [--json|--timeline|--client|--client-json]");
 const root=await mkdtemp(join(tmpdir(),"flare-resource-inspector-"));
 try {
     const cache=join(root,"cache");
@@ -41,6 +43,13 @@ try {
             assert.equal(history.summary().range?.admitted,1);
             assert.equal(history.summary().range?.encodedBytes,32832);
             console.log(history.encode());
+        } else if(args[0]==="--client"||args[0]==="--client-json") {
+            const voice=new LocalVoiceRouter(30,32,8,1024,100,"fair-batch");
+            const peers=[1n,2n].map(id=>({id,generation:1n,x:0,y:0,z:0,dimension:0,canSpeak:true,canListen:true}));
+            voice.replace(1n,peers);voice.admitFrameBatch(1n,peers.map(sender=>({sender,mode:"proximity",encodedBytes:100})));
+            const client=captureLocalClientReport(owner,voice);
+            assert.equal(client.resources.visibility.ready,2);assert.equal(client.voice.batch?.current?.admitted,1);assert.equal(client.voice.batch?.current?.budgetDenied,1);
+            console.log(args[0]==="--client-json"?encodeLocalClientReport(client):formatLocalClientReport(client));
         } else {
             console.log(args[0]==="--json"?encodeResourceReport(report):formatResourceReport(report));
         }

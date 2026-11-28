@@ -1,4 +1,5 @@
 /** Original data-only local voice recipient model. No audio, network or game integration. */
+import { AssetTimingWindow as LocalTimingWindow, saturatingAdd } from "./asset-metrics.ts";
 export const MAX_VOICE_PARTICIPANTS=128;
 export const MAX_VOICE_RECIPIENTS=32;
 export const MAX_VOICE_BLOCKED_SENDERS=16;
@@ -28,6 +29,11 @@ export interface LocalVoiceFrameResult {
     readonly outcome:"admitted"|"empty"|"budget"|"consumed";
 }
 export interface LocalVoiceBatchResult extends LocalVoiceFrameResult {readonly sender:VoiceIdentity}
+interface VoiceBatchCounts {
+    readonly requests:number;readonly admitted:number;readonly budgetDenied:number;readonly empty:number;
+    readonly recipientPairs:number;readonly accountedBytes:number;
+}
+const emptyBatchCounts=():VoiceBatchCounts=>({requests:0,admitted:0,budgetDenied:0,empty:0,recipientPairs:0,accountedBytes:0});
 export interface LocalVoiceRecipientPlan {
     readonly recipientCount:number;
     /** One local consume attempt; caller-owned, never stored by the router. */
@@ -59,6 +65,9 @@ export class LocalVoiceRouter {
     #admissionPolicy:VoiceAdmissionPolicy;
     #batchUsed=false;
     #lastBatchStart:bigint|undefined;
+    #lastBatch:VoiceBatchCounts|null=null;
+    #batchTotals={...emptyBatchCounts(),batches:0};
+    #batchTiming=new LocalTimingWindow();
     constructor(radius=30,maxRecipients=MAX_VOICE_RECIPIENTS,maxPlansPerSender=MAX_VOICE_PLANS_PER_SENDER,maxPlansPerRevision=MAX_VOICE_PLANS_PER_REVISION,maxFanoutBytes=MAX_VOICE_FANOUT_BYTES_PER_REVISION,admissionPolicy:VoiceAdmissionPolicy="individual") {
         if(!Number.isFinite(radius)||radius<1||radius>100||!Number.isInteger(maxRecipients)||maxRecipients<1||maxRecipients>MAX_VOICE_RECIPIENTS)
             throw new Error("local voice policy rejected");
@@ -100,6 +109,7 @@ export class LocalVoiceRouter {
         this.#planCounts.clear();this.#budget={admitted:0,senderDenied:0,revisionDenied:0,identityDenied:0};
         this.#frameBudget={accountedBytes:0,admittedFrames:0,deniedFrames:0};
         this.#batchUsed=false;
+        this.#lastBatch=null;
     }
     /** Request contains no client-selected recipient, position, membership or privilege. */
     route(sender:VoiceIdentity,mode:VoiceMode):readonly VoiceIdentity[] {
@@ -184,6 +194,7 @@ export class LocalVoiceRouter {
         if(this.#admissionPolicy!=="fair-batch") throw new Error("local voice batch admission disabled");
         if(!u64(revision)||revision!==this.#revision||this.#batchUsed||!Array.isArray(requests)||requests.length===0||requests.length>MAX_VOICE_PARTICIPANTS)
             throw new Error("local voice batch rejected");
+        const started=performance.now();
         const copied:LocalVoiceFrameRequest[]=[];
         const seen=new Set<bigint>();
         for(const request of requests) {
@@ -204,7 +215,23 @@ export class LocalVoiceRouter {
             const result=this.#planFrame(request.sender,request.mode,request.encodedBytes).consume();
             results.push(Object.freeze({sender:request.sender,...result}));
         }
+        const batch=Object.freeze({requests:results.length,admitted:this.#frameBudget.admittedFrames,
+            budgetDenied:this.#frameBudget.deniedFrames,empty:results.length-this.#frameBudget.admittedFrames-this.#frameBudget.deniedFrames,
+            recipientPairs:results.reduce((sum,r)=>sum+r.recipients.length,0),accountedBytes:this.#frameBudget.accountedBytes});
+        this.#lastBatch=batch;
+        this.#batchTotals.batches=saturatingAdd(this.#batchTotals.batches,1);
+        for(const key of Object.keys(batch) as (keyof VoiceBatchCounts)[]) this.#batchTotals[key]=saturatingAdd(this.#batchTotals[key],batch[key]);
+        this.#batchTiming.record(performance.now()-started);
         return Object.freeze(results);
     }
     frameBudgetStats() {return Object.freeze({...this.#frameBudget,maxBytes:this.#maxFanoutBytes});}
+    /** Read-only local aggregate; no sender/recipient IDs, positions, channels or payloads. */
+    diagnostics() {
+        return Object.freeze({schemaVersion:1 as const,scope:"local-synthetic" as const,policy:this.#admissionPolicy,
+            revision:this.#revision.toString(),participants:this.#participants.size,
+            plans:Object.freeze({...this.planBudgetStats(),maxPerSender:this.#maxPlansPerSender,maxPerRevision:this.#maxPlansPerRevision}),
+            fanout:Object.freeze({...this.frameBudgetStats(),remainingBytes:this.#maxFanoutBytes-this.#frameBudget.accountedBytes}),
+            batch:this.#admissionPolicy==="fair-batch"?Object.freeze({current:this.#lastBatch,lifetime:Object.freeze({...this.#batchTotals}),processing:this.#batchTiming.summary()}):null});
+    }
 }
+export type LocalVoiceReport=ReturnType<LocalVoiceRouter["diagnostics"]>;

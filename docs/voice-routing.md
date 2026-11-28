@@ -14,11 +14,17 @@ Optional `blockedSenders` is a trusted recipient-side policy of at most 16 disti
 
 Alternatively pass the sixth constructor argument `"fair-batch"` (default `"individual"`) and call `admitFrameBatch(revision, requests)`. Each nonempty batch is bound to the exact current accepted snapshot revision and contains at most 128 requests with distinct exact-current sender IDs/generations, mode and trusted encoded-byte observation. The entire input is validated before admission; malformed, stale or repeated batches reject without consuming budget or moving the cursor. One batch is allowed per accepted revision. The owner sorts by sender ID, begins after the previous batch's first ID (or wraps to the smallest), and processes one request per sender synchronously. Frozen results follow that processing order and include the sender, current recipient identities, accounted bytes and outcome. Existing plan-work and all-or-nothing fanout budgets apply; a work-cap or muted/no-recipient request returns `empty`, and an over-byte-cap request returns `budget`. No request is queued, retried or partly delivered. Individual plan APIs are unavailable in fair-batch mode and batch admission is unavailable in individual mode; diagnostic `route` remains separate. For a stable demand set every sender gets first position once per full rotation; equal-cost saturated traffic shares admissions equally over that cycle. Changing demand, variable sizes and ineligible/oversize fanouts are not covered by stronger fairness guarantees. No real frame, audio or transport exists.
 
+`diagnostics()` returns an immutable schema-1, JSON-safe local report. The exact snapshot revision is a decimal string; plan counters and logical fanout bytes describe the current revision. In fair-batch mode the latest completed current batch reports request/admitted/budget-denied/empty counts, admitted recipient-pair count and accounted bytes; lifetime counts saturate at `Number.MAX_SAFE_INTEGER`. The processing window stores only the last 128 accepted batch wall-clock durations (including validation and routing), with nearest-rank P50/P95/P99/max in milliseconds. Invalid or repeated batches do not sample; accepted new snapshots clear current batch/revision counters but not lifetime counts or timings. Individual mode has `batch: null`. The report contains no sender or recipient identities, channel memberships, positions or audio and does not claim wire or server tick performance.
+
+`sdk/fixture/client-readout.ts` composes this report with the existing resource inspector into a separate schema-1 terminal/JSON display. Both inputs are trusted local owners; their revisions need not match, and this is not a native HUD, live network telemetry or a remote endpoint. Existing resource-only modes and schema are unchanged.
+
 Local verification (Node 24):
 
 ```sh
 node --test sdk/fixture/voice-routing.test.ts
 node examples/voice-fixture/profile.ts
+node examples/asset-fixture/inspector.ts --client
+node examples/asset-fixture/inspector.ts --client-json
 ```
 
 The profile routes only synthetic identity pairs, not packets or audio. See `docs/performance.md` for observed local computation; production voice, radio and phone acceptance remain open.

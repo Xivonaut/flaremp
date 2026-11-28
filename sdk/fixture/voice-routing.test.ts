@@ -235,3 +235,34 @@ test("fair voice batch honors work cap, whole-frame byte cap, and current recipi
     const next=router.admitFrameBatch(2n,[frameRequest(a),frameRequest(c),frameRequest(d)]);
     assert.equal(next[0].sender.id,3n);assert.equal(next[0].outcome,"admitted");
 });
+
+test("voice diagnostic snapshots expose precise identity-free aggregate batch outcomes and reset current only",()=>{
+    const router=new LocalVoiceRouter(30,32,8,2,200,"fair-batch");
+    const a=participant(11n),b=participant(22n),c=participant(33n);
+    const initial=router.diagnostics();assert.equal(initial.batch?.current,null);assert.equal(initial.batch?.processing.samples,0);
+    router.replace(1n,[a,b,c]);router.admitFrameBatch(1n,[frameRequest(a),frameRequest(b),frameRequest(c)]);
+    const report=router.diagnostics();
+    const counts={requests:3,admitted:1,budgetDenied:1,empty:1,recipientPairs:2,accountedBytes:200};
+    assert.deepEqual(report.batch?.current,counts);assert.deepEqual(report.batch?.lifetime,{...counts,batches:1});
+    assert.equal(report.plans.revisionDenied,1);assert.equal(report.fanout.remainingBytes,0);
+    assert.ok(Object.isFrozen(report)&&Object.isFrozen(report.batch)&&Object.isFrozen(report.batch?.current)&&Object.isFrozen(report.batch?.lifetime));
+    const serialized=JSON.stringify(report);assert.doesNotMatch(serialized,/"(?:id|generation|sender|recipients|radioChannel|dimension|phonePeer|blockedSenders)"/);
+    assert.throws(()=>router.replace(2n,[a,a]),/rejected/);assert.deepEqual(router.diagnostics(),report);
+    assert.throws(()=>router.admitFrameBatch(1n,[frameRequest(a)]),/rejected/);assert.deepEqual(router.diagnostics(),report);
+    router.replace(2n,[a,b,c]);const reset=router.diagnostics();
+    assert.equal(reset.batch?.current,null);assert.equal(reset.fanout.accountedBytes,0);assert.equal(reset.fanout.remainingBytes,200);
+    assert.deepEqual(reset.batch?.lifetime,report.batch?.lifetime);assert.equal(reset.batch?.processing.samples,1);
+    assert.equal(initial.batch?.lifetime.batches,0);assert.equal(report.batch?.current?.admitted,1);
+});
+
+test("voice diagnostic processing timing stays bounded across revisions while totals survive",()=>{
+    const router=new LocalVoiceRouter(30,32,8,1024,200,"fair-batch");const a=participant(1n),b=participant(2n,{canListen:false});
+    for(let i=1;i<=130;i++) {
+        router.replace(BigInt(i),[a,b]);router.admitFrameBatch(BigInt(i),[frameRequest(a),frameRequest(b)]);
+    }
+    const report=router.diagnostics();assert.deepEqual(report.batch?.lifetime,{requests:260,admitted:130,budgetDenied:0,empty:130,recipientPairs:130,accountedBytes:13000,batches:130});
+    const timing=report.batch!.processing;
+    assert.equal(timing.samples,128);assert.ok(timing.p50Ms!>=0&&timing.p95Ms!>=timing.p50Ms!&&timing.p99Ms!>=timing.p95Ms!&&timing.maxMs!>=timing.p99Ms!);
+    const individual=new LocalVoiceRouter();individual.replace(1n,[a,b]);individual.planFrame(b,"proximity",100).consume();
+    assert.equal(individual.diagnostics().batch,null);assert.equal(individual.diagnostics().fanout.accountedBytes,100);
+});

@@ -21,6 +21,8 @@ node examples/sdk-fixture/signed-profile.ts
 node examples/asset-fixture/inspector.ts
 node examples/asset-fixture/inspector.ts --json
 node examples/asset-fixture/inspector.ts --timeline
+node examples/asset-fixture/inspector.ts --client
+node examples/asset-fixture/inspector.ts --client-json
 ```
 
 On a machine with stable Rust and a native target toolchain:

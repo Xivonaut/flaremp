@@ -33,6 +33,10 @@ jobs:
         run: node examples/asset-fixture/inspector.ts --json
       - name: Original local resource inspector timeline smoke test
         run: node examples/asset-fixture/inspector.ts --timeline
+      - name: Combined local client diagnostics smoke test
+        run: node examples/asset-fixture/inspector.ts --client
+      - name: Combined local client diagnostics JSON smoke test
+        run: node examples/asset-fixture/inspector.ts --client-json
   verify:
     strategy:
       fail-fast: false

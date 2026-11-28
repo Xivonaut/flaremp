@@ -71,4 +71,8 @@ for(const dense of [false,true]) {
     }
     const counts=[...admissions.values()];assert.equal(counts.length,128);assert.ok(counts.every(n=>n===93));
     console.log(`voice_fixture_fair_batch layout=${dense?"dense":"distributed"} participants=128 revisions=128 min_admitted_per_sender=${Math.min(...counts)} max_admitted_per_sender=${Math.max(...counts)} total_denied=${totalDenied} logical_bytes=${totalBytes}`);
+    const diagnostic=fair.diagnostics();
+    assert.deepEqual(diagnostic.batch?.lifetime,{requests:128*128,admitted:128*93,budgetDenied:totalDenied,empty:0,recipientPairs:128*93*7,accountedBytes:totalBytes,batches:128});
+    assert.equal(diagnostic.batch?.processing.samples,128);assert.equal(diagnostic.fanout.remainingBytes,1744);
+    console.log(`voice_fixture_diagnostics layout=${dense?"dense":"distributed"} ${JSON.stringify(diagnostic)}`);
 }
