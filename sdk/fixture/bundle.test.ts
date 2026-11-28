@@ -166,13 +166,19 @@ test("reviewed authored upgrade binds exact current ticket and signed baseline, 
     assert.throws(()=>owner.prepareReviewedAuthored({...first},before,after,evidence.digest,nextPath,signed(2,nextPath),2),/current ticket/);
     const candidate=owner.prepareReviewedAuthored(first,before,after,evidence.digest,nextPath,signed(2,nextPath),2);
     assert.equal(owner.selection(),first);assert.equal(owner.stats().pending,2);
+    const pendingReceipt={prepareIndex:2,revision:2,baselineRevision:1,digest:evidence.digest,outcome:"pending"};
+    assert.deepEqual(owner.reviewHistory(),[pendingReceipt]);
+    assert.ok(Object.isFrozen(owner.reviewHistory())&&Object.isFrozen(owner.reviewHistory()[0])&&Object.isFrozen(owner.history()[2].review));
     assert.throws(()=>owner.prepareReviewedAuthored(first,before,after,evidence.digest,nextPath,signed(2,nextPath),2),/pending/);
     assert.throws(()=>owner.rollback(1),/pending/);assert.throws(()=>owner.promote({...candidate}),/ticket/);
     assert.equal(owner.promote(candidate),candidate);assert.equal(owner.selection(),candidate);
+    assert.deepEqual(owner.reviewHistory(),[{...pendingReceipt,outcome:"promoted"}]);
     assert.throws(()=>owner.prepareReviewedAuthored(first,before,after,evidence.digest,nextPath,signed(3,nextPath),3),/current ticket/);
     const checkpoint=join(root,"reviewed-checkpoint.json"),digest=owner.saveCheckpoint(checkpoint);
     const restored=LocalFixtureRevisions.restoreCheckpoint(checkpoint,digest,out,id,publicKey);
+    assert.deepEqual(restored.reviewHistory(),owner.reviewHistory());
     assert.deepEqual(restored.rollback(2),first);assert.deepEqual(restored.stats(),{current:1,previous:null,pending:null,highestPromoted:2,staged:2});
+    assert.deepEqual(restored.reviewHistory(),owner.reviewHistory()); // rollback does not erase promotion history
     assert.throws(()=>restored.prepareReviewedAuthored(restored.selection()!,before,after,evidence.digest,nextPath,signed(2,nextPath),2),/newer/);
 });
 
@@ -192,9 +198,55 @@ test("reviewed upgrade rejects unrelated baseline, invalid review and signature 
     assert.throws(()=>owner.prepareReviewedAuthored(first,before,after,"0".repeat(64),nextPath,signed(2,nextPath),2),/digest mismatch/);
     assert.throws(()=>owner.prepareReviewedAuthored(first,before,after,evidence.digest,nextPath,signed(3,nextPath),2),/signature/);
     assert.deepEqual(owner.stats(),stats);assert.deepEqual(owner.history(),history);assert.deepEqual(readdirSync(out),dirs);
+    assert.deepEqual(owner.reviewHistory(),[]);
     const candidate=owner.prepareReviewedAuthored(first,before,after,evidence.digest,nextPath,signed(2,nextPath),2);
     assert.ok(owner.abort(candidate));assert.equal(owner.selection(),first);
+    assert.deepEqual(owner.reviewHistory(),[{prepareIndex:2,revision:2,baselineRevision:1,digest:evidence.digest,outcome:"aborted"}]);
     assert.throws(()=>owner.prepareReviewedAuthored(first,before,after,evidence.digest,nextPath,signed(2,nextPath),2),/budget/);
+});
+
+test("review receipts distinguish repeat revision attempts and survive bounded checkpoint restore",t=>{
+    const {root,out}=setup(t),id="review-audit",{publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const before={config,manifests:[manifest],programs:[demo]};
+    const base=join(root,"base.fll");writeFileSync(base,createAuthoredFixtureLock(config,[manifest],[demo]),{flag:"wx"});
+    const signed=(r:number,path:string)=>sign(null,encodeSignedFixtureLock({id,revision:r},readFileSync(path)),privateKey);
+    const owner=new LocalFixtureRevisions(out,id,publicKey,MAX_STAGED_REVISIONS);
+    const first=owner.promote(owner.prepareAuthored(config,[manifest],[demo],base,signed(1,base),1));
+    for(let i=0;i<MAX_STAGED_REVISIONS-1;i++) {
+        const after={...before,config:{...config,maxPlayers:16+i}},e=createAuthoredFixtureReviewEvidence(before,after,{id,revision:2});
+        const path=join(root,`candidate-${i}.fll`);writeFileSync(path,e.afterLock,{flag:"wx"});
+        const ticket=owner.prepareReviewedAuthored(first,before,after,e.digest,path,signed(2,path),2);
+        if(i===MAX_STAGED_REVISIONS-2) owner.promote(ticket); else assert.ok(owner.abort(ticket));
+    }
+    const audit=owner.reviewHistory();assert.equal(audit.length,MAX_STAGED_REVISIONS-1);
+    assert.equal(new Set(audit.map(e=>e.digest)).size,audit.length);assert.ok(audit.every((e,i)=>e.prepareIndex===2+2*i&&e.revision===2&&e.baselineRevision===1));
+    assert.equal(audit.filter(e=>e.outcome==="aborted").length,MAX_STAGED_REVISIONS-2);assert.equal(audit.at(-1)?.outcome,"promoted");
+    const path=join(root,"audit.json"),digest=owner.saveCheckpoint(path);assert.ok(readFileSync(path).length<=MAX_REVISION_CHECKPOINT_BYTES);
+    const restored=LocalFixtureRevisions.restoreCheckpoint(path,digest,out,id,publicKey);
+    assert.deepEqual(restored.reviewHistory(),audit);assert.deepEqual(restored.history(),owner.history());assert.deepEqual(restored.stats(),owner.stats());
+});
+
+test("checkpoint validates review receipt structure and replayed baseline without granting authority",t=>{
+    const {root,out}=setup(t),id="review-audit",{publicKey,privateKey}=generateKeyPairSync("ed25519");
+    const before={config,manifests:[manifest],programs:[demo]},after={...before,config:{...config,maxPlayers:16}};
+    const evidence=createAuthoredFixtureReviewEvidence(before,after,{id,revision:2}),base=join(root,"base.fll"),next=join(root,"next.fll");
+    writeFileSync(base,evidence.beforeLock,{flag:"wx"});writeFileSync(next,evidence.afterLock,{flag:"wx"});
+    const signed=(r:number,path:string)=>sign(null,encodeSignedFixtureLock({id,revision:r},readFileSync(path)),privateKey);
+    const owner=new LocalFixtureRevisions(out,id,publicKey);const first=owner.promote(owner.prepareAuthored(config,[manifest],[demo],base,signed(1,base),1));
+    owner.promote(owner.prepareReviewedAuthored(first,before,after,evidence.digest,next,signed(2,next),2));
+    const path=join(root,"audit.json"),pinned=owner.saveCheckpoint(path),original=readFileSync(path,"utf8");
+    const mutations=[(c:any)=>{c.events[2].review.baselineRevision=2;},(c:any)=>{c.events[2].review.digest="x".repeat(64);},
+        (c:any)=>{c.events[2].review.digest+="\n";},(c:any)=>{c.events[3].review=c.events[2].review;},
+        (c:any)=>{c.events[0].review=c.events[2].review;},(c:any)=>{c.events[2].review.extra=true;},(c:any)=>{c.events[2].review=null;}];
+    for(const mutate of mutations) {
+        const c=JSON.parse(original);mutate(c);const bytes=JSON.stringify(c)+"\n",hash=createHash("sha256").update(bytes).digest("hex");
+        writeFileSync(path,bytes);assert.throws(()=>LocalFixtureRevisions.restoreCheckpoint(path,hash,out,id,publicKey),/reviewed baseline|noncanonical/);
+        assert.throws(()=>LocalFixtureRevisions.restoreCheckpoint(path,pinned,out,id,publicKey),/digest mismatch/);
+    }
+    writeFileSync(path,original);assert.deepEqual(LocalFixtureRevisions.restoreCheckpoint(path,pinned,out,id,publicKey).reviewHistory(),owner.reviewHistory());
+    // Receipt is an operator audit, never a new signature or a substitute for retained original evidence.
+    const candidate=owner.selection()!;writeFileSync(join(candidate.directory,"fixture.fll"),"corrupt");
+    assert.throws(()=>LocalFixtureRevisions.restoreCheckpoint(path,pinned,out,id,publicKey),/signature/);
 });
 
 test("reviewed preparation and promotion reverify baseline and candidate bytes before any selection change",t=>{

@@ -10,7 +10,11 @@ import type { FixtureReviewInput } from "./program-review.ts";
 export const MAX_STAGED_REVISIONS = 16;
 export const MAX_REVISION_CHECKPOINT_BYTES = 8192;
 export interface FixtureSelection { readonly revision: number; readonly directory: string }
-export interface FixtureRevisionEvent { readonly action: "prepare"|"promote"|"abort"|"rollback"; readonly revision: number }
+export interface FixtureRevisionReview {readonly baselineRevision:number;readonly digest:string}
+export interface FixtureRevisionEvent { readonly action: "prepare"|"promote"|"abort"|"rollback"; readonly revision: number;readonly review?:FixtureRevisionReview }
+export interface FixtureReviewAuditEntry extends FixtureRevisionReview {
+    readonly prepareIndex:number;readonly revision:number;readonly outcome:"pending"|"promoted"|"aborted";
+}
 interface Stage {
     readonly selection: FixtureSelection;
     readonly signature: Buffer;
@@ -29,6 +33,9 @@ function stageName(value:unknown): value is string {
     return typeof value==="string" && /^flare-verified-[A-Za-z0-9]{6,32}$/u.test(value) && !/[^A-Za-z0-9-]/u.test(value);
 }
 function digest(bytes:Uint8Array): string { return createHash("sha256").update(bytes).digest("hex"); }
+function digestPin(value:unknown):value is string {
+    return typeof value==="string"&&value.length===64&&/^[0-9a-f]{64}$/u.test(value);
+}
 function encodeCheckpoint(checkpoint:Checkpoint): Buffer {
     const bytes=Buffer.from(JSON.stringify(checkpoint)+"\n","utf8");
     if(bytes.length>MAX_REVISION_CHECKPOINT_BYTES) throw new Error("revision checkpoint byte limit");
@@ -84,6 +91,19 @@ export class LocalFixtureRevisions {
 
     history(): readonly FixtureRevisionEvent[] { return Object.freeze([...this.#events]); }
 
+    /** Bounded review receipts by exact preparation event, including repeated revision attempts after abort. */
+    reviewHistory():readonly FixtureReviewAuditEntry[] {
+        const entries:FixtureReviewAuditEntry[]=[];
+        for(let index=0;index<this.#events.length;index++) {
+            const event=this.#events[index];
+            if(event.action!=="prepare"||!event.review) continue;
+            const next=this.#events[index+1];
+            const outcome=next?.action==="promote"?"promoted":next?.action==="abort"?"aborted":"pending";
+            entries.push(Object.freeze({prepareIndex:index,revision:event.revision,...event.review,outcome}));
+        }
+        return Object.freeze(entries);
+    }
+
     /** Capture and verify a higher explicitly approved revision; no current selection change. */
     prepare(root: string, lockPath: string, signature: Uint8Array, revision: number): FixtureSelection {
         return this.#prepare(signature,revision,(captured,pin)=>stageSignedFixture(root,lockPath,this.#parent,captured,this.#key,pin));
@@ -101,11 +121,12 @@ export class LocalFixtureRevisions {
         const baseline=this.#current;
         if(!baseline||baseline.selection!==expectedCurrent) throw new Error("fixture review current ticket rejected");
         return this.#prepare(signature,revision,(captured,pin)=>stageReviewedAuthoredFixture(before,after,pin,expectedReviewDigest,
-            lockPath,captured,this.#key,this.#parent,baseline.selection.directory,baseline.signature,this.#pin(baseline.selection.revision)),baseline);
+            lockPath,captured,this.#key,this.#parent,baseline.selection.directory,baseline.signature,this.#pin(baseline.selection.revision)),baseline,
+            Object.freeze({baselineRevision:baseline.selection.revision,digest:expectedReviewDigest}));
     }
 
     // Only fixed internal capture paths can call this transition; no external callback interface.
-    #prepare(signature:Uint8Array,revision:number,stage:(captured:Buffer,pin:FixtureBundlePin)=>string,baseline?:Stage):FixtureSelection {
+    #prepare(signature:Uint8Array,revision:number,stage:(captured:Buffer,pin:FixtureBundlePin)=>string,baseline?:Stage,review?:FixtureRevisionReview):FixtureSelection {
         if (this.#pending) throw new Error("fixture candidate already pending");
         if (!Number.isSafeInteger(revision) || revision <= this.#highest || revision > 0xffff_ffff) throw new Error("fixture revision is not a newer approved revision");
         if (this.#staged >= this.#limit) throw new Error("fixture stage budget exhausted");
@@ -115,7 +136,7 @@ export class LocalFixtureRevisions {
         const selection = Object.freeze({revision,directory});
         this.#pending={selection,signature:captured,baseline};
         this.#staged++;
-        this.#event("prepare",revision);
+        this.#event("prepare",revision,review);
         return selection;
     }
 
@@ -191,7 +212,7 @@ export class LocalFixtureRevisions {
 
     /** Restore only an explicitly digest-pinned checkpoint and reverify referenced signed stages. */
     static restoreCheckpoint(path:string, expectedDigest:string, destinationParent:string, id:string, trustedKey:KeyObject): LocalFixtureRevisions {
-        if(typeof expectedDigest!=="string" || !/^[0-9a-f]{64}$/u.test(expectedDigest)) throw new Error("checkpoint digest pin rejected");
+        if(!digestPin(expectedDigest)) throw new Error("checkpoint digest pin rejected");
         const bytes=readCheckpoint(path);
         if(digest(bytes)!==expectedDigest) throw new Error("revision checkpoint digest mismatch");
         const parsed=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes)) as Checkpoint;
@@ -204,6 +225,12 @@ export class LocalFixtureRevisions {
         for(const event of parsed.events) {
             if(!event || !revision(event.revision)) throw new Error("revision checkpoint event rejected");
             const r=event.revision;
+            let review:FixtureRevisionReview|undefined;
+            if(event.review!==undefined) {
+                if(event.action!=="prepare"||!event.review||current===null||event.review.baselineRevision!==current||
+                    !digestPin(event.review.digest)) throw new Error("revision checkpoint reviewed baseline or digest rejected");
+                review=Object.freeze({baselineRevision:current,digest:event.review.digest});
+            }
             switch(event.action) {
                 case "prepare":
                     if(pending!==null || r<=highest || staged>=parsed.limit) throw new Error("revision checkpoint prepare rejected");
@@ -219,7 +246,7 @@ export class LocalFixtureRevisions {
                     current=previous; previous=null; break;
                 default: throw new Error("revision checkpoint action rejected");
             }
-            events.push(Object.freeze({action:event.action,revision:r}));
+            events.push(Object.freeze({action:event.action,revision:r,...(review?{review}:{})}));
         }
         if(pending!==null) throw new Error("revision checkpoint has pending candidate");
         const recover=(entry:CheckpointStage|null,wanted:number|null): Stage|undefined=>{
@@ -255,7 +282,7 @@ export class LocalFixtureRevisions {
         verifySignedFixture(stage.selection.directory,join(stage.selection.directory,"fixture.fll"),
             stage.signature,this.#key,this.#pin(stage.selection.revision));
     }
-    #event(action: FixtureRevisionEvent["action"],revision: number): void {
-        this.#events.push(Object.freeze({action,revision}));
+    #event(action: FixtureRevisionEvent["action"],revision: number,review?:FixtureRevisionReview): void {
+        this.#events.push(Object.freeze({action,revision,...(review?{review}:{})}));
     }
 }

@@ -565,3 +565,7 @@ Linux Node 24.22.3: 177 passed, two native-only skipped, zero failed; all eighte
 ### 2026-11-28 — Current-bound reviewed local revision
 
 Linux Node 24.22.3: 180 passed, two native-only skipped, zero failed; all nineteen local Node smoke commands passed. The original ephemeral-key profile prepared/promoted two local signed stages, saved/restored a 597-byte checkpoint and rolled back to selected revision 1 with highest promoted revision 2. No native process, live upgrade, real publisher approval, transport timing or CPU/RAM measurement.
+
+### 2026-11-28 — Bounded durable local review receipts
+
+Linux Node 24.22.3: 182 passed, two native-only skipped, zero failed; all nineteen local Node smoke commands passed. A full 16-stage owner retained 15 reviewed preparation receipts (14 aborted, one promoted) and restored them within the existing 8 KiB checkpoint cap. Original smoke saved/restored 705 checkpoint bytes, rolled back to selected revision 1 and retained the revision-2 promotion receipt. This measures structural data only, not native recovery, CPU/RAM, transport or production deployment.

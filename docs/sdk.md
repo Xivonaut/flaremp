@@ -166,6 +166,12 @@ The reviewed pending candidate uses the normal single pending slot, newer-than-h
 
 Run `node examples/sdk-fixture/reviewed-revision-profile.ts` for the original ephemeral-key example: stage and select revision 1, review and stage revision 2 against revision 1, explicitly promote, save/restore the checkpoint and roll back without lowering high-water.
 
+### Durable bounded review receipts
+
+A successful reviewed preparation includes an optional immutable `review` field on its existing `prepare` audit event, containing `baselineRevision` and the independently checked lowercase SHA-256 evidence `digest`. `reviewHistory()` derives immutable receipts with `prepareIndex` (zero-based event position), `revision`, `baselineRevision`, `digest` and `outcome` (`pending`, `promoted`, or `aborted`). Repeated revision attempts after an abort are distinguished by their exact event position; failed checks add no receipt. Rollback does not erase a prior promotion outcome. The owner retains at most 16 successful stages, hence at most 15 reviewed preparations (one initial baseline); no unbounded separate journal.
+
+The settled format-1 checkpoint stores optional receipts in its already bounded event sequence. Restore checks the independent exact checkpoint digest, canonical event shape, that a receipt occurs only on a prepare event, that its baseline equals the replayed current revision, and that its digest is canonical lowercase 64-hex. It still independently verifies current/previous signed stages. Older checkpoints with no receipt field load unchanged and new non-reviewed checkpoints retain the original encoding. Older code may reject a new receipt-bearing checkpoint rather than silently discard its audit. Receipt restore reconstructs historical claims from the operator-pinned checkpoint; it does not reperform every historical review or authenticate its author. Retain full review evidence and separate digest pins independently. No runtime update, durable multi-writer journal, automatic crash recovery or marketplace approval is provided.
+
 ## Remaining SDK gates
 
 In-process artifact hash/signature enforcement, signed package review and rollback, validated script runtime with real CPU/RAM isolation, public typed SDK methods/bindings, tooling, and independent authorized game integration remain separate milestones. The currently exported types are private development interfaces and not a stable public API.

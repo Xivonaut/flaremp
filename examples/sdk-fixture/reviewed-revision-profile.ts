@@ -22,5 +22,6 @@ try {
     const checkpoint=join(root,"checkpoint.json"),digest=owner.saveCheckpoint(checkpoint);
     const restored=LocalFixtureRevisions.restoreCheckpoint(checkpoint,digest,out,id,publicKey);
     assert.deepEqual(restored.rollback(2),first);assert.equal(restored.stats().highestPromoted,2);
-    console.log(JSON.stringify({demo:true,reviewDigest:evidence.digest,selected:restored.stats().current,highestPromoted:restored.stats().highestPromoted,stages:restored.stats().staged,checkpointBytes:readFileSync(checkpoint).length,activated:false}));
+    assert.deepEqual(restored.reviewHistory(),[{prepareIndex:2,revision:2,baselineRevision:1,digest:evidence.digest,outcome:"promoted"}]);
+    console.log(JSON.stringify({demo:true,reviewDigest:evidence.digest,selected:restored.stats().current,highestPromoted:restored.stats().highestPromoted,stages:restored.stats().staged,checkpointBytes:readFileSync(checkpoint).length,reviewAudit:restored.reviewHistory(),activated:false}));
 } finally {rmSync(root,{recursive:true,force:true});}
