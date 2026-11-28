@@ -22,6 +22,8 @@ The optional `renderLocalClientHtml` in `sdk/fixture/client-html.ts` renders the
 
 `LocalClientReportHistory` in `sdk/fixture/client-history.ts` explicitly samples the same owned local resource and voice sources at strictly increasing finite elapsed time (milliseconds). It retains up to 32 immutable aggregate snapshots, counts discarded older samples and computes differences between retained endpoints only. Resource cumulative job/payload/frame counters and fair-batch voice lifetime counters are used; revision-local voice counters are not subtracted across resets. Missing individual-mode and saturated counters are `null`, not zero or rates. `renderLocalClientHistoryHtml` expands retained summaries using native HTML `details`/`summary` controls without scripts or external assets, with a 64 KiB output cap. The versioned JSON is bounded by the same 32-report history. No automatic sampling, arbitrary input/import, persistence or native/live UI.
 
+`LocalClientDiagnosticChannel` in `sdk/fixture/client-channel.ts` is an optional typed local, one-slot presentation channel, independent of the offline history. A trusted owner calls `connect(epoch)` with a strictly increasing nonzero uint64 synthetic display epoch and passes the separate `publisher` and read-only `consumer` handles to owned fixture code. `publisher.publish(elapsedMs)` captures a fresh owner-generated report, returning `queued` or `replaced`; elapsed time is finite, nonnegative and strictly increasing within the connection. `consumer.take()` removes the latest pending full update or returns `null`. The immutable schema-1 envelope holds the decimal display epoch, positive sequence, local milliseconds and combined aggregate report. Before applying a deferred display result, `consumer.isCurrent(update)` checks the originating connection and latest taken/published sequence and epoch; a newer publication invalidates an older result even before it is taken. The supplied envelope is trusted local data, not an authenticated external message. Disconnect discards the pending report and fences old handles, without modifying either source. New connection resets sequence/time, not source lifetime counters. The channel retains one report, not caller-owned results; no timer, callbacks, remote source or native/browser bridge.
+
 Local verification (Node 24):
 
 ```sh
@@ -32,6 +34,7 @@ node examples/asset-fixture/inspector.ts --client-json
 node examples/asset-fixture/inspector.ts --client-html > client-diagnostics.html
 node examples/asset-fixture/inspector.ts --client-timeline
 node examples/asset-fixture/inspector.ts --client-timeline-html > client-history.html
+node examples/asset-fixture/inspector.ts --client-channel
 ```
 
 The profile routes only synthetic identity pairs, not packets or audio. See `docs/performance.md` for observed local computation; production voice, radio and phone acceptance remain open.

@@ -20,6 +20,7 @@ import { captureResourceReport,encodeResourceReport,formatResourceReport,RESOURC
 import { captureLocalClientReport,encodeLocalClientReport,formatLocalClientReport } from "./client-readout.ts";
 import { renderLocalClientHtml,MAX_LOCAL_CLIENT_HTML_BYTES,renderLocalClientHistoryHtml,MAX_LOCAL_CLIENT_HISTORY_HTML_BYTES } from "./client-html.ts";
 import { LocalClientReportHistory,LOCAL_CLIENT_HISTORY_LIMIT } from "./client-history.ts";
+import { LocalClientDiagnosticChannel } from "./client-channel.ts";
 import { LocalVoiceRouter } from "./voice-routing.ts";
 import { ResourceReportHistory,RESOURCE_HISTORY_LIMIT } from "./asset-history.ts";
 import { LocalEntityAssets,MAX_SYNTHETIC_VIEW_ENTITIES,type SyntheticEntity,type EntityAssetBindings } from "./entity-assets.ts";
@@ -1101,6 +1102,52 @@ test("combined client history and expandable offline HTML remain bounded at maxi
     assert.equal((html.match(/<details\b/g)||[]).length,LOCAL_CLIENT_HISTORY_LIMIT);assert.match(html,/<dt>Voice accounted logical bytes<\/dt><dd>n\/a<\/dd>/);
     assert.match(html,/default-src 'none'/);assert.match(html,/prefers-reduced-motion/);
     await owner.close();
+});
+
+test("local diagnostic channel coalesces pending snapshots and fences asynchronous display after newer publication",async t=>{
+    const {item,bytes,catalog,cacheRoot,source}=await setup(t);
+    const owner=new LocalAssetVisibility(cacheRoot,catalog,new Map([[item.id,source]]),1,bytes.length,36);
+    const voice=new LocalVoiceRouter(30,32,8,1024,100,"fair-batch"),channel=new LocalClientDiagnosticChannel(owner,voice);
+    const connection=channel.connect(1n),{publisher,consumer}=connection;
+    assert.deepEqual(Object.keys(consumer).sort(),["isCurrent","take"]);assert.ok(Object.isFrozen(consumer));
+    assert.equal(consumer.take(),null);assert.equal(publisher.publish(0),"queued");
+    const initial=consumer.take()!;assert.equal(initial.sequence,1);assert.equal(initial.report.resources.visibility.ready,0);assert.ok(consumer.isCurrent(initial));
+    owner.setDesired(1,[{slot:45,id:item.id,priority:255}]);const step=owner.step();
+    assert.equal(publisher.publish(1),"queued");assert.equal(consumer.isCurrent(initial),false);await step.settled;
+    const peers=[11n,22n].map(id=>({id,generation:1n,x:0,y:0,z:0,dimension:0,canSpeak:true,canListen:true}));
+    voice.replace(1n,peers);voice.admitFrameBatch(1n,peers.map(sender=>({sender,mode:"proximity",encodedBytes:100})));
+    assert.equal(publisher.publish(2),"replaced");assert.equal(channel.stats().pending,1);
+    const latest=consumer.take()!;assert.equal(latest.epoch,"1");assert.equal(latest.sequence,3);assert.equal(latest.report.resources.visibility.ready,1);
+    assert.equal(latest.report.voice.fanout.accountedBytes,100);assert.ok(Object.isFrozen(latest)&&Object.isFrozen(latest.report));assert.equal(initial.report.resources.visibility.ready,0);
+    assert.ok(consumer.isCurrent(latest));assert.equal(consumer.take(),null);assert.ok(consumer.isCurrent(latest));
+    assert.deepEqual(channel.stats(),{connections:1,offered:3,replaced:1,taken:2,discarded:0,connected:true,pending:0,lastEpoch:"1"});
+    const json=JSON.stringify(latest);assert.doesNotMatch(json,/"(?:id|generation|sender|recipients|radioChannel)"/);assert.ok(!json.includes(source));
+    connection.disconnect();assert.equal(consumer.isCurrent(latest),false);await owner.close();
+});
+
+test("local diagnostic channel rejects stale handles and invalid time or epoch without replacing pending state",async t=>{
+    const {item,catalog,cacheRoot,source}=await setup(t);const owner=new LocalAssetVisibility(cacheRoot,catalog,new Map([[item.id,source]]));
+    const channel=new LocalClientDiagnosticChannel(owner,new LocalVoiceRouter());
+    for(const epoch of [0n,-1n,1n<<64n,1 as never]) assert.throws(()=>channel.connect(epoch),/epoch/);
+    const a=channel.connect(9n);assert.throws(()=>channel.connect(10n),/already connected/);a.publisher.publish(1);
+    const before=channel.stats();for(const time of [0,1,NaN,Infinity,Number.MAX_SAFE_INTEGER+1]) assert.throws(()=>a.publisher.publish(time),/time/);
+    assert.deepEqual(channel.stats(),before);const old=a.consumer.take()!;assert.equal(old.elapsedMs,1);a.publisher.publish(2);
+    a.disconnect();a.disconnect();assert.equal(channel.stats().discarded,1);assert.throws(()=>channel.connect(9n),/epoch/);
+    const b=channel.connect(10n);b.publisher.publish(0);a.disconnect();
+    assert.throws(()=>a.publisher.publish(3),/obsolete/);assert.throws(()=>a.consumer.take(),/obsolete/);assert.equal(a.consumer.isCurrent(old),false);
+    const next=b.consumer.take()!;assert.equal(next.epoch,"10");assert.equal(next.sequence,1);assert.ok(b.consumer.isCurrent(next));
+    assert.equal(b.consumer.isCurrent(old),false);assert.equal(a.consumer.isCurrent(next),false);
+    channel.disconnect();assert.equal(b.consumer.isCurrent(next),false);await owner.close();
+});
+
+test("a slow diagnostic consumer retains only the newest of a bounded synthetic burst",async t=>{
+    const {item,catalog,cacheRoot,source}=await setup(t);const owner=new LocalAssetVisibility(cacheRoot,catalog,new Map([[item.id,source]]));
+    const channel=new LocalClientDiagnosticChannel(owner,new LocalVoiceRouter()),connection=channel.connect(1n);
+    for(let i=0;i<1024;i++) assert.equal(connection.publisher.publish(i),i===0?"queued":"replaced");
+    assert.equal(channel.stats().pending,1);assert.equal(channel.stats().replaced,1023);
+    assert.equal(connection.consumer.take()?.sequence,1024);assert.equal(connection.consumer.take(),null);
+    assert.deepEqual(channel.stats(),{connections:1,offered:1024,replaced:1023,taken:1,discarded:0,connected:true,pending:0,lastEpoch:"1"});
+    connection.disconnect();await owner.close();
 });
 
 test("resource history rolls over in chronological order and rejects invalid samples atomically",async t=>{

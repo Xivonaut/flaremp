@@ -529,3 +529,7 @@ The same original combined local fixture generated a self-contained 6,226-byte H
 ### 2026-11-28 — Bounded local combined diagnostics history
 
 Four explicit original lifecycle samples (initial/pending/ready/closed) showed one resource job, 32,768 delivered payload bytes, 32,832 encoded local bytes, one fair voice batch with one admission, one byte-budget refusal and 100 logical accounted bytes. One observed output run: JSON 6,678 bytes and script-free expandable HTML 7,077 bytes including CLI newline. Retention capped at 32 with rollover tested, HTML capped at 64 KiB. Linux Node 24.22.3: 153 passed, two native-only skipped, zero failed; all eleven local Node smoke commands passed. No actual browser/native graphics, network, CPU or real-media performance measurement.
+
+### 2026-11-28 — Bounded local diagnostic channel
+
+An original slow-consumer regression offered 1,024 local aggregate snapshots, replaced 1,023 pending values, retained one and consumed sequence 1,024. The original combined smoke emitted three lifecycle updates, coalesced two and consumed only the final ready report (two ready slots, 32,768 logical resident bytes, 100 logical voice fanout bytes). One observed combined JSON output: 1,933 bytes including CLI newline. Linux Node 24.22.3: 156 passed, two native-only skipped, zero failed; all twelve local Node smoke commands passed. These are bounded local counts, not actual IPC throughput, measured RTT, graphics or server tick performance.

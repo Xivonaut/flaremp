@@ -10,11 +10,12 @@ import { ResourceReportHistory } from "../../sdk/fixture/asset-history.ts";
 import { captureLocalClientReport,encodeLocalClientReport,formatLocalClientReport } from "../../sdk/fixture/client-readout.ts";
 import { renderLocalClientHtml,renderLocalClientHistoryHtml } from "../../sdk/fixture/client-html.ts";
 import { LocalClientReportHistory } from "../../sdk/fixture/client-history.ts";
+import { LocalClientDiagnosticChannel } from "../../sdk/fixture/client-channel.ts";
 import { LocalVoiceRouter } from "../../sdk/fixture/voice-routing.ts";
 import assert from "node:assert/strict";
 
 const args=process.argv.slice(2);
-if(args.length>1||(args.length===1&&!['--json','--timeline','--client','--client-json','--client-html','--client-timeline','--client-timeline-html'].includes(args[0]))) throw new Error("usage: node examples/asset-fixture/inspector.ts [--json|--timeline|--client|--client-json|--client-html|--client-timeline|--client-timeline-html]");
+if(args.length>1||(args.length===1&&!['--json','--timeline','--client','--client-json','--client-html','--client-timeline','--client-timeline-html','--client-channel'].includes(args[0]))) throw new Error("usage: node examples/asset-fixture/inspector.ts [--json|--timeline|--client|--client-json|--client-html|--client-timeline|--client-timeline-html|--client-channel]");
 const root=await mkdtemp(join(tmpdir(),"flare-resource-inspector-"));
 try {
     const cache=join(root,"cache");
@@ -28,13 +29,18 @@ try {
         const history=args[0]==="--timeline"?new ResourceReportHistory(owner):undefined;
         const timelineVoice=args[0]==="--client-timeline"||args[0]==="--client-timeline-html"?new LocalVoiceRouter(30,32,8,1024,100,"fair-batch"):undefined;
         const clientHistory=timelineVoice?new LocalClientReportHistory(owner,timelineVoice):undefined;
+        const channelVoice=args[0]==="--client-channel"?new LocalVoiceRouter(30,32,8,1024,100,"fair-batch"):undefined;
+        const channel=channelVoice?new LocalClientDiagnosticChannel(owner,channelVoice):undefined;
+        const connection=channel?.connect(1n);
         const start=performance.now();
         history?.sample(0);
         clientHistory?.sample(0);
+        connection?.publisher.publish(0);
         owner.setDesired(1,[{slot:1,id:"original",priority:255},{slot:2,id:"original",priority:1}]);
         const step=owner.step();
         history?.sample(performance.now()-start);
         clientHistory?.sample(performance.now()-start);
+        connection?.publisher.publish(performance.now()-start);
         await step.settled;
         assert.deepEqual(owner.read(1),bytes);
         assert.deepEqual(owner.read(2),bytes);
@@ -57,6 +63,15 @@ try {
             const range=clientHistory.summary().range;
             assert.equal(range?.resourceDeliveredBytes,32768);assert.equal(range?.voiceAdmitted,1);assert.equal(range?.voiceBudgetDenied,1);
             console.log(args[0]==="--client-timeline-html"?renderLocalClientHistoryHtml(clientHistory):clientHistory.encode());
+        } else if(channel&&connection&&channelVoice) {
+            const peers=[1n,2n].map(id=>({id,generation:1n,x:0,y:0,z:0,dimension:0,canSpeak:true,canListen:true}));
+            channelVoice.replace(1n,peers);channelVoice.admitFrameBatch(1n,peers.map(sender=>({sender,mode:"proximity",encodedBytes:100})));
+            connection.publisher.publish(performance.now()-start);
+            const latest=connection.consumer.take();assert.equal(latest?.sequence,3);assert.equal(latest?.report.resources.visibility.ready,2);
+            assert.equal(latest?.report.voice.fanout.accountedBytes,100);assert.ok(latest&&connection.consumer.isCurrent(latest));
+            connection.disconnect();assert.equal(connection.consumer.isCurrent(latest),false);
+            const stats=channel.stats();assert.deepEqual(stats,{connections:1,offered:3,replaced:2,taken:1,discarded:0,connected:false,pending:0,lastEpoch:"1"});
+            console.log(JSON.stringify({schemaVersion:1,scope:"local-synthetic",latest,stats}));
         } else if(args[0]==="--client"||args[0]==="--client-json"||args[0]==="--client-html") {
             const voice=new LocalVoiceRouter(30,32,8,1024,100,"fair-batch");
             const peers=[1n,2n].map(id=>({id,generation:1n,x:0,y:0,z:0,dimension:0,canSpeak:true,canListen:true}));
