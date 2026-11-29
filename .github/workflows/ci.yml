@@ -114,7 +114,7 @@ jobs:
           cargo +1.85.1 check --locked --workspace --all-targets
       - name: Build native workspace
         run: cargo +stable build --locked --release --workspace
-      - name: SHA-256 fixture integrity and verified-stage activation
+      - name: Fixture integrity, verified-stage activation and offline history review
         env:
           FLARE_SERVER_FIXTURE_BIN: ${{ matrix.server_binary }}
           FLARE_REQUIRE_NATIVE: '1'

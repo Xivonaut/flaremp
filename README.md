@@ -95,6 +95,8 @@ Use `--start-history correction-001.flc --output history-001.flh` and `--append-
 
 Optional local TypeScript history approval verifies an independently pinned world, ordinal and exact FLH digest against a world-scoped reviewer Ed25519 key. The captured bytes still require native full replay; there is no automatic restore or production identity service. See [offline approval](docs/checkpoints.md#optional-independent-history-approval).
 
+`node sdk/fixture/history-review-cli.ts` optionally combines signature/digest verification and native full replay into exclusive publication and reopening of a single `.flha` approval evidence file. Both gates are mandatory for this explicit workflow, not for raw native restoration. See [reviewed history](docs/checkpoints.md#single-file-reviewed-history-flha-v1).
+
 Opt in to bounded periodic background checkpoints with an existing private directory:
 
 ```sh

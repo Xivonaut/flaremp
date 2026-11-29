@@ -118,6 +118,21 @@ FLARE-OFFLINE-SPATIAL-HISTORY-APPROVAL/1
 
 Run `node --test sdk/fixture/history-approval.test.ts` for local signature checks. For strict native coverage, set `FLARE_SERVER_FIXTURE_BIN` to the freshly built release binary and `FLARE_REQUIRE_NATIVE=1`; both native matrix jobs are configured to require this integration.
 
+### Single-file reviewed history (FLHA v1)
+
+The optional local `history-review-cli.ts` owns the explicit two-gate workflow: capture a finalized `.flh`, raw 64-byte detached signature and independently retained world/head pin and reviewer public key (canonical 44-byte Ed25519 SPKI DER), verify the signature and digest, inspect the captured FLH with the separately selected trusted native server, and exclusively publish one `.flha` file. Reopening checks the stored statement against the independent pin, re-verifies the signature and digest, and reruns native replay. The key and expected pin must be independently maintained; never reconstruct trust from the record itself. No private key is accepted by the CLI.
+
+```sh
+node sdk/fixture/history-review-cli.ts publish history.flh reviewer.sig new.flha WORLD REVISION SHA256 REVIEWER reviewer-public.der target/release/flare-server
+node sdk/fixture/history-review-cli.ts verify new.flha WORLD REVISION SHA256 REVIEWER reviewer-public.der target/release/flare-server
+```
+
+Replace the uppercase placeholders with the independently retained values and select the corresponding trusted `.exe` on Windows. The reviewer has already inspected and signed the canonical ADR-107 statement using an independent signing workflow. No key creation, signing, extraction or restoration is performed by these commands. Output is one JSON summary (world, reviewer, local ordinal, SHA-256, history and record lengths, mode). The original history and any previous records remain unchanged.
+
+Canonical binary layout: ASCII `FLHAP001` (8 bytes), little-endian u32 statement length (1–256), u32 FLH length (12–15,858,380), exact canonical ASCII approval statement, raw 64-byte signature, exact FLH bytes. Total cap 15,858,716 bytes; no trailing data, keys, paths or executable payload. The pure encoder/capture verifies only cryptographic approval, not semantics; file publication/reopening additionally requires the native replay gate. One trusted local native server invocation with fixed `--inspect-history` arguments, a 10-second timeout and 16 KiB output bound; no shell. Private temporary sibling staging is removed on settlement. Publication flushes the new file and hard-links it without replacement. Filesystem parents must remain operator-controlled and protected from concurrent modifications, as in the existing recovery tooling; interrupted staging may remain and directory/power-loss durability is not claimed. If an error follows the final link, inspect the explicit result before retrying. Verification uses temporary disk space but does not change the record or publish anything.
+
+This is self-contained local signed approval evidence, not a mandatory native restore policy, global authenticated revision log, trusted timestamp, freshness guarantee, multi-party approval, key registry/revocation or live administrative workflow. Old approved evidence remains valid if its old head pin is explicitly chosen.
+
 ## Binary layout
 
 All integer and IEEE-754 floats are little-endian. The fixed 28-byte header is ASCII `FLWCP001` (8 bytes), simulation tick (u64), allocation high-water mark (u64), and non-player entity count (u32). The tick must be at most half the u64 range. Up to 10,000 canonical 33-byte entity records follow:
