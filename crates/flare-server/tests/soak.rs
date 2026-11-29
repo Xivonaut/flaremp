@@ -162,6 +162,39 @@ fn phase_summary_paces_real_host_and_obeys_limits() {
 }
 
 #[test]
+fn both_paced_summary_modes_publish_exact_tick_starts() {
+    use flare_server::soak::tick_start_clock;
+    for phases in [false, true] {
+        let mut host = Host::default();
+        // Clock keys must be world ticks, not the run's local counter.
+        host.tick_once().unwrap();
+        let (clock, reader) = tick_start_clock();
+        let stop = AtomicBool::new(false);
+        let run = if phases {
+            host.run_phase_summary_with_view_clock(&stop, 3, clock)
+                .unwrap()
+                .0
+        } else {
+            host.run_summary_with_view_clock(&stop, 3, clock).unwrap().0
+        };
+        let now = Instant::now();
+        assert_eq!(run.ticks, 3);
+        assert_eq!(reader.latency(1, now), None);
+        let first = reader.latency(2, now).unwrap();
+        let last = reader.latency(4, now).unwrap();
+        assert!(first > last);
+        assert_eq!(reader.latency(5, now), None);
+    }
+    let (clock, reader) = tick_start_clock();
+    let stopped = Host::default()
+        .run_summary_with_view_clock(&AtomicBool::new(true), 3, clock)
+        .unwrap()
+        .0;
+    assert_eq!(stopped.ticks, 0);
+    assert_eq!(reader.latency(1, Instant::now()), None);
+}
+
+#[test]
 fn windowed_summary_keeps_exact_threshold_and_excludes_partial_tail() {
     let mut summary = PhaseTimingSummary::default();
     let now = Instant::now();

@@ -4,8 +4,9 @@ use flare_protocol::{decode_snapshot, encode_client};
 use flare_server::{
     checkpoint::PeriodicCheckpoints,
     soak::{
-        fixture_movement, Bound, FixtureInputClock, Histogram, PhaseTimingSummary, TimingSummary,
-        WorkWindow, WORK_WINDOW_TICKS,
+        fixture_movement, tick_start_clock, Bound, FixtureInputClock, Histogram,
+        PhaseTimingSummary, TickStartReader, TimingSummary, ViewLatencySummary, WorkWindow,
+        WORK_WINDOW_TICKS,
     },
     Command, FrameError, Host, LocalClient, PacedProfile, RunReport, MAX_SOAK_TICKS,
     OUTPUT_CAPACITY,
@@ -42,6 +43,7 @@ struct Observed {
     max_first_view_tick: u64,
     max_delivery_gap_ticks: u64,
     arrivals: Vec<(u64, Instant)>,
+    latency_summary: Option<Box<ViewLatencySummary>>,
     last_ticks: Vec<u64>,
     movement_attempted: u64,
     movement_submitted: u64,
@@ -80,18 +82,24 @@ fn submit(client: &LocalClient, message: Command, observed: &mut Observed) {
     }
 }
 
+enum ArrivalMode<'a> {
+    Exact,
+    Summary(&'a TickStartReader),
+}
+
 fn consume(
     mut clients: Vec<Client>,
     done: &AtomicBool,
     ticks: usize,
     policy: Option<ReplicationPolicy>,
     mut observed: Observed,
-    retain_arrivals: bool,
+    arrivals: ArrivalMode<'_>,
     mut input_clock: Option<FixtureInputClock>,
 ) -> Observed {
     // One bounded observation for each successfully applied per-client snapshot.
-    if retain_arrivals {
-        observed.arrivals = Vec::with_capacity(clients.len() * ticks);
+    match arrivals {
+        ArrivalMode::Exact => observed.arrivals = Vec::with_capacity(clients.len() * ticks),
+        ArrivalMode::Summary(_) => observed.latency_summary = Some(Box::default()),
     }
     let origin = Instant::now();
     while !done.load(Ordering::Acquire) {
@@ -158,9 +166,18 @@ fn consume(
                             observed.max_first_view_tick =
                                 observed.max_first_view_tick.max(snapshot.tick);
                         }
-                        if retain_arrivals {
-                            assert!(observed.arrivals.len() < clients_capacity(ticks));
-                            observed.arrivals.push((snapshot.tick, Instant::now()));
+                        match &arrivals {
+                            ArrivalMode::Exact => {
+                                assert!(observed.arrivals.len() < clients_capacity(ticks));
+                                observed.arrivals.push((snapshot.tick, Instant::now()));
+                            }
+                            ArrivalMode::Summary(reader) => {
+                                observed
+                                    .latency_summary
+                                    .as_mut()
+                                    .expect("summary initialized")
+                                    .record(reader, snapshot.tick, Instant::now());
+                            }
                         }
                         submit(
                             &client.endpoint,
@@ -474,6 +491,12 @@ fn run(
         PeriodicCheckpoints::start(directory, 30, 120).unwrap()
     });
     let done = AtomicBool::new(false);
+    let (mut clock, reader) = if mode.summary {
+        let (clock, reader) = tick_start_clock();
+        (Some(clock), Some(reader))
+    } else {
+        (None, None)
+    };
     let (profile, observed) = thread::scope(|scope| {
         let consumer = scope.spawn(|| {
             consume(
@@ -482,19 +505,29 @@ fn run(
                 ticks,
                 policy,
                 observed,
-                !mode.summary,
+                reader
+                    .as_ref()
+                    .map_or(ArrivalMode::Exact, ArrivalMode::Summary),
                 input_clock,
             )
         });
         let stop = AtomicBool::new(false);
         let result = if mode.phase_summary {
-            host.run_phase_summary(&stop, ticks as u64)
-                .map(|(run, timing)| Profile::Phases(run, Box::new(timing)))
-                .map_err(flare_server::checkpoint::CheckpointRunError::from)
+            host.run_phase_summary_with_view_clock(
+                &stop,
+                ticks as u64,
+                clock.take().expect("summary clock"),
+            )
+            .map(|(run, timing)| Profile::Phases(run, Box::new(timing)))
+            .map_err(flare_server::checkpoint::CheckpointRunError::from)
         } else if mode.summary {
-            host.run_summary(&stop, ticks as u64)
-                .map(|(run, timing)| Profile::Summary(run, Box::new(timing)))
-                .map_err(flare_server::checkpoint::CheckpointRunError::from)
+            host.run_summary_with_view_clock(
+                &stop,
+                ticks as u64,
+                clock.take().expect("summary clock"),
+            )
+            .map(|(run, timing)| Profile::Summary(run, Box::new(timing)))
+            .map_err(flare_server::checkpoint::CheckpointRunError::from)
         } else {
             host.run_profiled(&stop, ticks as u64, checkpoints)
                 .map(Profile::Exact)
@@ -567,9 +600,24 @@ fn report_summary(
     assert_eq!(timing.start_lateness.count(), run.ticks);
     assert_eq!(timing.work.max(), Some(run.max_tick_time));
     assert!(observed.arrivals.is_empty());
-    println!("layout={layout} players={MAX_PLAYERS} entities={MAX_ENTITIES} ticks={} elapsed_ms={} overruns={} host_backpressure={} replication_skipped={} (fixed-memory summary; no per-frame latency samples)", run.ticks, run.elapsed.as_millis(), run.overruns, run.backpressure,run.replication_skipped);
+    let latency = observed
+        .latency_summary
+        .as_ref()
+        .expect("summary latency initialized");
+    assert_eq!(
+        latency.latency.count() + latency.unmatched,
+        observed.applied
+    );
+    println!("layout={layout} players={MAX_PLAYERS} entities={MAX_ENTITIES} ticks={} elapsed_ms={} overruns={} host_backpressure={} replication_skipped={} (fixed-memory summary; no per-frame transcript)", run.ticks, run.elapsed.as_millis(), run.overruns, run.backpressure,run.replication_skipped);
     print_histogram("tick_work", &timing.work);
     print_histogram("start_lateness", &timing.start_lateness);
+    print_histogram("tick_start_to_applied_view", &latency.latency);
+    println!(
+        "view_latency_coverage matched={} unmatched={} applied={}",
+        latency.latency.count(),
+        latency.unmatched,
+        observed.applied
+    );
     report_counts(observed, &run, ticks);
 }
 

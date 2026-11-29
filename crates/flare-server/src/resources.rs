@@ -222,6 +222,7 @@ impl FixtureHost {
         let host = self.host.run_inner::<false, _>(
             stop,
             tick_limit,
+            None,
             |world| {
                 let report = resource_tick(supervisor, gamemode, world)?;
                 resources.observe(&report);

@@ -1,10 +1,176 @@
 //! Fixed-memory timing summaries for an owned local synthetic soak.
 use crate::{TickPhases, TickTiming};
-use std::time::Duration;
+use std::{
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    time::{Duration, Instant},
+};
 
 pub const BUCKET_WIDTH_NS: u128 = 100_000;
 pub const LAST_FINITE_BUCKET: usize = 1_000;
 const OVERFLOW: usize = LAST_FINITE_BUCKET + 1;
+
+/// Bounded local clock correlation, not a transcript or network timestamp.
+pub const TICK_START_RING_SLOTS: usize = 256;
+
+#[derive(Default)]
+struct TickStartSlot {
+    tick: AtomicU64,
+    nanos: AtomicU64,
+}
+
+struct TickStartShared {
+    origin: Instant,
+    slots: [TickStartSlot; TICK_START_RING_SLOTS],
+}
+
+/// Single-writer, single-run token. Only the paced host can publish starts.
+pub struct TickStartRecorder(Arc<TickStartShared>);
+
+/// Read-only correlation handle; each lookup either matches the exact tick
+/// or reports missing. It never waits or retries on a concurrent overwrite.
+pub struct TickStartReader(Arc<TickStartShared>);
+
+pub fn tick_start_clock() -> (TickStartRecorder, TickStartReader) {
+    let shared = Arc::new(TickStartShared {
+        origin: Instant::now(),
+        slots: std::array::from_fn(|_| TickStartSlot::default()),
+    });
+    (
+        TickStartRecorder(Arc::clone(&shared)),
+        TickStartReader(shared),
+    )
+}
+
+fn tick_slot(tick: u64) -> usize {
+    (tick % TICK_START_RING_SLOTS as u64) as usize
+}
+
+impl TickStartRecorder {
+    pub(crate) fn record(&mut self, tick: u64, started: Instant) {
+        debug_assert!(tick != 0);
+        let slot = &self.0.slots[tick_slot(tick)];
+        // Invalidate before replacing the timestamp. Sequentially consistent
+        // atomics make the two tag checks a coherent, non-retrying read. The
+        // writer is not cloneable and a host consumes it for exactly one run,
+        // so an old tick tag cannot be reused (no ABA).
+        slot.tick.store(0, Ordering::SeqCst);
+        let Some(nanos) = started
+            .checked_duration_since(self.0.origin)
+            .and_then(|elapsed| u64::try_from(elapsed.as_nanos()).ok())
+        else {
+            return;
+        };
+        slot.nanos.store(nanos, Ordering::SeqCst);
+        slot.tick.store(tick, Ordering::SeqCst);
+    }
+}
+
+impl TickStartReader {
+    pub fn latency(&self, tick: u64, applied_at: Instant) -> Option<Duration> {
+        if tick == 0 {
+            return None;
+        }
+        let slot = &self.0.slots[tick_slot(tick)];
+        if slot.tick.load(Ordering::SeqCst) != tick {
+            return None;
+        }
+        let started = Duration::from_nanos(slot.nanos.load(Ordering::SeqCst));
+        if slot.tick.load(Ordering::SeqCst) != tick {
+            return None;
+        }
+        applied_at
+            .checked_duration_since(self.0.origin)?
+            .checked_sub(started)
+    }
+}
+
+/// Fixed-memory local delay histogram with explicit coverage. A sample whose
+/// exact start was overwritten or unavailable is never treated as zero delay.
+#[derive(Debug, Default)]
+pub struct ViewLatencySummary {
+    pub latency: Histogram,
+    pub unmatched: u64,
+}
+
+impl ViewLatencySummary {
+    pub fn record(&mut self, reader: &TickStartReader, tick: u64, applied_at: Instant) {
+        match reader.latency(tick, applied_at) {
+            Some(delay) => self.latency.record(delay),
+            None => self.unmatched = self.unmatched.saturating_add(1),
+        }
+    }
+}
+
+#[cfg(test)]
+mod view_clock_tests {
+    use super::*;
+
+    #[test]
+    fn clock_reports_exact_timestamps_and_overwrite_as_missing() {
+        let (mut writer, reader) = tick_start_clock();
+        let origin = writer.0.origin;
+        assert_eq!(reader.latency(0, origin), None);
+        assert_eq!(reader.latency(1, origin), None);
+        let start = origin + Duration::from_millis(1);
+        writer.record(1, start);
+        assert_eq!(reader.latency(1, start), Some(Duration::ZERO));
+        assert_eq!(reader.latency(1, origin), None);
+        let mut summary = ViewLatencySummary::default();
+        summary.record(&reader, 1, start + Duration::from_micros(123));
+        writer.record(
+            1 + TICK_START_RING_SLOTS as u64,
+            start + Duration::from_millis(2),
+        );
+        summary.record(&reader, 1, start + Duration::from_millis(3));
+        summary.record(
+            &reader,
+            1 + TICK_START_RING_SLOTS as u64,
+            start + Duration::from_millis(4),
+        );
+        assert_eq!(summary.unmatched, 1);
+        assert_eq!(summary.latency.count(), 2);
+        assert_eq!(summary.latency.max(), Some(Duration::from_millis(2)));
+        assert_eq!(
+            summary.latency.percentile(50),
+            Some(Bound::AtMost(Duration::from_micros(200)))
+        );
+    }
+
+    #[test]
+    fn concurrent_wrap_never_mixes_tick_and_timestamp() {
+        let (mut writer, reader) = tick_start_clock();
+        let origin = writer.0.origin;
+        // Establish an exact initial match before starting concurrent overwrites.
+        writer.record(1, origin + Duration::from_nanos(1));
+        assert_eq!(
+            reader.latency(1, origin + Duration::from_nanos(2)),
+            Some(Duration::from_nanos(1))
+        );
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                for tick in 2..=50_000 {
+                    writer.record(tick, origin + Duration::from_nanos(tick));
+                }
+            });
+            for tick in 1..=50_000 {
+                if let Some(delay) = reader.latency(tick, origin + Duration::from_nanos(50_001)) {
+                    assert_eq!(delay, Duration::from_nanos(50_001 - tick));
+                }
+            }
+        });
+        assert_eq!(
+            reader.latency(50_000, origin + Duration::from_nanos(50_001)),
+            Some(Duration::from_nanos(1))
+        );
+        assert_eq!(
+            reader.latency(1, origin + Duration::from_nanos(50_001)),
+            None
+        );
+    }
+}
 
 /// Pure clock for an owned synthetic load producer. At most one fresh input
 /// sequence per poll, with explicit skipped slots instead of catch-up bursts.

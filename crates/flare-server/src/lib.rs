@@ -684,7 +684,7 @@ impl Host {
     /// Fixed-rate local host loop. Stop flag/limit checked between ticks; no catch-up burst.
     /// The caller owns the stop signal and can set it from a control thread.
     pub fn run(&mut self, stop: &AtomicBool, tick_limit: u64) -> Result<RunReport, HostError> {
-        self.run_inner::<false, _>(stop, tick_limit, |_| Ok(()), |_, _| {})
+        self.run_inner::<false, _>(stop, tick_limit, None, |_| Ok(()), |_, _| {})
     }
 
     /// Run with bounded, opt-in local periodic checkpoints. The worker is drained
@@ -698,6 +698,7 @@ impl Host {
         let run = self.run_inner::<false, _>(
             stop,
             tick_limit,
+            None,
             |world| checkpoints.after_tick(world),
             |_, _| {},
         );
@@ -720,6 +721,7 @@ impl Host {
         let run = self.run_inner::<false, _>(
             stop,
             tick_limit,
+            None,
             |world| {
                 if let Some(worker) = &mut checkpoints {
                     worker.after_tick(world)?;
@@ -745,6 +747,25 @@ impl Host {
         stop: &AtomicBool,
         tick_limit: u64,
     ) -> Result<(RunReport, soak::TimingSummary), HostError> {
+        self.run_summary_inner(stop, tick_limit, None)
+    }
+
+    /// Same local summary, with a single-use bounded clock correlation token.
+    pub fn run_summary_with_view_clock(
+        &mut self,
+        stop: &AtomicBool,
+        tick_limit: u64,
+        mut clock: soak::TickStartRecorder,
+    ) -> Result<(RunReport, soak::TimingSummary), HostError> {
+        self.run_summary_inner(stop, tick_limit, Some(&mut clock))
+    }
+
+    fn run_summary_inner(
+        &mut self,
+        stop: &AtomicBool,
+        tick_limit: u64,
+        clock: Option<&mut soak::TickStartRecorder>,
+    ) -> Result<(RunReport, soak::TimingSummary), HostError> {
         if !(1..=MAX_SOAK_TICKS).contains(&tick_limit) {
             return Err(HostError::InvalidProfileLimit);
         }
@@ -752,6 +773,7 @@ impl Host {
         let run = self.run_inner::<false, _>(
             stop,
             tick_limit,
+            clock,
             |_| Ok::<_, HostError>(()),
             |sample, _| {
                 summary.work.record(sample.work);
@@ -768,6 +790,25 @@ impl Host {
         stop: &AtomicBool,
         tick_limit: u64,
     ) -> Result<(RunReport, soak::PhaseTimingSummary), HostError> {
+        self.run_phase_summary_inner(stop, tick_limit, None)
+    }
+
+    /// Opt-in local phase summary with bounded view-delay correlation.
+    pub fn run_phase_summary_with_view_clock(
+        &mut self,
+        stop: &AtomicBool,
+        tick_limit: u64,
+        mut clock: soak::TickStartRecorder,
+    ) -> Result<(RunReport, soak::PhaseTimingSummary), HostError> {
+        self.run_phase_summary_inner(stop, tick_limit, Some(&mut clock))
+    }
+
+    fn run_phase_summary_inner(
+        &mut self,
+        stop: &AtomicBool,
+        tick_limit: u64,
+        clock: Option<&mut soak::TickStartRecorder>,
+    ) -> Result<(RunReport, soak::PhaseTimingSummary), HostError> {
         if !(1..=MAX_SOAK_TICKS).contains(&tick_limit) {
             return Err(HostError::InvalidProfileLimit);
         }
@@ -775,6 +816,7 @@ impl Host {
         let run = self.run_inner::<true, _>(
             stop,
             tick_limit,
+            clock,
             |_| Ok::<_, HostError>(()),
             |sample, phases| summary.record(sample, phases),
         )?;
@@ -785,6 +827,7 @@ impl Host {
         &mut self,
         stop: &AtomicBool,
         tick_limit: u64,
+        mut view_clock: Option<&mut soak::TickStartRecorder>,
         mut after_tick: impl FnMut(&World) -> Result<(), E>,
         mut observe: impl FnMut(TickTiming, TickPhases),
     ) -> Result<RunReport, E> {
@@ -806,6 +849,15 @@ impl Host {
                 let start = Instant::now();
                 let start_since_origin = start.duration_since(origin);
                 let start_lateness = start_since_origin.saturating_sub(schedule.deadline);
+                if let Some(clock) = view_clock.as_deref_mut() {
+                    clock.record(
+                        self.world
+                            .tick()
+                            .checked_add(1)
+                            .expect("simulation tick exhausted"),
+                        start,
+                    );
+                }
                 let (tick, phases) = self.tick_once_inner::<PHASES>()?;
                 after_tick(&self.world)?;
                 let completed = origin.elapsed();
