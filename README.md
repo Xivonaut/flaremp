@@ -99,6 +99,8 @@ Optional local TypeScript history approval verifies an independently pinned worl
 
 `node sdk/fixture/world-transfer-cli.ts` derives an exact tip preview from an approved original `.flha` and stages a fresh manual `.flw` only against a separate destination-scoped signed transfer permit. It never restores or starts a server. See [offline transfer preparation](docs/checkpoints.md#offline-world-transfer-preparation).
 
+The independent local Rust authority coordinator models cold source quiescence and destination re-admission under a new epoch. It closes old endpoints before restoring one fresh default Host; it does not migrate live sessions or enforce global authority. Run `cargo run --locked --release -p flare-server --example authority_profile -- 20` for repeated synthetic full-capacity transitions. See [mesh model](docs/mesh.md).
+
 Opt in to bounded periodic background checkpoints with an existing private directory:
 
 ```sh

@@ -1007,3 +1007,18 @@ Both runs (100 samples each) preserve exact source bytes and canonical reencodin
 | 2 | 160.848 | 2.869/10.961/10.961 | 200.192/234.905/234.905 | 2502.006/70740 |
 
 Each repeat has 10 samples; nearest-rank P95/P99 are the maximum observation at this sample count. All 16 ordinals preserve current simulation tick 2 and 128 corrections per entry. Tip versus root exactly 128 modified and 9,872 unchanged records, no additions/removals. Whole-process CPU/RSS covers construction and post-timing checks; memory includes retained history and during replay both original and decoded copies. This offline profile neither measures live tick cost nor validates database durability, authenticated history or deployment. Fresh Linux verification: 229 Rust, 184 strict Node, 33 native/19 Node smoke commands, formatting, Clippy, all-target check and release passed, zero failures/skips.
+
+### Repeated cold local authority handover (2026-11-29, Linux x86_64)
+
+`cargo run --locked --release -p flare-server --example authority_profile -- 20`, then repeat the same release executable directly twice (third run with Linux child process resource counters). Each layout creates 128 synthetic clients and 9,872 original static objects in one dimension, distributed across a grid or clustered at the same position. Twenty consecutive local source/target transitions alternate instance labels, close prior endpoints, retain exact non-player records, restore a fresh host, re-admit 128 clients and send/validate 128 baseline-free views. Separate wall times include source shutdown and capture (`prepare`), checkpoint decode and fresh host (`commit`), local endpoint creation (`readmit`), and the first simulation/replication tick. Checks and client view application are outside timings. Each sample is unpaced; no socket I/O, renderer or persistence. With 20 samples nearest-rank P99 equals max.
+
+| Repeat / layout | Prepare P50/P95/P99 ms | Commit P50/P95/P99 ms | Readmit P50/P95/P99 ms | First tick P50/P95/P99 ms |
+|---|---:|---:|---:|---:|
+| 1 distributed | 2.313/3.630/4.113 | 2.738/4.063/6.106 | 0.126/0.216/0.292 | 1.611/3.154/5.171 |
+| 1 clustered | 2.468/3.659/3.732 | 2.841/6.167/14.601 | 0.128/0.731/1.705 | 16.566/19.629/27.139 |
+| 2 distributed | 2.387/2.938/3.114 | 2.920/3.245/3.506 | 0.126/0.191/0.228 | 1.663/1.982/2.148 |
+| 2 clustered | 2.468/3.149/3.178 | 2.920/3.601/4.697 | 0.130/0.227/0.355 | 15.594/19.157/20.478 |
+| 3 distributed | 2.328/3.403/4.122 | 2.805/4.019/7.471 | 0.126/0.160/0.333 | 1.640/2.041/2.142 |
+| 3 clustered | 2.428/2.680/4.297 | 2.856/3.122/3.216 | 0.129/0.204/0.231 | 16.346/19.349/25.983 |
+
+Every layout/repeat retained 9,872 objects, closed all old endpoints and verified all 2,560 full frames, ending at epoch 21. Exact encoded payload size estimates total 6,921,720/32,862,720 bytes (distributed/clustered) per repeat, not actual wire bandwidth. Third run whole-process peak RSS 8,684 KiB and CPU 743.155 ms, including both layouts, setup and assertions (`getrusage(RUSAGE_CHILDREN)`). Clustered first-tick P99 exceeds 25 ms in repeats 1 and 3, so stable target not accepted even for this local workload. Separate integration tests exercise dynamic generation fencing and abort. This is not multi-process handover latency, network reconnect, crash durability or proof of global authority.

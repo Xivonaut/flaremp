@@ -1,4 +1,5 @@
 //! Single-writer runtime for original, in-process synthetic clients only.
+pub mod authority;
 pub mod checkpoint;
 pub mod framed;
 pub mod resources;
