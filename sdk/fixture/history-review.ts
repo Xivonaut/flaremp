@@ -1,5 +1,6 @@
 /** Original offline history evidence, with independent cryptographic and native replay gates. */
 import { spawnSync } from "node:child_process";
+import { createPublicKey } from "node:crypto";
 import { closeSync, fstatSync, linkSync, lstatSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { captureApprovedHistory, encodeHistoryApproval, MAX_HISTORY_APPROVAL_BYTES,
@@ -10,6 +11,7 @@ const HEADER_BYTES = 16;
 const MAX_STATEMENT_BYTES = 256;
 const SIGNATURE_BYTES = 64;
 export const MAX_HISTORY_REVIEW_BYTES = HEADER_BYTES + MAX_STATEMENT_BYTES + SIGNATURE_BYTES + MAX_HISTORY_APPROVAL_BYTES;
+export const MAX_REVIEWED_CHECKPOINT_BYTES = 330_032;
 
 /** Canonical FLHA envelope; encoding confirms the signature and pin, not semantic replay. */
 export function encodeHistoryReview(history: Uint8Array, signature: Uint8Array,
@@ -65,6 +67,16 @@ export function readReviewInput(path: string, limit: number): Buffer {
     } finally { closeSync(fd); }
 }
 
+/** CLI trust anchors are canonical public Ed25519 SPKI only. */
+export function readReviewPublicKey(path: string) {
+    const der = readReviewInput(path, 44);
+    const key = createPublicKey({ key: der, format: "der", type: "spki" });
+    if (key.asymmetricKeyType !== "ed25519" || !key.export({ format: "der", type: "spki" }).equals(der)) {
+        throw new Error("expected canonical Ed25519 public SPKI DER");
+    }
+    return key;
+}
+
 function privateStage<T>(parent: string, operation: (stage: string) => T): T {
     if (!lstatSync(parent).isDirectory()) throw new Error("expected trusted nonsymlink review directory");
     const stage = mkdtempSync(join(parent, "flare-history-review-"));
@@ -107,6 +119,34 @@ export function verifyHistoryReviewFile(path: string, expected: HistoryApprovalP
     return privateStage(dirname(path), stage => {
         nativeReplay(stage, history, expected, server);
         return summary(expected, grant, history, bytes.length);
+    });
+}
+
+/** Derive only the approved tip from the captured archive, never an older ordinal or a live world.
+ * Native extraction replays the entire history and validates the exact output before writing it.
+ * The returned buffer is not an authority grant or a migration permit.
+ */
+export function captureReviewedTip(path: string, expected: HistoryApprovalPin, grant: HistoryReviewerGrant,
+    server: string): Buffer {
+    if (extname(path) !== ".flha") throw new Error("expected .flha review filename");
+    const history = captureHistoryReview(readReviewInput(path, MAX_HISTORY_REVIEW_BYTES), expected, grant);
+    return privateStage(dirname(path), stage => {
+        const input = join(stage, "history.flh"), output = join(stage, "candidate.flw");
+        writeFileSync(input, history, { flag: "wx", mode: 0o600 });
+        const result = spawnSync(resolve(server), ["--extract-history", resolve(input), "--revision",
+            String(expected.revision), "--output", resolve(output)], {
+            encoding: "utf8", timeout: 10_000, maxBuffer: 16_384, shell: false,
+            windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
+        });
+        const header = `correction_history mode=extracted root_revision=0 latest_revision=${expected.revision} corrections=${expected.revision} `;
+        if (result.error || result.status !== 0 || result.stderr !== "" || !result.stdout.startsWith(header)
+            || !result.stdout.trimEnd().endsWith(`\nextracted_revision=${expected.revision}`)) {
+            throw new Error("native reviewed tip extraction rejected");
+        }
+        const bytes = readReviewInput(output, MAX_REVIEWED_CHECKPOINT_BYTES);
+        if (bytes.length < 32 || !bytes.subarray(0, 8).equals(Buffer.from("FLWCP001", "ascii"))
+            || bytes.length !== 32 + 33 * bytes.readUInt32LE(24)) throw new Error("native reviewed tip format rejected");
+        return bytes;
     });
 }
 

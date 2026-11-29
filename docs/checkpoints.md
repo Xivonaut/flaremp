@@ -133,6 +133,33 @@ Canonical binary layout: ASCII `FLHAP001` (8 bytes), little-endian u32 statement
 
 This is self-contained local signed approval evidence, not a mandatory native restore policy, global authenticated revision log, trusted timestamp, freshness guarantee, multi-party approval, key registry/revocation or live administrative workflow. Old approved evidence remains valid if its old head pin is explicitly chosen.
 
+### Offline world transfer preparation
+
+The finalized `.flha` archive is a portable source artifact for original non-player world state. The explicit `world-transfer-cli.ts preview` verifies the independently pinned review and invokes native full-history extraction of the approved **tip only** in a temporary private directory. It reports the exact derived FLW SHA-256 and byte count, never writes a persistent checkpoint. A different operator/key must independently approve the source and destination instance IDs, transfer ID, history world/tip/digest and exact derived checkpoint digest. Both keys are independently trusted public Ed25519 SPKI DER; the locally configured reviewer and transfer approver must have distinct IDs and keys. The transfer role is limited to `offline-world-transfer-approver` and the exact world/source/destination. Canonical permit bytes from `encodeOfflineTransferPermit(pin, approver)` are ASCII LF-terminated lines:
+
+```text
+FLARE-OFFLINE-WORLD-TRANSFER/1
+<world>
+<source-instance>
+<destination-instance>
+<transfer-id>
+<tip-ordinal>
+<history-sha256>
+<checkpoint-sha256>
+<approver>
+```
+
+Retain the approved archive, independent expected pins, both public keys and raw 64-byte transfer signature separately. Copy these original data artifacts through an operator-controlled offline channel; the CLI does not perform transport. Example invocation (replace the uppercase placeholders using the independently retained operator configuration):
+
+```sh
+node sdk/fixture/world-transfer-cli.ts preview review.flha WORLD REVISION HEAD_SHA256 REVIEWER reviewer.der target/release/flare-server
+node sdk/fixture/world-transfer-cli.ts stage review.flha WORLD REVISION HEAD_SHA256 REVIEWER reviewer.der target/release/flare-server SOURCE DESTINATION TRANSFER CHECKPOINT_SHA256 APPROVER approver.der permit.sig transfer-TRANSFER.flw
+```
+
+At the destination, `stage` verifies the permit signature and independent scope, reopens the exact approved archive, replays the entire native history and extracts only the pinned tip in private temporary staging. It compares the actual exact derived bytes to the approved checkpoint digest before writing a new manual checkpoint named `transfer-<transfer-id>.flw` in an explicit existing trusted destination directory. Publication flushes and links without replacement; no periodic tick filename is accepted. The source archive and all prior files remain unchanged. The review input's parent and output parent must be writable and trusted throughout; the native executable is selected separately by the operator. Extraction uses the fixed native `--extract-history` command, no shell, ten-second timeout and 16 KiB output bound; checkpoint size at most 330,032 bytes.
+
+The strict native tests cover a one-record exact roundtrip and maximum 16-entry history with 10,000 records (128 corrections per entry), checking exact staging of the 330,032-byte tip without activation. The transfer permit confirms only local offline preparation. Instance IDs are independently supplied labels, not authenticated machine identity, and the transfer ID is not a global one-time token (the identical permit could stage into another directory). There is no automatic startup, restore, source shutdown, authority fencing, account/session migration, transport, durable consumption register or active handover. Before separately invoking raw `--restore`, the operator must stop the source, verify exclusive authority through a future fenced procedure, and recheck the exact destination bytes. This is not sufficient for live migration or global transactional recovery; dynamic ownership generations still advance on actual native restoration.
+
 ## Binary layout
 
 All integer and IEEE-754 floats are little-endian. The fixed 28-byte header is ASCII `FLWCP001` (8 bytes), simulation tick (u64), allocation high-water mark (u64), and non-player entity count (u32). The tick must be at most half the u64 range. Up to 10,000 canonical 33-byte entity records follow:

@@ -97,6 +97,8 @@ Optional local TypeScript history approval verifies an independently pinned worl
 
 `node sdk/fixture/history-review-cli.ts` optionally combines signature/digest verification and native full replay into exclusive publication and reopening of a single `.flha` approval evidence file. Both gates are mandatory for this explicit workflow, not for raw native restoration. See [reviewed history](docs/checkpoints.md#single-file-reviewed-history-flha-v1).
 
+`node sdk/fixture/world-transfer-cli.ts` derives an exact tip preview from an approved original `.flha` and stages a fresh manual `.flw` only against a separate destination-scoped signed transfer permit. It never restores or starts a server. See [offline transfer preparation](docs/checkpoints.md#offline-world-transfer-preparation).
+
 Opt in to bounded periodic background checkpoints with an existing private directory:
 
 ```sh

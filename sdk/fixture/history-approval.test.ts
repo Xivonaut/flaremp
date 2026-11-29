@@ -10,6 +10,8 @@ import { captureApprovedHistory, encodeHistoryApproval, MAX_HISTORY_APPROVAL_BYT
     type HistoryApprovalPin, type HistoryReviewerGrant } from "./history-approval.ts";
 import { captureHistoryReview, encodeHistoryReview, MAX_HISTORY_REVIEW_BYTES,
     publishHistoryReviewFile, readReviewInput, verifyHistoryReviewFile } from "./history-review.ts";
+import { encodeOfflineTransferPermit, previewOfflineTransfer, stageOfflineTransfer, verifyOfflineTransferPermit,
+    type OfflineTransferGrant, type OfflineTransferPin } from "./world-transfer.ts";
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const grant: HistoryReviewerGrant = { world: "local-world", reviewer: "local-reviewer",
@@ -223,4 +225,130 @@ test("native FLHA publication and offline CLI re-verification both require exact
     assert.deepEqual(readFileSync(history), bytes);
     assert.deepEqual(readFileSync(output), record);
     assert.ok(readdirSync(root).every(name => !name.startsWith("flare-history-review-")));
+});
+
+const transferKeys = generateKeyPairSync("ed25519");
+const transferGrant: OfflineTransferGrant = { world: grant.world, source: "source-instance", destination: "target-instance",
+    approver: "transfer-approver", role: "offline-world-transfer-approver", publicKey: transferKeys.publicKey };
+function transferPin(history: HistoryApprovalPin, checkpointSha256 = "a".repeat(64)): OfflineTransferPin {
+    return { history, source: transferGrant.source, destination: transferGrant.destination, transfer: "migration-001", checkpointSha256 };
+}
+function transferSignature(p: OfflineTransferPin): Buffer { return sign(null, encodeOfflineTransferPermit(p, transferGrant.approver), transferKeys.privateKey); }
+
+test("offline transfer permit binds both instances, exact head, transfer ID, checkpoint and separate approver", () => {
+    const p = transferPin(pin(envelope())), sig = transferSignature(p);
+    assert.equal(encodeOfflineTransferPermit(p, transferGrant.approver).toString(),
+        `FLARE-OFFLINE-WORLD-TRANSFER/1\n${p.history.world}\n${p.source}\n${p.destination}\n${p.transfer}\n1\n${p.history.sha256}\n${p.checkpointSha256}\n${transferGrant.approver}\n`);
+    assert.doesNotThrow(() => verifyOfflineTransferPermit(p, sig, transferGrant, grant));
+    const alternatives = [{ ...p, destination: "other-target" }, { ...p, source: "other-source" },
+        { ...p, transfer: "another-transfer" }, { ...p, history: { ...p.history, revision: 2 } },
+        { ...p, history: { ...p.history, sha256: "b".repeat(64) } }, { ...p, checkpointSha256: "b".repeat(64) }];
+    for (const other of alternatives) assert.throws(() => verifyOfflineTransferPermit(other, sig, transferGrant, grant), /scope|signature/);
+    assert.throws(() => verifyOfflineTransferPermit(p, sig, { ...transferGrant, approver: grant.reviewer }, grant), /separation/);
+    assert.throws(() => verifyOfflineTransferPermit(p, sig, { ...transferGrant, publicKey: grant.publicKey }, grant), /separate/);
+    assert.throws(() => verifyOfflineTransferPermit(p, sig, { ...transferGrant, publicKey: transferKeys.privateKey }, grant), /public keys/);
+    assert.throws(() => verifyOfflineTransferPermit(p, sig, { ...transferGrant, role: "reviewer" } as unknown as OfflineTransferGrant, grant), /scope/);
+    assert.throws(() => verifyOfflineTransferPermit(p, sig.subarray(1), transferGrant, grant), /signature/);
+    assert.throws(() => encodeOfflineTransferPermit({ ...p, destination: p.source }, transferGrant.approver), /pin/);
+    assert.throws(() => encodeOfflineTransferPermit({ ...p, transfer: "invalid\nname" }, transferGrant.approver), /id/);
+    assert.throws(() => encodeOfflineTransferPermit({ ...p, checkpointSha256: "A".repeat(64) }, transferGrant.approver), /pin/);
+});
+
+test("approved original world transfer stages only the exact native tip, with separate destination permit", t => {
+    const fallback = resolve("target", "release", process.platform === "win32" ? "flare-server.exe" : "flare-server");
+    const binary = process.env.FLARE_SERVER_FIXTURE_BIN ?? fallback;
+    if (!existsSync(binary) && process.env.FLARE_REQUIRE_NATIVE !== "1") { t.skip("native fixture unavailable"); return; }
+    const root = mkdtempSync(join(tmpdir(), "flare-transfer-test-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const old = join(root, "old.flw"), current = join(root, "current.flw"), bundle = join(root, "change.flc");
+    const history = join(root, "history.flh"), record = join(root, "review.flha"), invalid = join(root, "invalid.flha");
+    const source = checkpoint(2n, 1), expectedTip = checkpoint(2n, 0);
+    writeFileSync(old, checkpoint(1n, 0)); writeFileSync(current, source);
+    const run = (program: string, ...args: string[]) => spawnSync(program, args, { encoding: "utf8", timeout: 15_000 });
+    const ok = (program: string, ...args: string[]) => { const r = run(program, ...args); assert.ifError(r.error); assert.equal(r.status, 0, r.stderr); return r.stdout; };
+    ok(resolve(binary), "--correct-checkpoint", current, "--from", old, "--entity", "1", "--bundle", bundle);
+    ok(resolve(binary), "--start-history", bundle, "--output", history);
+    const bytes = readFileSync(history), expected = pin(bytes);
+    publishHistoryReviewFile(record, bytes, signature(expected), expected, grant, binary);
+    const expectedPreview = { world: expected.world, revision: 1, headSha256: expected.sha256,
+        checkpointSha256: createHash("sha256").update(expectedTip).digest("hex"), checkpointBytes: expectedTip.length };
+    const beforePreview = readdirSync(root).sort();
+    assert.deepEqual(previewOfflineTransfer(record, expected, grant, binary), expectedPreview);
+    assert.deepEqual(readdirSync(root).sort(), beforePreview);
+    const p = transferPin(expected, expectedPreview.checkpointSha256), sig = transferSignature(p);
+    const output = join(root, `transfer-${p.transfer}.flw`);
+    const wrong = { ...p, checkpointSha256: "0".repeat(64) };
+    assert.throws(() => stageOfflineTransfer(record, output, wrong, transferSignature(wrong), transferGrant, grant, binary), /checkpoint digest/);
+    assert.throws(() => stageOfflineTransfer(record, output, p, sig, { ...transferGrant, destination: "wrong-destination" }, grant, binary), /scope/);
+    assert.throws(() => stageOfflineTransfer(record, join(root, "tick-00000000000000000002.flw"), p, sig, transferGrant, grant, binary), /filename/);
+    assert.equal(existsSync(output), false);
+    const corrupt = Buffer.from(bytes); corrupt[corrupt.length - 1] ^= 1;
+    const corruptPin = pin(corrupt), corruptTransfer = transferPin(corruptPin, p.checkpointSha256);
+    writeFileSync(invalid, encodeHistoryReview(corrupt, signature(corruptPin), corruptPin, grant));
+    assert.throws(() => stageOfflineTransfer(invalid, output, corruptTransfer, transferSignature(corruptTransfer), transferGrant, grant, binary), /native reviewed tip extraction/);
+    assert.equal(existsSync(output), false);
+    const reviewerKey = join(root, "reviewer.der"), approverKey = join(root, "approver.der"), permitPath = join(root, "permit.sig");
+    writeFileSync(reviewerKey, grant.publicKey.export({ format: "der", type: "spki" }));
+    writeFileSync(approverKey, transferGrant.publicKey.export({ format: "der", type: "spki" }));
+    writeFileSync(permitPath, sig);
+    const cli = resolve("sdk/fixture/world-transfer-cli.ts"), base = [record, expected.world, "1", expected.sha256, grant.reviewer, reviewerKey, resolve(binary)];
+    assert.deepEqual(JSON.parse(ok(process.execPath, cli, "preview", ...base)), { mode: "preview", ...expectedPreview });
+    const stageArgs = [...base, p.source, p.destination, p.transfer, p.checkpointSha256, transferGrant.approver, approverKey, permitPath, output];
+    const staged = JSON.parse(ok(process.execPath, cli, "stage", ...stageArgs));
+    assert.deepEqual(staged, { mode: "staged", source: p.source, destination: p.destination, transfer: p.transfer, approver: transferGrant.approver, ...expectedPreview });
+    assert.deepEqual(readFileSync(output), expectedTip);
+    const repeated = run(process.execPath, cli, "stage", ...stageArgs);
+    assert.ifError(repeated.error); assert.equal(repeated.status, 1); assert.match(repeated.stderr, /EEXIST/);
+    assert.deepEqual(readFileSync(output), expectedTip);
+    assert.deepEqual(readFileSync(current), source);
+    assert.deepEqual(readFileSync(history), bytes);
+    assert.deepEqual(readFileSync(record), encodeHistoryReview(bytes, signature(expected), expected, grant));
+    assert.ok(readdirSync(root).every(name => !name.startsWith("flare-history-review-") && !name.startsWith("flare-world-transfer-")));
+});
+
+test("full-capacity 16-revision original archive derives and stages the exact 10,000-record tip", t => {
+    const fallback = resolve("target", "release", process.platform === "win32" ? "flare-server.exe" : "flare-server");
+    const binary = process.env.FLARE_SERVER_FIXTURE_BIN ?? fallback;
+    if (!existsSync(binary) && process.env.FLARE_REQUIRE_NATIVE !== "1") { t.skip("native fixture unavailable"); return; }
+    const root = mkdtempSync(join(tmpdir(), "flare-transfer-capacity-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    function fullCheckpoint(tick: bigint, position: number) {
+        const b = Buffer.alloc(330_032);
+        b.write("FLWCP001"); b.writeBigUInt64LE(tick, 8); b.writeBigUInt64LE(10_000n, 16); b.writeUInt32LE(10_000, 24);
+        for (let i = 0; i < 10_000; i++) {
+            const at = 28 + i * 33;
+            b.writeBigUInt64LE(BigInt(i + 1), at); b[at + 8] = 4;
+            b.writeFloatLE(i < 128 ? position : 0, at + 13);
+        }
+        b.writeUInt32LE(crc32(b.subarray(0, b.length - 4)), b.length - 4);
+        return b;
+    }
+    const old = join(root, "old.flw"), middle = join(root, "middle.flw"), initial = join(root, "root.flw");
+    const atZero = join(root, "zero.flw"), atOne = join(root, "one.flw");
+    const expectedTip = fullCheckpoint(3n, 1);
+    for (const [path, bytes] of [[old, fullCheckpoint(1n, 0)], [middle, fullCheckpoint(2n, 1)],
+        [initial, fullCheckpoint(3n, 2)], [atZero, fullCheckpoint(3n, 0)], [atOne, expectedTip]] as const) writeFileSync(path, bytes);
+    const selected = Array.from({ length: 128 }, (_, i) => ["--entity", String(i + 1)]).flat();
+    function correction(current: string, historical: string, name: string) {
+        const path = join(root, name);
+        const r = spawnSync(resolve(binary), ["--correct-checkpoint", current, "--from", historical, ...selected, "--bundle", path],
+            { encoding: "utf8", timeout: 10_000 });
+        assert.ifError(r.error); assert.equal(r.status, 0, r.stderr);
+        const bytes = readFileSync(path); assert.equal(bytes.length, 991_144);
+        const prefix = Buffer.alloc(4); prefix.writeUInt32LE(bytes.length);
+        return Buffer.concat([prefix, bytes]);
+    }
+    const first = correction(initial, old, "first.flc"), even = correction(atZero, middle, "even.flc"), odd = correction(atOne, old, "odd.flc");
+    const header = Buffer.alloc(12); header.write("FLHIS001"); header.writeUInt32LE(16, 8);
+    const history = Buffer.concat([header, first, ...Array.from({ length: 15 }, (_, i) => i % 2 === 0 ? even : odd)]);
+    assert.equal(history.length, MAX_HISTORY_APPROVAL_BYTES);
+    const expected = pin(history, 16), record = join(root, "max.flha");
+    publishHistoryReviewFile(record, history, signature(expected), expected, grant, binary);
+    const candidate = previewOfflineTransfer(record, expected, grant, binary);
+    assert.equal(candidate.checkpointBytes, 330_032);
+    assert.equal(candidate.checkpointSha256, createHash("sha256").update(expectedTip).digest("hex"));
+    const transfer = transferPin(expected, candidate.checkpointSha256), output = join(root, `transfer-${transfer.transfer}.flw`);
+    assert.deepEqual(stageOfflineTransfer(record, output, transfer, transferSignature(transfer), transferGrant, grant, binary), candidate);
+    assert.deepEqual(readFileSync(output), expectedTip);
+    assert.ok(readdirSync(root).every(name => !name.startsWith("flare-history-review-") && !name.startsWith("flare-world-transfer-")));
 });
