@@ -211,22 +211,22 @@ impl EntityStream {
     /// before changing generations; position-only changes coalesce in-place.
     pub fn sync(&mut self, view: &ClientView) -> Result<(), StreamError> {
         let tick = view.latest_tick().ok_or(StreamError::NoView)?;
-        let state = view.entities().ok_or(StreamError::NoView)?;
+        let state = view.entities_sorted().ok_or(StreamError::NoView)?;
         if self.latest_tick.is_some_and(|last| tick <= last) {
             return Err(StreamError::StaleView);
         }
-        let own = state.get(&self.own).ok_or(StreamError::InvalidView)?;
+        let own = view.entity(self.own).ok_or(StreamError::InvalidView)?;
         if state.len() > MAX_VISIBLE
             || own.kind != EntityKind::Player
             || state
-                .values()
+                .iter()
                 .any(|e| e.id.0 == 0 || e.dimension != own.dimension || !valid_position(e.position))
         {
             return Err(StreamError::InvalidView);
         }
         let mut next = BTreeMap::new();
         let mut generation = self.next_generation;
-        for entity in state.values().filter(|e| e.id != self.own) {
+        for entity in state.iter().filter(|e| e.id != self.own) {
             let item = if let Some(old) = self.desired.get(&entity.id).filter(|old| {
                 old.entity.kind == entity.kind && old.entity.dimension == entity.dimension
             }) {

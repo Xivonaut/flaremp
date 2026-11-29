@@ -19,13 +19,13 @@ pub enum AssetViewExportError {
 /// No input acknowledgement or connection identity is exported by this helper.
 pub fn export_full_view(view: &ClientView, own: EntityId) -> Result<Vec<u8>, AssetViewExportError> {
     let inspector = Inspector::new(view, own).map_err(AssetViewExportError::InvalidView)?;
-    let entities = view.entities().expect("validated accepted view");
-    // ClientView stores an ordered BTreeMap, so this produces canonical ID order.
+    let entities = view.entities_sorted().expect("validated accepted view");
+    // ClientView stores an ordered state, so this produces canonical ID order.
     let snapshot = Snapshot {
         tick: inspector.tick(),
         baseline: None,
         last_input: 0,
-        upserts: entities.values().copied().collect(),
+        upserts: entities.to_vec(),
         removes: Vec::new(),
     };
     encode_snapshot(&snapshot).map_err(AssetViewExportError::Codec)

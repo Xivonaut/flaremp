@@ -184,8 +184,8 @@ impl Simulation {
             latest_tick: self.view.latest_tick(),
             visible: self
                 .view
-                .entities()
-                .map(|entities| entities.values().copied().collect())
+                .entities_sorted()
+                .map(|entities| entities.to_vec())
                 .unwrap_or_default(),
         };
         Ok(Observation {

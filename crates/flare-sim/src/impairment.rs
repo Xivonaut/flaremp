@@ -306,7 +306,7 @@ fn run_inner(scenario: Scenario, predict: bool, clock_policy: ClockPolicy) -> Im
                         latency.push(now - time_us(snapshot.tick));
                         peer.latest_tick = Some(snapshot.tick);
                         if let Some(predictor) = &mut peer.prediction {
-                            let own = peer.view.entities().unwrap()[&peer.own];
+                            let own = *peer.view.entity(peer.own).unwrap();
                             let correction = predictor
                                 .reconcile(own, snapshot.tick, snapshot.last_input)
                                 .unwrap();
@@ -375,12 +375,13 @@ fn run_inner(scenario: Scenario, predict: bool, clock_policy: ClockPolicy) -> Im
                     );
                     if let Some(id) = peer
                         .view
-                        .entities()
+                        .entities_sorted()
                         .unwrap()
-                        .keys()
-                        .find(|id| **id != peer.own)
+                        .iter()
+                        .map(|entity| entity.id)
+                        .find(|id| *id != peer.own)
                     {
-                        let position = scene.sample(*id).unwrap().expect("visible remote track");
+                        let position = scene.sample(id).unwrap().expect("visible remote track");
                         assert!([position.x, position.y, position.z]
                             .iter()
                             .all(|v| v.is_finite()));
@@ -413,15 +414,15 @@ fn run_inner(scenario: Scenario, predict: bool, clock_policy: ClockPolicy) -> Im
             .unwrap();
         // A settled view must include all currently relevant entry-radius entities;
         // previously visible entities may legitimately persist in the hysteresis band.
-        if peer.view.entities().is_some_and(|state| {
-            state.contains_key(&own)
+        if peer.view.entities_sorted().is_some_and(|state| {
+            peer.view.entity(own).is_some()
                 && expected
                     .upserts
                     .iter()
-                    .all(|entity| state.get(&entity.id) == Some(entity))
+                    .all(|entity| peer.view.entity(entity.id) == Some(entity))
                 && state
                     .iter()
-                    .all(|(id, entity)| host.world().entities().get(id) == Some(entity))
+                    .all(|entity| host.world().entities().get(&entity.id) == Some(entity))
         }) {
             report.converged_clients += 1;
         }

@@ -140,8 +140,8 @@ fn consume(
                 let previous_tick = client.view.latest_tick();
                 match client.view.apply_status(&snapshot) {
                     ApplyStatus::Applied => {
-                        let view = client.view.entities().unwrap();
-                        let own = view.get(&client.own).expect("accepted own entity");
+                        let view = client.view.entities_sorted().unwrap();
+                        let own = client.view.entity(client.own).expect("accepted own entity");
                         observed.max_displacement_squared = observed
                             .max_displacement_squared
                             .max(client.initial_position.distance_squared(own.position));
@@ -203,8 +203,7 @@ fn consume(
         .filter_map(|client| {
             client
                 .view
-                .entities()?
-                .get(&client.own)
+                .entity(client.own)
                 .map(|own| client.initial_position.distance_squared(own.position))
         })
         .fold(0.0f32, f32::max);

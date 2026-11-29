@@ -51,13 +51,13 @@ impl ResumedPresentation {
         if !view.apply(snapshot) {
             return Err(ResumeError::InvalidView);
         }
-        let entities = view.entities().expect("applied view");
+        let entities = view.entities_sorted().expect("applied view");
         if entities.len() != snapshot.upserts.len() {
             return Err(ResumeError::InvalidView);
         }
-        let entity = *entities.get(&own).ok_or(ResumeError::MissingOwnEntity)?;
+        let entity = *view.entity(own).ok_or(ResumeError::MissingOwnEntity)?;
         if entities
-            .values()
+            .iter()
             .any(|other| other.dimension != entity.dimension)
         {
             return Err(ResumeError::InvalidView);
@@ -314,19 +314,19 @@ impl RemoteScene {
 
     pub fn sync(&mut self, view: &ClientView) -> Result<(), InterpolationError> {
         let tick = view.latest_tick().ok_or(InterpolationError::NoView)?;
-        let state = view.entities().ok_or(InterpolationError::NoView)?;
+        let state = view.entities_sorted().ok_or(InterpolationError::NoView)?;
         if self.latest_tick.is_some_and(|last| last >= tick) {
             return Err(InterpolationError::StaleSample);
         }
         if state.len() > MAX_VISIBLE
             || state
-                .values()
+                .iter()
                 .any(|entity| entity.id.0 == 0 || !valid_position(entity.position))
         {
             return Err(InterpolationError::InvalidEntity);
         }
-        self.tracks.retain(|id, _| state.contains_key(id));
-        for entity in state.values().filter(|entity| entity.id != self.own) {
+        self.tracks.retain(|id, _| view.entity(*id).is_some());
+        for entity in state.iter().filter(|entity| entity.id != self.own) {
             if let Some(track) = self.tracks.get_mut(&entity.id) {
                 let last = track.samples.back().expect("track has a sample");
                 if entity.dimension != track.dimension || last.position != entity.position {

@@ -2,6 +2,7 @@ use flare_core::{Entity, EntityId, EntityKind, SessionId, World};
 #[cfg(test)]
 use std::collections::BTreeSet;
 use std::collections::{BTreeMap, VecDeque};
+use std::{borrow::Cow, sync::OnceLock};
 
 const ENTER_RADIUS: f32 = 180.0;
 const EXIT_RADIUS: f32 = 210.0;
@@ -884,6 +885,15 @@ fn delta_size(base: &State, state: &State) -> usize {
 fn for_diff<'a, 'b>(
     base: &'a State,
     state: &'b State,
+    visit: impl FnMut(Option<&'a Entity>, Option<&'b Entity>),
+) {
+    for_diff_with(base, state, |before, after| before == after, visit);
+}
+
+fn for_diff_with<'a, 'b>(
+    base: &'a State,
+    state: &'b State,
+    equal: impl Fn(&Entity, &Entity) -> bool,
     mut visit: impl FnMut(Option<&'a Entity>, Option<&'b Entity>),
 ) {
     use std::cmp::Ordering;
@@ -902,7 +912,7 @@ fn for_diff<'a, 'b>(
                 new = new_tail;
             }
             Ordering::Equal => {
-                if before != after {
+                if !equal(before, after) {
                     visit(Some(before), Some(after));
                 }
                 old = old_tail;
@@ -1403,9 +1413,12 @@ mod adaptive_selection_tests {
 
 #[derive(Default)]
 pub struct ClientView {
-    // The newest retained baseline is also the presented view. Store each
-    // reconstructed state once; no second deep copy for latest presentation.
-    history: VecDeque<(u64, BTreeMap<EntityId, Entity>)>,
+    // Each immutable accepted baseline is a unique ID-sorted contiguous state.
+    history: VecDeque<(u64, State)>,
+    // Preserve the existing read-only map API for external callers. Only the
+    // latest state can materialize a map, on explicit access; thereafter reuse
+    // that allocation and update it from the accepted latest-state diff.
+    presentation_map: OnceLock<BTreeMap<EntityId, Entity>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1422,7 +1435,21 @@ impl ClientView {
     }
 
     pub fn entities(&self) -> Option<&BTreeMap<EntityId, Entity>> {
-        self.history.back().map(|(_, state)| state)
+        let state = self.entities_sorted()?;
+        Some(
+            self.presentation_map
+                .get_or_init(|| state.iter().map(|e| (e.id, *e)).collect()),
+        )
+    }
+
+    /// Exact accepted records in ascending ID order, without map materialization.
+    pub fn entities_sorted(&self) -> Option<&[Entity]> {
+        self.history.back().map(|(_, state)| state.0.as_slice())
+    }
+
+    /// Exact visible entity lookup in the newest accepted baseline.
+    pub fn entity(&self, id: EntityId) -> Option<&Entity> {
+        self.history.back()?.1.get(&id)
     }
 
     pub fn apply(&mut self, snapshot: &Snapshot) -> bool {
@@ -1440,24 +1467,41 @@ impl ClientView {
         if self.latest_tick().is_some_and(|tick| snapshot.tick <= tick) {
             return ApplyStatus::Stale;
         }
-        let mut state = match snapshot.baseline {
-            None => BTreeMap::new(),
+        let base = match snapshot.baseline {
+            None => &[][..],
             Some(baseline) => {
                 let Some((_, base)) = self.history.iter().find(|(tick, _)| *tick == baseline)
                 else {
                     return ApplyStatus::MissingBaseline;
                 };
-                base.clone()
+                base.0.as_slice()
             }
         };
-        for id in &snapshot.removes {
-            state.remove(id);
-        }
-        for entity in &snapshot.upserts {
-            state.insert(entity.id, *entity);
-        }
-        if state.len() > MAX_VISIBLE {
+        let Some(state) = reconstruct_client_state(base, snapshot) else {
             return ApplyStatus::InvalidSnapshot;
+        };
+        if let Some(map) = self.presentation_map.get_mut() {
+            let previous = &self.history.back().expect("materialized latest view").1;
+            // Raw Snapshot callers retain exact coordinate bits (notably
+            // signed zero). The server's numerical equality is unchanged.
+            for_diff_with(
+                previous,
+                &state,
+                |a, b| {
+                    a.kind == b.kind
+                        && a.dimension == b.dimension
+                        && position_key(a) == position_key(b)
+                },
+                |before, after| match (before, after) {
+                    (_, Some(entity)) => {
+                        map.insert(entity.id, *entity);
+                    }
+                    (Some(entity), None) => {
+                        map.remove(&entity.id);
+                    }
+                    _ => unreachable!(),
+                },
+            );
         }
         self.history.push_back((snapshot.tick, state));
         while self.history.len() > HISTORY {
@@ -1465,6 +1509,76 @@ impl ClientView {
         }
         ApplyStatus::Applied
     }
+}
+
+/// Merge the exact named baseline and frame. Native server output is already
+/// ordered/unique; the public raw Snapshot API historically accepted arbitrary
+/// order and last-upsert-wins repetitions, so preserve that behavior as well.
+fn reconstruct_client_state(base: &[Entity], snapshot: &Snapshot) -> Option<State> {
+    let upserts = if snapshot.upserts.windows(2).all(|p| p[0].id < p[1].id) {
+        Cow::Borrowed(snapshot.upserts.as_slice())
+    } else {
+        let mut ordered = snapshot.upserts.clone();
+        ordered.sort_by_key(|e| e.id); // stable: last occurrence wins
+        ordered.dedup_by(|later, earlier| {
+            if later.id == earlier.id {
+                *earlier = *later;
+                true
+            } else {
+                false
+            }
+        });
+        Cow::Owned(ordered)
+    };
+    let removes = if snapshot.removes.windows(2).all(|p| p[0] < p[1]) {
+        Cow::Borrowed(snapshot.removes.as_slice())
+    } else {
+        let mut ordered = snapshot.removes.clone();
+        ordered.sort_unstable();
+        ordered.dedup();
+        Cow::Owned(ordered)
+    };
+    let mut result = Vec::with_capacity((base.len() + upserts.len()).min(MAX_VISIBLE));
+    let mut old = base;
+    let mut new = upserts.as_ref();
+    let mut removed = removes.as_ref();
+    while !old.is_empty() || !new.is_empty() {
+        let next = match (old.split_first(), new.split_first()) {
+            (Some((before, tail)), Some((after, _))) if before.id < after.id => {
+                old = tail;
+                while removed.first().is_some_and(|id| *id < before.id) {
+                    removed = &removed[1..];
+                }
+                (removed.first() != Some(&before.id)).then_some(before)
+            }
+            (Some((before, old_tail)), Some((after, new_tail))) => {
+                if before.id == after.id {
+                    old = old_tail;
+                }
+                new = new_tail;
+                Some(after) // removal first, then upsert, as in the original map path
+            }
+            (Some((before, tail)), None) => {
+                old = tail;
+                while removed.first().is_some_and(|id| *id < before.id) {
+                    removed = &removed[1..];
+                }
+                (removed.first() != Some(&before.id)).then_some(before)
+            }
+            (None, Some((after, tail))) => {
+                new = tail;
+                Some(after)
+            }
+            (None, None) => unreachable!(),
+        };
+        if let Some(entity) = next {
+            if result.len() == MAX_VISIBLE {
+                return None;
+            }
+            result.push(*entity);
+        }
+    }
+    Some(State(result))
 }
 
 #[cfg(test)]
@@ -1495,9 +1609,18 @@ mod client_history_tests {
             );
             assert_eq!(view.latest_tick(), Some(tick));
             assert!(std::ptr::eq(
-                view.entities().unwrap(),
-                &view.history.back().unwrap().1
+                view.entities_sorted().unwrap(),
+                view.history.back().unwrap().1 .0.as_slice()
             ));
+            assert_eq!(view.presentation_map.get().is_none(), tick == 1);
+            assert!(std::ptr::eq(
+                view.entities().unwrap(),
+                view.entities().unwrap()
+            ));
+            assert_eq!(
+                view.entity(EntityId(1)),
+                view.entities().unwrap().get(&EntityId(1))
+            );
             assert!(view.history.len() <= HISTORY);
         }
         let end = HISTORY as u64 + 1;
@@ -1536,6 +1659,125 @@ mod client_history_tests {
         assert_eq!(view.apply_status(&delta), ApplyStatus::Applied);
         assert_eq!(view.entities().unwrap()[&EntityId(1)].position.x, 2.0);
         assert_eq!(view.history.front().unwrap().0, 3);
+    }
+
+    #[test]
+    fn contiguous_reconstruction_matches_ordered_map_oracle_with_raw_frame_order() {
+        let make = |id: u64, x: f32| Entity {
+            id: EntityId(id),
+            kind: EntityKind::Object,
+            dimension: 0,
+            position: Vec3::new(x, 0.0, 0.0),
+        };
+        let mut view = ClientView::default();
+        let mut expected: VecDeque<(u64, BTreeMap<EntityId, Entity>)> = VecDeque::new();
+        let mut seed = 987_654_321u32;
+        let mut random = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            seed
+        };
+        for tick in 1..=100u64 {
+            let baseline = if tick == 1 || tick % 15 == 0 {
+                None
+            } else {
+                Some(if tick > 8 && tick % 3 == 0 {
+                    tick - 7
+                } else {
+                    tick - 1
+                })
+            };
+            let mut base = baseline.map_or_else(BTreeMap::new, |id| {
+                expected.iter().find(|(t, _)| *t == id).unwrap().1.clone()
+            });
+            let mut upserts: Vec<_> = (0..(if baseline.is_none() { 512 } else { 64 }))
+                .map(|i| make(u64::from(random() % 650) + 1, i as f32))
+                .collect();
+            let mut removes: Vec<_> = if baseline.is_none() {
+                vec![]
+            } else {
+                (0..64)
+                    .map(|_| EntityId(u64::from(random() % 650) + 1))
+                    .collect()
+            };
+            // Include repeated updates and overlaps; on alternating ticks,
+            // exercise the native sorted fast path as well as raw fallback.
+            if tick % 2 == 0 {
+                upserts.sort_by_key(|e| e.id);
+                upserts.dedup_by_key(|e| e.id);
+                removes.sort_unstable();
+                removes.dedup();
+            }
+            for id in &removes {
+                base.remove(id);
+            }
+            for entity in &upserts {
+                base.insert(entity.id, *entity);
+            }
+            let snapshot = Snapshot {
+                tick,
+                baseline,
+                last_input: 0,
+                removes,
+                upserts,
+            };
+            let actual = view.apply_status(&snapshot);
+            if base.len() > MAX_VISIBLE {
+                assert_eq!(actual, ApplyStatus::InvalidSnapshot);
+                // Later fixtures name the previous tick. Apply an independent
+                // empty full view at this same rejected tick to continue.
+                let empty = Snapshot {
+                    tick,
+                    baseline: None,
+                    last_input: 0,
+                    removes: vec![],
+                    upserts: vec![],
+                };
+                assert!(view.apply(&empty));
+                base.clear();
+            } else {
+                assert_eq!(actual, ApplyStatus::Applied);
+            }
+            assert!(view.entities_sorted().unwrap().iter().eq(base.values()));
+            assert_eq!(view.entities().unwrap(), &base);
+            expected.push_back((tick, base));
+            if expected.len() > HISTORY {
+                expected.pop_front();
+            }
+        }
+    }
+
+    #[test]
+    fn materialized_compatibility_map_retains_exact_coordinate_bits() {
+        let mut view = ClientView::default();
+        for (tick, x) in [
+            (1, 0.0f32),
+            (2, -0.0),
+            (3, f32::from_bits(0x7fc00001)),
+            (4, f32::from_bits(0x7fc00002)),
+            (5, 0.0),
+        ] {
+            let snapshot = Snapshot {
+                tick,
+                baseline: (tick > 1).then_some(tick - 1),
+                last_input: 0,
+                upserts: vec![Entity {
+                    id: EntityId(1),
+                    kind: EntityKind::Object,
+                    dimension: 0,
+                    position: Vec3::new(x, 0.0, 0.0),
+                }],
+                removes: vec![],
+            };
+            assert!(view.apply(&snapshot));
+            assert_eq!(
+                view.entity(EntityId(1)).unwrap().position.x.to_bits(),
+                x.to_bits()
+            );
+            assert_eq!(
+                view.entities().unwrap()[&EntityId(1)].position.x.to_bits(),
+                x.to_bits()
+            );
+        }
     }
 }
 

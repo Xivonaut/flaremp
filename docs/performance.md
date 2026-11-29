@@ -1113,3 +1113,34 @@ Final longer paced local runs `paced_profile 600 1024 --fixed-input --oscillatin
 Both final runs had all 128 clients with views, zero missing/stale views and zero host/ingress backpressure. Exact run mean start cadence 28.718/29.950 Hz, maximum work 117.863/33.318 ms. Encoded aggregate downstream rate 1.79/29.85 Mbit/s (20.858/20.009 s elapsed), upstream 1.16/1.23 Mbit/s; no wire bandwidth claim. Whole-child peak RSS (fresh measurement processes, both layouts, not per-layout) 168,356 KiB exact and 306,488 KiB summary, demonstrating substantial run variability; no measured RSS reduction/steady memory claim. The summary's two clustered 300-tick windows both missed P99 <25 ms (bounds 41.3 and 72.4 ms), and phase replication P99 bound was 61.9 ms; the longer local results cannot support stable 30 Hz acceptance. The intermediate age+diff-only 300-tick run had clustered P99 20.462 ms exact / 14.3 ms summary bound, also not final code. Local wall-clock phase attribution includes descheduling; do not infer root cause from a single slow tick.
 
 Fresh full-capacity virtual impairment `cargo run --locked --release -p flare-sim --example impairment_profile -- 128 10000 120 1024`: 120 moving + 60 settling ticks, deterministic periodic 5% loss, 0–250 ms virtual jitter, duplicates/reordering in both original layouts. Each layout converged all 128 clients, 9,685 applied views, 12,299 stale deliveries discarded, 0 missing baselines/resync requests, 0 pending-link overflow/host/ingress backpressure. Offered/lost upstream 25,045/1,254, downstream 23,040/1,152; peak pending 9/6. Virtual accepted-view latency P50/P95/P99 0/66.667/133.333 ms; virtual freshness 33.334/100.000/133.334 ms. 11,033 rejected commands during impairment (original sequence/ACK validation); no claim of real transport, arbitrary loss-pattern coverage, continuous reconnect or physical latency. This fixture does not run prediction; prediction remains covered by its separate tests.
+
+### Contiguous client baseline reconstruction (2026-11-29, Linux x86_64)
+
+New deterministic `cargo run --locked --release -p flare-sync --example client_history_profile -- 300` (append `map` for the existing API) creates 128 independent views, each with 512 records, 16 moving entities, 32 rotating membership records, periodic full frames and selected seven-tick-old named baselines. Verify *every* reconstructed record and own-ID lookup against a separately built map each tick. Tick batch timing includes applying and comparing all 128 views, not server ticks, encoding, transport or building expected fixture. Three baseline runs on `f0d1503` with identical frame/verification fixture using the old map API; three final runs per new access mode on the shared Linux host, Rust 1.85.1. Whole-child RSS from a fresh measurement process via `getrusage(RUSAGE_CHILDREN)`, not per-view allocation accounting or a soak.
+
+| Version / access | 128-view batch P50/P95/P99 ms | Peak RSS KiB |
+|---|---:|---:|
+| Before map 1 | 2.473/19.661/26.594 | 167,124 |
+| Before map 2 | 2.514/9.760/18.894 | 167,124 |
+| Before map 3 | 2.637/5.306/18.183 | 167,120 |
+| After sorted 1 | 0.645/1.646/2.009 | 67,388 |
+| After sorted 2 | 0.623/1.489/4.248 | 67,308 |
+| After sorted 3 | 0.678/2.807/8.426 | 67,300 |
+| After map 1 | 1.344/2.383/3.202 | 70,380 |
+| After map 2 | 1.372/2.309/2.697 | 70,460 |
+| After map 3 | 1.322/8.171/9.969 | 70,460 |
+
+Each run reconstructed and verified exactly 38,400 views (19,660,800 record observations), with 63,139,328 estimated encoded payload bytes, no wire bandwidth claim. The final sorted path used about 59.7% less peak RSS and lower batch medians than the previous map history in this isolated fixture. Even compatible map access retained less memory; an intermediate invalidate/rebuild-on-every-map-access design was rejected (single observed 312,960 KiB RSS), replaced by in-place exact diff update after first materialization. Do not generalize isolated results to all client presentation workloads, transport, per-server tick deadlines or memory retention over long sessions.
+
+Fresh full local 128-player/10,000-entity paced `paced_profile 600 1024 --fixed-input --oscillating` and same with `--phases` now use the sorted client access path. The first retains bounded per-frame delay samples, the second reports fixed-memory upper histogram bounds. Both layouts are the same original deterministic fixture as ADR-116; actual accepted inputs vary with wall-clock scheduling, so compare observations, not exact paced output counts.
+
+| Run/layout | Work P50/P95/P99 ms | Tick-start-to-view P50/P95/P99 ms | Overruns | Observed encoded downstream bytes | Last tick range |
+|---|---:|---:|---:|---:|---:|
+| Exact distributed | 0.849/1.672/5.930 | 1.411/2.679/8.232 | 2 | 4,463,364 | 599–599 |
+| Exact clustered | 7.258/9.184/13.825 | 4.602/8.213/12.043 | 0 | 76,423,859 | 599–600 |
+| Summary distributed | <=0.9/1.8/5.0 | not sampled | 0 | 4,747,714 | 599–599 |
+| Summary clustered | <=7.7/10.1/14.6 | not sampled | 2 | 76,991,267 | 599–600 |
+
+All four layouts: 128 clients with accepted views, zero missing/stale views and zero host/ingress backpressure. Exact clustered mean start cadence 30.000 Hz, max tick work 22.937 ms; distributed 29.799 Hz, max work 72.177 ms. Exact run aggregate encoded downstream rates 1.78/30.61 Mbit/s (20.102/19.973 seconds elapsed), upstream 1.22/1.23 Mbit/s. Whole-child RSS 76,960 KiB exact and 75,280 KiB summary, against earlier ADR-116 observations 168,356 and 306,488 KiB respectively (not isolated allocation accounting). Both summary 300-tick windows per layout met P99 <25 ms; clustered worst window upper bound 15.3 ms, full clustered replication phase P99 bound 11.7 ms. These are promising finite in-process runs, not stable hardware/72-hour soak/wire-delay acceptance; the distributed exact and clustered summary still report deadline overruns.
+
+Fresh full-capacity `impairment_profile -- 128 10000 120 1024` retained the exact ADR-116 deterministic results in both layouts (128/128 converged, 9,685 applied, 12,299 stale discarded, 0 missing baselines, 0 overflow/backpressure, virtual accepted latency P99 133.333 ms). Fresh `prediction_profile -- 128 10000 1024` with adaptive remote clock also converged all 128 authoritative, predicted and displayed views after periodic 5% virtual loss and 0–250 ms delay; each layout had 4,029 blended corrections, maximum 1.4 units, zero snaps and measured instantaneous visual jump, peak pending inputs 11, remote delay 6 ticks. Dense peak remote tracks 511. No real transport or engine evidence.

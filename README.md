@@ -146,6 +146,8 @@ Server replica states now use one ID-sorted entity buffer per retained snapshot 
 
 Adaptive selection ages are now retained in a bounded ID-sorted buffer, intersected with current relevance and scanned in diff order. The client view also presents the newest retained baseline directly instead of deep-copying it a second time. No age, baseline, resync, budget or visibility rule changes; the client map API remains unchanged.
 
+Client reconstruction now retains each accepted baseline as an ID-sorted compact state and merges the named baseline with ordered removals/upserts. Built-in presentation consumers use `ClientView::entities_sorted()` and `entity(id)` directly; `entities()` remains a read-only compatible map, lazily materialized and subsequently updated in place. Reproduce the bounded 128-view stress profile with `cargo run --locked --release -p flare-sync --example client_history_profile -- 300` (append `map` to test the legacy interface). See [performance evidence](docs/performance.md); no network or engine integration is implied.
+
 Hysteresis now reads the newest advertised replica state (outstanding snapshot or, after its ACK, the confirmed state), eliminating a redundant per-tick visibility tree. Delayed ACKs, capacity eviction, baseline expiry and resync retain their original membership semantics.
 
 For wall-clock pacing and actual concurrent local consumer behavior, run:

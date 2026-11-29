@@ -54,16 +54,13 @@ pub struct Inspector<'a> {
 impl<'a> Inspector<'a> {
     pub fn new(view: &'a ClientView, own: EntityId) -> Result<Self, InspectorError> {
         let tick = view.latest_tick().ok_or(InspectorError::NoView)?;
-        let entities = view.entities().ok_or(InspectorError::NoView)?;
-        let own = *entities.get(&own).ok_or(InspectorError::InvalidView)?;
+        let entities = view.entities_sorted().ok_or(InspectorError::NoView)?;
+        let own = *view.entity(own).ok_or(InspectorError::InvalidView)?;
         if own.kind != EntityKind::Player
             || entities.len() > MAX_VISIBLE
-            || entities.iter().any(|(id, e)| {
-                id.0 == 0
-                    || *id != e.id
-                    || !valid_position(e.position)
-                    || e.dimension != own.dimension
-            })
+            || entities
+                .iter()
+                .any(|e| e.id.0 == 0 || !valid_position(e.position) || e.dimension != own.dimension)
         {
             return Err(InspectorError::InvalidView);
         }
@@ -84,11 +81,7 @@ impl<'a> Inspector<'a> {
 
     /// Exact ID lookup, only in the accepted view.
     pub fn get(&self, id: EntityId) -> Option<Row> {
-        self.view
-            .entities()?
-            .get(&id)
-            .copied()
-            .map(|entity| self.row(entity))
+        self.view.entity(id).copied().map(|entity| self.row(entity))
     }
 
     /// Stable ascending ID order with bounded allocation; the cursor is tied to
@@ -115,7 +108,7 @@ impl<'a> Inspector<'a> {
         let radius_squared = filter.radius.map(|r| r * r);
         let mut rows: Vec<Row> = Vec::with_capacity(limit);
         let mut next = None;
-        for entity in self.view.entities().expect("inspected view").values() {
+        for entity in self.view.entities_sorted().expect("inspected view") {
             if cursor.is_some_and(|c| entity.id <= c.after)
                 || (!filter.include_self && entity.id == self.own.id)
                 || filter.kind.is_some_and(|kind| entity.kind != kind)

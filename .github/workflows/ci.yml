@@ -145,6 +145,10 @@ jobs:
         run: cargo +stable run --locked --release -p flare-server --example authority_registry_profile -- 4
       - name: Registered runtime smoke (distributed, coincident and dense spread)
         run: cargo +stable run --locked --release -p flare-server --example registered_runtime_profile -- 5
+      - name: Bounded client reconstruction and compatibility smoke
+        run: cargo +stable run --locked --release -p flare-sync --example client_history_profile -- 40
+      - name: Bounded client reconstruction legacy map smoke
+        run: cargo +stable run --locked --release -p flare-sync --example client_history_profile -- 40 map
       - name: Config-selected resource host load-profile smoke test
         run: cargo +stable run --locked --release -p flare-server --example resource_profile -- 5
       - name: Per-resource local inspector smoke test
