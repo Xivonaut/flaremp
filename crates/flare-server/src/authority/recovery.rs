@@ -102,7 +102,7 @@ fn encode(pin: RecoveryPin, checkpoint: &[u8]) -> Result<Vec<u8>, RecoveryError>
     Ok(result)
 }
 
-fn decode(bytes: &[u8], expected: RecoveryPin) -> Result<Vec<u8>, RecoveryError> {
+pub(super) fn decode(bytes: &[u8], expected: RecoveryPin) -> Result<Vec<u8>, RecoveryError> {
     validate_identity(expected.handover)?;
     if !(HEADER + 32..=MAX_PARKED_BYTES).contains(&bytes.len()) || &bytes[..8] != MAGIC {
         return Err(RecoveryError::InvalidFormat);

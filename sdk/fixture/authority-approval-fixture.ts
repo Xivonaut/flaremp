@@ -9,14 +9,27 @@ import { readApprovedAuthorityRecovery, type AuthorityRecoveryPin, type Authorit
  */
 export function exerciseApprovedAuthorityRecovery(root: string, signature: Uint8Array, expected: AuthorityRecoveryPin,
     grant: AuthorityRecoveryGrant, trustedFixture: string): string {
+    return exercise(root, signature, expected, grant, trustedFixture);
+}
+
+/** Same finite original fixture with an explicitly initialized local decision registry. */
+export function exerciseRegisteredAuthorityRecovery(root: string, registryRoot: string, signature: Uint8Array,
+    expected: AuthorityRecoveryPin, grant: AuthorityRecoveryGrant, trustedFixture: string): string {
+    return exercise(root, signature, expected, grant, trustedFixture, registryRoot);
+}
+
+function exercise(root: string, signature: Uint8Array, expected: AuthorityRecoveryPin,
+    grant: AuthorityRecoveryGrant, trustedFixture: string, registryRoot?: string): string {
     const captured = readApprovedAuthorityRecovery(root, signature, expected, grant);
     // The example is intentionally restricted to these known original labels.
     if (expected.world !== 9_007_199_254_740_993n || expected.source !== 10n || expected.destination !== 20n
         || expected.oldEpoch !== 1n || expected.nextEpoch !== 2n || expected.tick !== 1n) throw new Error("unsupported original authority fixture identity");
     const records = (captured.checkpointBytes - 32) / 33;
     if (records !== 1 && records !== 10_000) throw new Error("unsupported original authority fixture size");
-    const result = spawnSync(resolve(trustedFixture), ["recover", resolve(root), captured.decision,
-        String(captured.checkpointBytes), String(captured.checkpointCrc32)], {
+    const args = [registryRoot === undefined ? "recover" : "recover-registered", resolve(root), captured.decision,
+        String(captured.checkpointBytes), String(captured.checkpointCrc32)];
+    if (registryRoot !== undefined) args.push(resolve(registryRoot), expected.sha256);
+    const result = spawnSync(resolve(trustedFixture), args, {
         input: captured.bytes, encoding: "utf8", timeout: 10_000, maxBuffer: 16_384, shell: false, windowsHide: true,
     });
     const instance = captured.decision === "commit" ? expected.destination : expected.source;

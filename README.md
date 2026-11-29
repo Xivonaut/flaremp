@@ -105,6 +105,8 @@ Explicit FAH parking persists one quiesced local transfer with its independent o
 
 The optional internal Node Ed25519/SHA-256 approval binds exact FAH bytes and one decision before the native exact-byte claim. The strict integration example is synthetic and finite, not production authorization. See [signed recovery approval](docs/mesh.md#optional-signed-exact-recovery-approval).
 
+The optional bounded local FAR registry compare-and-appends one immutable decision per epoch, with a quiesced registered recovery gate and independent head checks. It is decision metadata, not globally enforced authority. See [local registry](docs/mesh.md#bounded-single-world-decision-registry-far-v1).
+
 Opt in to bounded periodic background checkpoints with an existing private directory:
 
 ```sh

@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { crc32 } from "node:zlib";
 import { captureApprovedAuthorityRecovery, encodeAuthorityRecoveryApproval, readApprovedAuthorityRecovery,
     MAX_PARKED_APPROVAL_BYTES, type AuthorityRecoveryPin, type AuthorityRecoveryGrant, type RecoveryDecision } from "./authority-approval.ts";
-import { exerciseApprovedAuthorityRecovery } from "./authority-approval-fixture.ts";
+import { exerciseApprovedAuthorityRecovery, exerciseRegisteredAuthorityRecovery } from "./authority-approval-fixture.ts";
 
 const keys = generateKeyPairSync("ed25519");
 const world = 9_007_199_254_740_993n;
@@ -126,4 +126,31 @@ test("strict native exact claim consumes only captured approved bytes and the se
         assert.equal(existsSync(join(dir, claimName)), true);
         const repeated = native(capture); assert.ifError(repeated.error); assert.notEqual(repeated.status, 0); assert.match(repeated.stderr, /AlreadyClaimed/);
     }
+});
+
+test("signed original FAH decision uses the real SHA-256 pointer and shared registry rejects a second root", t => {
+    const fallback = resolve("target", "release", "examples", process.platform === "win32" ? "authority_approval_fixture.exe" : "authority_approval_fixture");
+    const fixture = process.env.FLARE_AUTHORITY_FIXTURE_BIN ?? fallback;
+    if (!existsSync(fixture) && process.env.FLARE_REQUIRE_AUTHORITY_NATIVE !== "1") { t.skip("native authority fixture unavailable"); return; }
+    const root = mkdtempSync(join(tmpdir(), "flare-authority-registry-native-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const registry = join(root, "registry"), first = join(root, "first"), second = join(root, "second");
+    for (const path of [registry, first, second]) mkdirSync(path);
+    const init = spawnSync(resolve(fixture), ["registry-init", registry], { encoding: "utf8", timeout: 10_000 });
+    assert.ifError(init.error); assert.equal(init.status, 0, init.stderr);
+    const prepare = spawnSync(resolve(fixture), ["prepare", first, "max"], { encoding: "utf8", timeout: 10_000 });
+    assert.ifError(prepare.error); assert.equal(prepare.status, 0, prepare.stderr);
+    const bytes = readFileSync(join(first, recordName)); writeFileSync(join(second, recordName), bytes);
+    const approved = pin(bytes, "commit"), sig = signature(approved), bad = Buffer.from(sig); bad[0] ^= 1;
+    assert.throws(() => exerciseRegisteredAuthorityRecovery(first, registry, bad, approved, grant, fixture), /signature/);
+    assert.equal(existsSync(join(first, claimName)), false);
+    assert.equal(readdirSync(registry).length, 1);
+    assert.equal(exerciseRegisteredAuthorityRecovery(first, registry, sig, approved, grant, fixture), "recovered instance=20 epoch=2 tick=1 records=10000");
+    const saved = readFileSync(join(registry, "epoch-00000000000000000002.far"));
+    assert.equal(saved.length, 104); assert.equal(saved.subarray(64, 96).toString("hex"), approved.sha256); assert.equal(saved[96], 1);
+    const conflicting = pin(bytes, "abort");
+    assert.throws(() => exerciseRegisteredAuthorityRecovery(second, registry, signature(conflicting), conflicting, grant, fixture), /native approved authority fixture rejected/);
+    assert.equal(existsSync(join(second, claimName)), false);
+    assert.deepEqual(readFileSync(join(registry, "epoch-00000000000000000002.far")), saved);
+    assert.equal(readdirSync(registry).length, 2);
 });

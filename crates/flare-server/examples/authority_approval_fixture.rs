@@ -3,6 +3,7 @@
 use flare_core::{Vec3, MAX_ENTITIES};
 use flare_server::authority::{
     recovery::{RecoveryDecision, RecoveryPin, MAX_PARKED_BYTES},
+    registry::{claim_registered_recovery, initialize_registry, RegistryDecision, RegistryHead},
     AuthorityIdentity, AuthorityStatus, HandoverIdentity, LocalAuthority,
 };
 use std::{
@@ -53,7 +54,13 @@ fn run() -> Result<(), String> {
             "prepared checkpoint_bytes={} crc32={}",
             pin.checkpoint_bytes, pin.checkpoint_crc32
         );
-    } else if command == "recover" {
+    } else if command == "registry-init" {
+        if args.next().is_some() {
+            return Err("unexpected argument".into());
+        }
+        initialize_registry(&root, IDENTITY.source).map_err(|e| format!("{e:?}"))?;
+        println!("registry initialized epoch=1");
+    } else if command == "recover" || command == "recover-registered" {
         let decision = match text(args.next())?.as_str() {
             "commit" => RecoveryDecision::Commit,
             "abort" => RecoveryDecision::Abort,
@@ -65,6 +72,25 @@ fn run() -> Result<(), String> {
         let checkpoint_crc32 = text(args.next())?
             .parse()
             .map_err(|_| "invalid checkpoint CRC")?;
+        let registry = if command == "recover-registered" {
+            let path = PathBuf::from(args.next().ok_or("missing registry fixture root")?);
+            let hex = text(args.next())?;
+            if hex.len() != 64
+                || !hex
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
+                return Err("invalid digest pointer".into());
+            }
+            let mut digest = [0; 32];
+            for (i, byte) in digest.iter_mut().enumerate() {
+                *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16)
+                    .map_err(|_| "invalid digest pointer")?;
+            }
+            Some((path, digest))
+        } else {
+            None
+        };
         if args.next().is_some() {
             return Err("unexpected argument".into());
         }
@@ -79,10 +105,34 @@ fn run() -> Result<(), String> {
             .take(MAX_PARKED_BYTES as u64 + 1)
             .read_to_end(&mut captured)
             .map_err(|e| e.to_string())?;
-        let claimed = LocalAuthority::recover_parked_exact(&root, expected, &captured, decision)
+        let (mut owner, active) = if let Some((registry, record_sha256)) = registry {
+            let head = RegistryHead {
+                identity: IDENTITY.source,
+                last_decision: None,
+            };
+            let proposal = RegistryDecision {
+                recovery: expected,
+                record_sha256,
+                decision,
+            };
+            let claimed = claim_registered_recovery(
+                &registry,
+                IDENTITY.source,
+                head,
+                &root,
+                proposal,
+                &captured,
+            )
             .map_err(|e| format!("{e:?}"))?;
-        assert_eq!(claimed.status(), AuthorityStatus::Quiesced(IDENTITY));
-        let (mut owner, active) = claimed.finish().map_err(|e| format!("{e:?}"))?;
+            assert_eq!(claimed.status(), AuthorityStatus::Quiesced(IDENTITY));
+            claimed.finish().map_err(|e| format!("{e:?}"))?
+        } else {
+            let claimed =
+                LocalAuthority::recover_parked_exact(&root, expected, &captured, decision)
+                    .map_err(|e| format!("{e:?}"))?;
+            assert_eq!(claimed.status(), AuthorityStatus::Quiesced(IDENTITY));
+            claimed.finish().map_err(|e| format!("{e:?}"))?
+        };
         let world = owner.world(&active).map_err(|e| format!("{e:?}"))?;
         println!(
             "recovered instance={} epoch={} tick={} records={}",

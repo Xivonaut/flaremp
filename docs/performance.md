@@ -1034,3 +1034,14 @@ Every layout/repeat retained 9,872 objects, closed all old endpoints and verifie
 | 3 | 5.127/5.816/5.816 | 2.300/3.145/3.145 | 3.494/4.574/4.574 |
 
 All three runs preserved all original 10,000 records and ten immutable 330,092-byte files (3,300,920 record bytes) plus ten claim files, ending epoch 11. Third run child-process peak RSS 8,448 KiB, CPU 189.602 ms (`getrusage(RUSAGE_CHILDREN)`, CPU delta from before to after child), including setup and assertions. These are offline local shared-host filesystem timings; no actual server outage, power-loss, multi-host lease, live tick, network or production disk throughput evidence.
+
+### Full bounded local FAR decision registry (2026-11-29, Linux x86_64)
+
+`cargo run --locked --release -p flare-server --example authority_registry_profile -- 128`, then repeat the release executable directly. Each run initializes one original empty-world genesis, appends 127 consecutive local decision metadata records with native validation of the corresponding original empty FAH and synthetic opaque nonzero evidence pointers, then measures 20 full-chain reopens. Append includes bounded head scan, validation and flushed no-replace file publication (varying chain length); inspect includes all 128 records. Exact real signature/digest on a 10,000-record FAH is separately tested; these timings are not cryptographic or full-world transfer latency.
+
+| Repeat | Append P50/P95/P99 ms | Full-chain inspect P50/P95/P99 ms |
+|---|---:|---:|
+| 1 | 0.155/0.494/1.244 | 0.438/0.539/0.591 |
+| 2 | 0.292/0.778/3.769 | 0.433/0.898/1.206 |
+
+Both runs retain 128 immutable 104-byte records (13,312 content bytes), no rollover or activation, final instance 2/epoch 128. P99 inspect equals max at 20 samples. Shared local filesystem metadata timing only, no global lease, production database durability, network, tick or actual migration performance.
