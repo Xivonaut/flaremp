@@ -1,11 +1,12 @@
 //! Wall-clock paced original local fixture. No listener or external networking.
-use flare_core::{
-    AccountId, CharacterId, ConnectionId, EntityId, Input, Vec3, MAX_ENTITIES, MAX_PLAYERS,
-};
+use flare_core::{AccountId, CharacterId, ConnectionId, EntityId, Vec3, MAX_ENTITIES, MAX_PLAYERS};
 use flare_protocol::{decode_snapshot, encode_client};
 use flare_server::{
     checkpoint::PeriodicCheckpoints,
-    soak::{Bound, FixtureInputClock, Histogram, PhaseTimingSummary, TimingSummary},
+    soak::{
+        fixture_movement, Bound, FixtureInputClock, Histogram, PhaseTimingSummary, TimingSummary,
+        WorkWindow, WORK_WINDOW_TICKS,
+    },
     Command, FrameError, Host, LocalClient, PacedProfile, RunReport, MAX_SOAK_TICKS,
     OUTPUT_CAPACITY,
 };
@@ -20,6 +21,7 @@ const MAX_RUN_TICKS: usize = 3_600;
 struct Client {
     endpoint: LocalClient,
     own: EntityId,
+    initial_position: Vec3,
     view: ClientView,
     last_input_tick: u64,
     last_applied_input: u64,
@@ -50,6 +52,11 @@ struct Observed {
     applied_input_min: u64,
     applied_input_max: u64,
     fixed_input: bool,
+    oscillating: bool,
+    max_displacement_squared: f32,
+    max_final_displacement_squared: f32,
+    sampled_entities: u64,
+    max_view_entities: usize,
 }
 
 fn submit(client: &LocalClient, message: Command, observed: &mut Observed) {
@@ -71,14 +78,6 @@ fn submit(client: &LocalClient, message: Command, observed: &mut Observed) {
         }
         Err(error) => panic!("unexpected fixture submission: {error:?}"),
     }
-}
-
-fn movement(sequence: u64) -> Command {
-    Command::Input(Input {
-        sequence,
-        x: 1.0,
-        y: 0.0,
-    })
 }
 
 fn consume(
@@ -105,7 +104,11 @@ fn consume(
             observed.movement_coalesced += due.coalesced * clients.len() as u64;
             for client in &mut clients {
                 client.last_input_tick = due.sequence;
-                submit(&client.endpoint, movement(due.sequence), &mut observed);
+                submit(
+                    &client.endpoint,
+                    Command::Input(fixture_movement(due.sequence, observed.oscillating)),
+                    &mut observed,
+                );
             }
         }
         let mut all_closed = true;
@@ -137,7 +140,13 @@ fn consume(
                 let previous_tick = client.view.latest_tick();
                 match client.view.apply_status(&snapshot) {
                     ApplyStatus::Applied => {
-                        assert!(client.view.entities().unwrap().contains_key(&client.own));
+                        let view = client.view.entities().unwrap();
+                        let own = view.get(&client.own).expect("accepted own entity");
+                        observed.max_displacement_squared = observed
+                            .max_displacement_squared
+                            .max(client.initial_position.distance_squared(own.position));
+                        observed.sampled_entities += view.len() as u64;
+                        observed.max_view_entities = observed.max_view_entities.max(view.len());
                         observed.applied += 1;
                         assert!(snapshot.last_input >= client.last_applied_input);
                         client.last_applied_input = snapshot.last_input;
@@ -170,7 +179,11 @@ fn consume(
                 if input_clock.is_none() && next > client.last_input_tick {
                     client.last_input_tick = next;
                     // Fresh input only: no retry loop or replay of queued old inputs.
-                    submit(&client.endpoint, movement(next), &mut observed);
+                    submit(
+                        &client.endpoint,
+                        Command::Input(fixture_movement(next, false)),
+                        &mut observed,
+                    );
                 }
             }
         }
@@ -185,6 +198,16 @@ fn consume(
         .collect();
     observed.applied_input_min = clients.iter().map(|c| c.last_applied_input).min().unwrap();
     observed.applied_input_max = clients.iter().map(|c| c.last_applied_input).max().unwrap();
+    observed.max_final_displacement_squared = clients
+        .iter()
+        .filter_map(|client| {
+            client
+                .view
+                .entities()?
+                .get(&client.own)
+                .map(|own| client.initial_position.distance_squared(own.position))
+        })
+        .fold(0.0f32, f32::max);
     if let Some(clock) = input_clock {
         observed.movement_unreached = clock.remaining() * clients.len() as u64;
     }
@@ -332,6 +355,7 @@ fn report_counts(observed: &Observed, run: &RunReport, ticks: usize) {
     println!("output_budget_telemetry sent={} deferred={} keyframe_deferred={} enqueued_bytes={} enqueued_keyframe_bytes={} peak_tick_bytes={} peak_tick_keyframe_bytes={} observed_keyframe_bytes={} unobserved_frames={} unobserved_bytes={}", run.sent, run.budget_deferred, run.keyframe_deferred, run.snapshot_bytes, run.keyframe_bytes, run.max_snapshot_bytes, run.max_keyframe_bytes, observed.full_bytes, run.sent-observed.received, run.snapshot_bytes-observed.downstream);
     println!("view_service max_first_view_tick={} max_delivery_gap_ticks={} max_final_age_ticks={max_final_age:?}", observed.max_first_view_tick, observed.max_delivery_gap_ticks);
     println!("movement_input fixed_clock={} attempted={} submitted={} accepted={} applied={} backpressure={} closed={} coalesced={} unreached={} observed_applied_sequence_min={} observed_applied_sequence_max={}", observed.fixed_input, observed.movement_attempted, observed.movement_submitted, run.movement_accepted, run.movement_applied, observed.movement_backpressure, observed.movement_closed, observed.movement_coalesced, observed.movement_unreached, observed.applied_input_min, observed.applied_input_max);
+    println!("motion oscillating={} peak_observed_displacement_mm={} final_observed_displacement_mm={} sampled_entities={} max_view_entities={} applied_views={}", observed.oscillating, (observed.max_displacement_squared.sqrt()*1000.0).round() as u64, (observed.max_final_displacement_squared.sqrt()*1000.0).round() as u64, observed.sampled_entities, observed.max_view_entities, observed.applied);
 }
 
 fn print_histogram(label: &str, histogram: &Histogram) {
@@ -351,6 +375,14 @@ fn print_histogram(label: &str, histogram: &Histogram) {
     );
 }
 
+fn print_window(label: &str, window: WorkWindow) {
+    let bound = match window.p99 {
+        Bound::AtMost(d) => format!("<={}", d.as_micros()),
+        Bound::Above(d) => format!(">{}", d.as_micros()),
+    };
+    println!("work_window={label} first_tick={} last_tick={} samples={} p99_us={bound} max_us={} work_at_least_25ms={} p99_target_met={} overruns={}",window.first_tick,window.last_tick,window.ticks,window.max.as_micros(),window.target_misses,window.p99_target_met(),window.overruns);
+}
+
 enum Profile {
     Exact(PacedProfile),
     Summary(RunReport, Box<TimingSummary>),
@@ -362,6 +394,7 @@ struct ProfileMode {
     summary: bool,
     phase_summary: bool,
     fixed_input: bool,
+    oscillating: bool,
 }
 
 fn run(
@@ -392,6 +425,7 @@ fn run(
     let mut clients = Vec::with_capacity(MAX_PLAYERS);
     let mut observed = Observed {
         fixed_input: mode.fixed_input,
+        oscillating: mode.oscillating,
         ..Observed::default()
     };
     let mut input_clock = mode
@@ -417,10 +451,15 @@ fn run(
             )
             .unwrap();
         let own = host.world().session(endpoint.session()).unwrap().entity;
-        submit(&endpoint, movement(1), &mut observed);
+        submit(
+            &endpoint,
+            Command::Input(fixture_movement(1, mode.oscillating)),
+            &mut observed,
+        );
         clients.push(Client {
             endpoint,
             own,
+            initial_position: position(at, clustered),
             view: ClientView::default(),
             last_input_tick: 1,
             last_applied_input: 0,
@@ -491,6 +530,23 @@ fn run(
                 print_histogram(name, histogram);
             }
             println!("phase_summary work_at_least_25ms={} deadline_overruns={} (wall-clock attribution, no CPU/preemption inference)",timing.target_misses,timing.overruns);
+            let windows = &timing.work_windows;
+            let partial = windows.partial();
+            assert_eq!(
+                windows.completed * WORK_WINDOW_TICKS + partial.map_or(0, |w| w.ticks),
+                run.ticks
+            );
+            println!("work_windows window_ticks={WORK_WINDOW_TICKS} completed={} failed_p99_target={} (partial tail excluded)",windows.completed,windows.failed);
+            for (label, window) in [
+                ("first", windows.first),
+                ("last", windows.last),
+                ("worst_bound", windows.worst),
+                ("partial", partial),
+            ] {
+                if let Some(window) = window {
+                    print_window(label, window);
+                }
+            }
             for sample in timing.slowest() {
                 println!("slow_tick tick={} work_us={} start_lateness_us={} overrun={} commands_us={} simulation_us={} spatial_index_us={} replication_us={} unattributed_us={}",
                     sample.tick,sample.work.as_micros(),sample.start_lateness.as_micros(),sample.overrun,
@@ -568,6 +624,11 @@ fn main() {
     if fixed_input {
         third = args.next();
     }
+    let oscillating = third.as_deref().is_some_and(|v| v == "--oscillating");
+    if oscillating {
+        assert!(fixed_input, "oscillating motion requires fixed input");
+        third = args.next();
+    }
     let phase_summary = third.as_deref().is_some_and(|v| v == "--phases");
     let summary = phase_summary || third.as_deref().is_some_and(|v| v == "--summary");
     let root = if summary {
@@ -592,6 +653,7 @@ fn main() {
         summary,
         phase_summary,
         fixed_input,
+        oscillating,
     };
     run(
         false,

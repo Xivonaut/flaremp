@@ -926,3 +926,25 @@ Whole-process CPU ms/peak RSS KiB old 6875.368/174964, candidate 6403.730/173904
 Fresh full-capacity virtual impairment and prediction profiles (`impairment_profile 128 10000 120 1024`, `prediction_profile 128 10000 1024`) retain convergence at 128/128 in both layouts, including predicted and displayed own state. Both profiles: 23,040 downstream frames offered, 1,152 lost (5%), 9,685 applied, no missing baseline or link overflow, virtual applied snapshot P99 age 133.333 ms, latest-view P99 age 133.334 ms, deterministic scheduled delay 0–250 ms. Prediction has 4,029 blended corrections, zero snapped corrections. These are virtual fixture observations, not network RTT or real rendering measurements.
 
 Fresh local Linux Rust 1.85.1/Node 24.22.3 verification: 206 Rust, 184 strict Node tests, zero failed/skipped; format, Clippy, all-target check, release build, 29 native and 19 Node smoke commands passed.
+
+### Cyclic near-start soak and 300-tick window evidence (2026-11-29, local Linux x86_64)
+
+Run `cargo run --locked --release -p flare-server --example paced_profile -- 1800 1024 --output-budget 262144 --keyframe-budget 128370 --fixed-input --oscillating --phases`. Original 128-player/10,000-entity layouts, 1,800 real-clock ticks each, sequential, one consumer, no sockets. Reverse movement every 30 offered sequence slots; record observed displacement and view cardinality so the dense workload cannot be inferred merely from initial placement. The phase histogram rounds up to 100 µs buckets; per-window strict target decisions use exact threshold counts, not rounded buckets. Each complete window has 300 ticks, about ten seconds at 30 Hz.
+
+| Layout | Elapsed ms | Tick work P50/P95/P99 upper bound ms | Max work ms | Work >=25 ms / overruns | Complete windows failing P99 | First/last/worst window P99 upper bound ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Distributed | 59967 | 0.9/1.2/2.4 | 16.497 | 0/0 | 0/6 | 4.4/1.8/4.4 |
+| Clustered | 59973 | 7.6/9.3/13.2 | 26.484 | 1/0 | 0/6 | 12.1/13.4/13.5 |
+
+Worst dense window ticks 1201–1500, worst work tick 141 (26.179 ms replication within 26.484 ms work). No deadlines missed; all 12 complete windows meet strict P99 <25 ms in this sample. Start lateness P99 upper bounds 0.5/0.3 ms, replication P99 upper bounds 0.5/11.9 ms.
+
+| Layout | Offered/accepted/applied movement | Applied views / enqueued snapshots | Enqueued encoded payload bytes | Peak total/full bytes | Peak/final own displacement (fixture units) | Average/max observed entities per view |
+|---|---:|---:|---:|---:|---:|---:|
+| Distributed | 230272/230272/219814 | 230272/230400 | 14048200 | 35986/35986 | 6.006/2.603 | 9.766/10 |
+| Clustered | 230400/230272/225898 | 229594/229600 | 226580358 | 236779/128370 | 7.000/1.400 | 512.000 (rounded)/512 |
+
+All 128 peers observed a view in each run; first coverage tick 1/13, max subsequent gap 1/2 ticks, final observed age 1/1 tick. No missing baseline, stale snapshots, ingress/egress pressure or aggregate budget deferrals. Dense full frames 148, keyframe deferrals 800; distributed 128/0. Observed downstream bytes 14,040,264/226,574,304; upstream 9,210,880/9,203,088. Enqueued payload rates about 234,266/3,778,039 bytes/s (not wire rates); unobserved frames at shutdown 128/6. Phase summary retains no per-frame latency samples; use the shorter exact and separate virtual impairment profiles for those metrics.
+
+Whole process including local consumer: direct child `getrusage` CPU 31,428.773 ms, peak RSS 175,908 KiB. External same-process `/proc/<child-pid>/status` VmRSS samples at 5-second intervals (24 samples, both layouts; not part of tick path): distributed 5–55 s 6,284 KiB each; 60 s transition 5,828; clustered 65–115 s 171,944, 171,992, 173,120, 172,660, 174,796, then 175,724 KiB for six consecutive samples; 120 s 174,960 at shutdown. Short plateau is not proof against leaks; sparse/dense reconstructed view histories differ substantially. Actual deployment hardware, repeated longer runs, real transport, 72-hour memory/delivery soak and Windows CI remain unverified. Do not promote capacity to verified on this one shared-host two-minute observation.
+
+Fresh local verification: 208 Rust and 184 strict Node tests passed, zero failed/skipped; formatting, Clippy, all-target check, release build, 30 native and 19 Node smoke commands passed.

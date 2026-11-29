@@ -1,5 +1,7 @@
 use flare_server::{
-    soak::{Bound, Histogram, PhaseTimingSummary, SLOW_TICK_LIMIT},
+    soak::{
+        fixture_movement, Bound, Histogram, PhaseTimingSummary, SLOW_TICK_LIMIT, WORK_WINDOW_TICKS,
+    },
     Host, HostError, TickPhases, TickTiming, MAX_SOAK_TICKS,
 };
 use std::{
@@ -143,6 +145,8 @@ fn phase_summary_paces_real_host_and_obeys_limits() {
         assert_eq!(histogram.count(), run.ticks);
     }
     assert_eq!(summary.slowest().count(), 3);
+    assert_eq!(summary.work_windows.completed, 0);
+    assert_eq!(summary.work_windows.partial().unwrap().ticks, 3);
     assert_eq!(summary.slowest().next().unwrap().work, run.max_tick_time);
     assert!(matches!(
         host.run_phase_summary(&AtomicBool::new(false), 1),
@@ -154,6 +158,86 @@ fn phase_summary_paces_real_host_and_obeys_limits() {
     assert_eq!(stopped.ticks, 0);
     assert_eq!(empty.timing.work.count(), 0);
     assert_eq!(empty.slowest().count(), 0);
+    assert_eq!(empty.work_windows.partial(), None);
+}
+
+#[test]
+fn windowed_summary_keeps_exact_threshold_and_excludes_partial_tail() {
+    let mut summary = PhaseTimingSummary::default();
+    let now = Instant::now();
+    for i in 0..(3 * WORK_WINDOW_TICKS + 2) {
+        let offset = i % WORK_WINDOW_TICKS;
+        let work = match i / WORK_WINDOW_TICKS {
+            // Three misses still meet nearest-rank P99 at 300 samples,
+            // even though the good samples round up to the target bucket.
+            0 if offset < 3 => Duration::from_millis(25),
+            0 => Duration::from_nanos(24_999_999),
+            1 if offset < 4 => Duration::from_millis(25),
+            1 => Duration::from_millis(1),
+            2 if offset < 4 => Duration::from_millis(101),
+            2 => Duration::from_millis(1),
+            _ => Duration::from_millis(123),
+        };
+        summary.record(
+            TickTiming {
+                tick: 101 + i,
+                started_at: now,
+                work,
+                start_lateness: Duration::ZERO,
+                overrun: work > Duration::from_millis(33),
+            },
+            TickPhases::default(),
+        );
+    }
+    let windows = &summary.work_windows;
+    assert_eq!(windows.completed, 3);
+    assert_eq!(windows.failed, 2);
+    let first = windows.first.unwrap();
+    assert_eq!(
+        (first.first_tick, first.last_tick, first.ticks),
+        (101, 400, 300)
+    );
+    assert_eq!(first.p99, Bound::AtMost(Duration::from_millis(25)));
+    assert!(first.p99_target_met());
+    let last = windows.last.unwrap();
+    assert_eq!((last.first_tick, last.last_tick), (701, 1000));
+    assert_eq!(last.p99, Bound::Above(Duration::from_millis(100)));
+    assert_eq!(last.overruns, 4);
+    assert!(!last.p99_target_met());
+    assert_eq!(windows.worst, Some(last));
+    let partial = windows.partial().unwrap();
+    assert_eq!(
+        (partial.first_tick, partial.last_tick, partial.ticks),
+        (1001, 1002, 2)
+    );
+    assert!(!partial.p99_target_met());
+    assert_eq!(summary.target_misses, 13);
+    assert_eq!(summary.overruns, 6);
+}
+
+#[test]
+fn oscillating_fixture_movement_reverses_at_sequence_boundaries_without_catch_up() {
+    use flare_core::{advance_position, Vec3};
+    for (sequence, x) in [
+        (1, 1.0),
+        (30, 1.0),
+        (31, -1.0),
+        (60, -1.0),
+        (61, 1.0),
+        (90, 1.0),
+        (91, -1.0),
+        (MAX_SOAK_TICKS, -1.0),
+    ] {
+        let input = fixture_movement(sequence, true);
+        assert_eq!((input.sequence, input.x, input.y), (sequence, x, 0.0));
+        assert_eq!(fixture_movement(sequence, false).x, 1.0);
+    }
+    let mut position = Vec3::default();
+    for sequence in 1..=600 {
+        position = advance_position(position, fixture_movement(sequence, true)).unwrap();
+        assert!(position.x.abs() <= 6.001);
+    }
+    assert!(position.x.abs() < 0.001);
 }
 
 #[test]

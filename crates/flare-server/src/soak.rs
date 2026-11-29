@@ -20,6 +20,18 @@ pub struct DueInput {
     pub coalesced: u64,
 }
 
+/// Original synthetic motion, independent of snapshot delivery. Reverse the
+/// horizontal axis every 30 sequence slots in the optional soak workload.
+/// Missed or superseded inputs may cause drift; this is not a position clamp.
+pub fn fixture_movement(sequence: u64, oscillating: bool) -> flare_core::Input {
+    let reverse = oscillating && (sequence.saturating_sub(1) / 30) % 2 == 1;
+    flare_core::Input {
+        sequence,
+        x: if reverse { -1.0 } else { 1.0 },
+        y: 0.0,
+    }
+}
+
 impl FixtureInputClock {
     pub fn new(limit: u64) -> Option<Self> {
         (1..=crate::MAX_SOAK_TICKS)
@@ -123,6 +135,85 @@ pub struct TimingSummary {
 
 pub const SLOW_TICK_LIMIT: usize = 8;
 pub const TICK_WORK_TARGET: Duration = Duration::from_millis(25);
+pub const WORK_WINDOW_TICKS: u64 = 300;
+
+/// One non-overlapping sample window. The percentile bound is approximate;
+/// the strict 25 ms nearest-rank decision is exact from the threshold count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkWindow {
+    pub first_tick: u64,
+    pub last_tick: u64,
+    pub ticks: u64,
+    pub p99: Bound,
+    pub max: Duration,
+    pub target_misses: u64,
+    pub overruns: u64,
+}
+
+impl WorkWindow {
+    pub fn p99_target_met(self) -> bool {
+        self.ticks > 0 && self.target_misses <= self.ticks / 100
+    }
+}
+
+/// Keep just the active histogram and first/last/worst complete windows.
+/// An incomplete tail never counts as a complete window.
+#[derive(Debug, Default)]
+pub struct WorkWindows {
+    active: Box<Histogram>,
+    first_tick: u64,
+    last_tick: u64,
+    target_misses: u64,
+    overruns: u64,
+    pub completed: u64,
+    pub failed: u64,
+    pub first: Option<WorkWindow>,
+    pub last: Option<WorkWindow>,
+    pub worst: Option<WorkWindow>,
+}
+
+impl WorkWindows {
+    fn record(&mut self, timing: TickTiming) {
+        if self.active.count() == 0 {
+            self.first_tick = timing.tick;
+        }
+        self.last_tick = timing.tick;
+        self.active.record(timing.work);
+        self.target_misses += u64::from(timing.work >= TICK_WORK_TARGET);
+        self.overruns += u64::from(timing.overrun);
+        if self.active.count() == WORK_WINDOW_TICKS {
+            let window = self.partial().expect("complete window");
+            self.completed += 1;
+            self.failed += u64::from(!window.p99_target_met());
+            self.first.get_or_insert(window);
+            self.last = Some(window);
+            // Overflow is strictly worse than any finite bound; ties retain
+            // the earliest observed window, rather than implying exact ranks.
+            let rank = |window: WorkWindow| match window.p99 {
+                Bound::AtMost(d) => (false, d),
+                Bound::Above(d) => (true, d),
+            };
+            if self.worst.is_none_or(|old| rank(window) > rank(old)) {
+                self.worst = Some(window);
+            }
+            *self.active = Histogram::default();
+            self.target_misses = 0;
+            self.overruns = 0;
+        }
+    }
+
+    pub fn partial(&self) -> Option<WorkWindow> {
+        Some(WorkWindow {
+            first_tick: self.first_tick,
+            last_tick: self.last_tick,
+            ticks: self.active.count(),
+            p99: self.active.percentile(99)?,
+            max: self.active.max()?,
+            target_misses: self.target_misses,
+            overruns: self.overruns,
+        })
+    }
+}
 
 /// The largest observed tick work samples, not a transcript or CPU attribution.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,6 +237,7 @@ pub struct PhaseTimingSummary {
     pub unattributed: Histogram,
     pub target_misses: u64,
     pub overruns: u64,
+    pub work_windows: WorkWindows,
     slowest: [Option<SlowTick>; SLOW_TICK_LIMIT],
 }
 
@@ -158,6 +250,7 @@ impl PhaseTimingSummary {
             .saturating_add(phases.replication);
         let unattributed = timing.work.saturating_sub(measured);
         self.timing.work.record(timing.work);
+        self.work_windows.record(timing);
         self.timing.start_lateness.record(timing.start_lateness);
         self.commands.record(phases.commands);
         self.simulation.record(phases.simulation);
