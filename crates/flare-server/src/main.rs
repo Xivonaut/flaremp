@@ -1,5 +1,6 @@
 use flare_server::checkpoint::{
-    read_revision, write_revision, PeriodicCheckpoints, MAX_PERIODIC_REVISIONS,
+    inspect_revisions, read_latest_revision, read_revision, write_revision, PeriodicCheckpoints,
+    RevisionStatus, MAX_PERIODIC_REVISIONS,
 };
 use flare_server::Host;
 use std::path::PathBuf;
@@ -7,10 +8,12 @@ use std::sync::atomic::AtomicBool;
 
 fn main() -> Result<(), String> {
     const USAGE: &str =
-        "usage: flare-server [--ticks 1..=108000] [--restore FILE] [--checkpoint NEW_FILE] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]] | flare-server --check-config FILE --resource-dir DIR | flare-server --fixture-config FILE --resource-dir DIR [--program-dir TRUSTED_DIR] [--ticks 1..=108000]";
+        "usage: flare-server [--ticks 1..=108000] [--restore FILE | --restore-latest DIR] [--checkpoint NEW_FILE] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]] | flare-server --inspect-checkpoints DIR | flare-server --check-config FILE --resource-dir DIR | flare-server --fixture-config FILE --resource-dir DIR [--program-dir TRUSTED_DIR] [--ticks 1..=108000]";
     let mut args = std::env::args_os().skip(1);
     let mut ticks = None;
     let mut restore = None;
+    let mut restore_latest = None;
+    let mut inspect_checkpoints = None;
     let mut checkpoint = None;
     let mut directory = None;
     let mut every = None;
@@ -32,6 +35,12 @@ fn main() -> Result<(), String> {
                 );
             }
             Some("--restore") if restore.is_none() => restore = Some(PathBuf::from(value)),
+            Some("--restore-latest") if restore_latest.is_none() => {
+                restore_latest = Some(PathBuf::from(value))
+            }
+            Some("--inspect-checkpoints") if inspect_checkpoints.is_none() => {
+                inspect_checkpoints = Some(PathBuf::from(value))
+            }
             Some("--checkpoint") if checkpoint.is_none() => checkpoint = Some(PathBuf::from(value)),
             Some("--checkpoint-dir") if directory.is_none() => {
                 directory = Some(PathBuf::from(value))
@@ -69,9 +78,40 @@ fn main() -> Result<(), String> {
             _ => return Err(USAGE.into()),
         }
     }
+    if let Some(root) = inspect_checkpoints {
+        if ticks.is_some()
+            || restore.is_some()
+            || restore_latest.is_some()
+            || checkpoint.is_some()
+            || directory.is_some()
+            || every.is_some()
+            || limit.is_some()
+            || check_config.is_some()
+            || fixture_config.is_some()
+            || resource_dir.is_some()
+            || program_dir.is_some()
+        {
+            return Err(USAGE.into());
+        }
+        let catalog = inspect_revisions(&root).map_err(|e| format!("checkpoint catalog: {e:?}"))?;
+        let valid = catalog
+            .revisions
+            .iter()
+            .filter(|entry| matches!(entry.status, RevisionStatus::Valid { .. }))
+            .count();
+        println!("checkpoint_catalog published={} valid={} invalid={} pending={} newest_pending_tick={:?} ignored={} (offline inspection only)",catalog.revisions.len(),valid,catalog.revisions.len()-valid,catalog.pending_count,catalog.newest_pending_tick,catalog.ignored_count);
+        for entry in catalog.revisions {
+            println!("revision tick={} status={:?}", entry.tick, entry.status);
+        }
+        return Ok(());
+    }
+    if restore.is_some() && restore_latest.is_some() {
+        return Err(USAGE.into());
+    }
     if let Some(config) = fixture_config {
         if check_config.is_some()
             || restore.is_some()
+            || restore_latest.is_some()
             || checkpoint.is_some()
             || directory.is_some()
             || every.is_some()
@@ -126,6 +166,7 @@ fn main() -> Result<(), String> {
     if check_config.is_some() || resource_dir.is_some() {
         if ticks.is_some()
             || restore.is_some()
+            || restore_latest.is_some()
             || checkpoint.is_some()
             || directory.is_some()
             || every.is_some()
@@ -168,6 +209,22 @@ fn main() -> Result<(), String> {
     if !(1..=108_000).contains(&ticks) {
         return Err(USAGE.into());
     }
+    let mut host = if let Some(root) = restore_latest {
+        let latest = read_latest_revision(&root)
+            .map_err(|e| format!("latest checkpoint rejected: {e:?}"))?;
+        let host = Host::from_checkpoint(&latest.bytes)
+            .map_err(|e| format!("checkpoint restore: {e:?}"))?;
+        println!(
+            "restored_latest_published_tick={} pending={} newest_pending_tick={:?}",
+            latest.tick, latest.pending_count, latest.newest_pending_tick
+        );
+        host
+    } else if let Some(path) = restore {
+        let bytes = read_revision(&path).map_err(|e| format!("checkpoint read: {e:?}"))?;
+        Host::from_checkpoint(&bytes).map_err(|e| format!("checkpoint restore: {e:?}"))?
+    } else {
+        Host::default()
+    };
     let periodic = match (directory, every, limit) {
         (Some(directory), Some(every), limit) => Some(
             PeriodicCheckpoints::start(directory, every, limit.unwrap_or(MAX_PERIODIC_REVISIONS))
@@ -175,13 +232,6 @@ fn main() -> Result<(), String> {
         ),
         (None, None, None) => None,
         _ => return Err(USAGE.into()),
-    };
-    let mut host = match restore {
-        Some(path) => {
-            let bytes = read_revision(&path).map_err(|e| format!("checkpoint read: {e:?}"))?;
-            Host::from_checkpoint(&bytes).map_err(|e| format!("checkpoint restore: {e:?}"))?
-        }
-        None => Host::default(),
     };
     println!("FLAREMP local synthetic host (no network listener), 30 Hz, {ticks} ticks");
     let stop = AtomicBool::new(false);

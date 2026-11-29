@@ -9,6 +9,8 @@ use std::thread::{self, JoinHandle};
 
 pub const MAX_PERIODIC_REVISIONS: u64 = 120;
 pub const MAX_CHECKPOINT_INTERVAL_TICKS: u64 = 108_000;
+/// Limit every directory entry, not just matching filenames; no recursive scan.
+pub const MAX_CATALOG_ENTRIES: usize = 256;
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -37,8 +39,12 @@ fn validate_revision_name(path: &Path) -> Result<(), StoreError> {
 
 /// Read at most the format limit + one byte and validate before returning.
 pub fn read_revision(path: &Path) -> Result<Vec<u8>, StoreError> {
+    read_validated_revision(path).map(|(bytes, _)| bytes)
+}
+
+fn read_validated_revision(path: &Path) -> Result<(Vec<u8>, World), StoreError> {
     validate_revision_name(path)?;
-    if !fs::metadata(path)?.is_file() {
+    if !fs::symlink_metadata(path)?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "checkpoint must be a regular file",
@@ -49,8 +55,159 @@ pub fn read_revision(path: &Path) -> Result<Vec<u8>, StoreError> {
     let mut bytes = Vec::new();
     file.take(MAX_CHECKPOINT_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
-    World::restore_checkpoint(&bytes).map_err(StoreError::Invalid)?;
-    Ok(bytes)
+    let world = World::restore_checkpoint(&bytes).map_err(StoreError::Invalid)?;
+    Ok((bytes, world))
+}
+
+#[derive(Debug)]
+pub enum CatalogError {
+    Io(io::Error),
+    EntryLimit,
+    NoPublishedRevision,
+    Revision { tick: u64, status: RevisionStatus },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RevisionStatus {
+    Valid { bytes: usize, entities: usize },
+    Unreadable(io::ErrorKind),
+    Invalid(CheckpointError),
+    TickMismatch { actual: u64 },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RevisionEntry {
+    pub tick: u64,
+    pub status: RevisionStatus,
+}
+
+#[derive(Debug)]
+pub struct RevisionCatalog {
+    pub revisions: Vec<RevisionEntry>,
+    pub pending_count: usize,
+    pub newest_pending_tick: Option<u64>,
+    pub ignored_count: usize,
+}
+
+#[derive(Debug)]
+pub struct LatestRevision {
+    pub tick: u64,
+    pub bytes: Vec<u8>,
+    pub pending_count: usize,
+    pub newest_pending_tick: Option<u64>,
+}
+
+#[derive(Default)]
+struct CatalogNames {
+    ticks: Vec<u64>,
+    pending_count: usize,
+    newest_pending_tick: Option<u64>,
+    ignored_count: usize,
+}
+
+fn canonical_tick(name: &str) -> Option<u64> {
+    let decimal = name.strip_prefix("tick-")?.strip_suffix(".flw")?;
+    if decimal.len() != 20 || !decimal.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    decimal.parse().ok()
+}
+
+fn scan_names(directory: &Path) -> Result<CatalogNames, CatalogError> {
+    if !fs::symlink_metadata(directory)
+        .map_err(CatalogError::Io)?
+        .is_dir()
+    {
+        return Err(CatalogError::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "catalog must be a regular directory",
+        )));
+    }
+    let mut names = CatalogNames::default();
+    for (index, entry) in fs::read_dir(directory)
+        .map_err(CatalogError::Io)?
+        .enumerate()
+    {
+        if index == MAX_CATALOG_ENTRIES {
+            return Err(CatalogError::EntryLimit);
+        }
+        let entry = entry.map_err(CatalogError::Io)?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            names.ignored_count += 1;
+            continue;
+        };
+        if let Some(tick) = canonical_tick(name) {
+            names.ticks.push(tick);
+        } else if let Some(tick) = name.strip_suffix(".pending").and_then(canonical_tick) {
+            names.pending_count += 1;
+            names.newest_pending_tick = names.newest_pending_tick.max(Some(tick));
+        } else {
+            names.ignored_count += 1;
+        }
+    }
+    names.ticks.sort_unstable();
+    Ok(names)
+}
+
+fn read_catalog_entry(directory: &Path, tick: u64) -> Result<(Vec<u8>, usize), RevisionStatus> {
+    let path = directory.join(format!("tick-{tick:020}.flw"));
+    let (bytes, world) = read_validated_revision(&path).map_err(|error| match error {
+        StoreError::Io(error) => RevisionStatus::Unreadable(error.kind()),
+        StoreError::Invalid(error) => RevisionStatus::Invalid(error),
+    })?;
+    if world.tick() != tick {
+        return Err(RevisionStatus::TickMismatch {
+            actual: world.tick(),
+        });
+    }
+    Ok((bytes, world.entities().len()))
+}
+
+/// Inspect every canonical published name in numeric tick order. Pending and
+/// unrelated entries are counted, never opened or removed. Only one revision
+/// body is decoded at a time. The directory must be offline and trusted.
+pub fn inspect_revisions(directory: &Path) -> Result<RevisionCatalog, CatalogError> {
+    let names = scan_names(directory)?;
+    let revisions = names
+        .ticks
+        .into_iter()
+        .map(|tick| {
+            let status = match read_catalog_entry(directory, tick) {
+                Ok((bytes, entities)) => RevisionStatus::Valid {
+                    bytes: bytes.len(),
+                    entities,
+                },
+                Err(status) => status,
+            };
+            RevisionEntry { tick, status }
+        })
+        .collect();
+    Ok(RevisionCatalog {
+        revisions,
+        pending_count: names.pending_count,
+        newest_pending_tick: names.newest_pending_tick,
+        ignored_count: names.ignored_count,
+    })
+}
+
+/// Explicit offline recovery of the newest *published* canonical name. Never
+/// fall back to an older revision when that file is corrupt or unreadable.
+/// Return the actual verified bytes; pending files are never recovery inputs.
+pub fn read_latest_revision(directory: &Path) -> Result<LatestRevision, CatalogError> {
+    let names = scan_names(directory)?;
+    let tick = *names
+        .ticks
+        .last()
+        .ok_or(CatalogError::NoPublishedRevision)?;
+    let (bytes, _) = read_catalog_entry(directory, tick)
+        .map_err(|status| CatalogError::Revision { tick, status })?;
+    Ok(LatestRevision {
+        tick,
+        bytes,
+        pending_count: names.pending_count,
+        newest_pending_tick: names.newest_pending_tick,
+    })
 }
 
 /// Publish a new immutable revision in a trusted directory. The same-directory

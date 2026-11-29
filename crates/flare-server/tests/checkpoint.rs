@@ -1,7 +1,9 @@
 use flare_core::*;
 use flare_server::{
     checkpoint::{
-        read_revision, write_revision, CheckpointRunError, PeriodicCheckpoints, StoreError,
+        inspect_revisions, read_latest_revision, read_revision, write_revision, CatalogError,
+        CheckpointRunError, PeriodicCheckpoints, RevisionEntry, RevisionStatus, StoreError,
+        MAX_CATALOG_ENTRIES,
     },
     Host, HostError,
 };
@@ -39,11 +41,264 @@ impl Drop for TempDir {
             "tick-00000000000000000001.flw.pending",
             "tick-00000000000000000002.flw",
             "tick-00000000000000000002.flw.pending",
+            "tick-00000000000000000003.flw",
+            "tick-00000000000000000003.flw.pending",
+            "tick-00000000000000000010.flw",
+            "tick-00000000000000000011.flw.pending",
+            "tick-18446744073709551616.flw",
+            "tick-1.flw",
+            "linkdir",
         ] {
             let _ = fs::remove_file(self.0.join(name));
         }
+        for index in 0..=MAX_CATALOG_ENTRIES {
+            let _ = fs::remove_file(self.0.join(format!("ignored-{index}")));
+        }
+        let _ = fs::remove_dir(self.0.join("tick-00000000000000000003.flw"));
         let _ = fs::remove_dir(&self.0);
     }
+}
+
+fn revision_path(dir: &TempDir, tick: u64) -> PathBuf {
+    dir.0.join(format!("tick-{tick:020}.flw"))
+}
+
+#[test]
+fn catalog_is_sorted_and_pending_files_never_become_recovery_inputs() {
+    let dir = TempDir::new();
+    assert!(inspect_revisions(&dir.0).unwrap().revisions.is_empty());
+    let pending = dir.0.join("tick-00000000000000000011.flw.pending");
+    fs::write(&pending, b"interrupted").unwrap();
+    assert!(matches!(
+        read_latest_revision(&dir.0),
+        Err(CatalogError::NoPublishedRevision)
+    ));
+    let mut world = World::default();
+    world.spawn_object(2, Vec3::new(1.0, 2.0, 3.0)).unwrap();
+    world.step();
+    let first = world.capture_checkpoint();
+    // Deliberately publish out of directory insertion order.
+    for _ in 1..10 {
+        world.step();
+    }
+    let tenth = world.capture_checkpoint();
+    write_revision(&revision_path(&dir, 10), &tenth).unwrap();
+    write_revision(&revision_path(&dir, 1), &first).unwrap();
+    // Final plus leftover staging name (crash after publication) is valid.
+    fs::write(dir.0.join("tick-00000000000000000001.flw.pending"), &first).unwrap();
+    fs::write(dir.0.join("tick-1.flw"), &tenth).unwrap();
+    fs::write(dir.0.join("tick-18446744073709551616.flw"), &tenth).unwrap();
+    let catalog = inspect_revisions(&dir.0).unwrap();
+    assert_eq!(
+        catalog.revisions,
+        [
+            RevisionEntry {
+                tick: 1,
+                status: RevisionStatus::Valid {
+                    bytes: first.len(),
+                    entities: 1
+                }
+            },
+            RevisionEntry {
+                tick: 10,
+                status: RevisionStatus::Valid {
+                    bytes: tenth.len(),
+                    entities: 1
+                }
+            }
+        ]
+    );
+    assert_eq!(
+        (
+            catalog.pending_count,
+            catalog.newest_pending_tick,
+            catalog.ignored_count
+        ),
+        (2, Some(11), 2)
+    );
+    let selected = read_latest_revision(&dir.0).unwrap();
+    assert_eq!(
+        (
+            selected.tick,
+            selected.pending_count,
+            selected.newest_pending_tick
+        ),
+        (10, 2, Some(11))
+    );
+    assert_eq!(selected.bytes, tenth);
+    let restored = Host::from_checkpoint(&selected.bytes).unwrap();
+    assert_eq!(restored.world().entities(), world.entities());
+    assert_eq!(fs::read(&pending).unwrap(), b"interrupted");
+    assert_eq!(fs::read(revision_path(&dir, 1)).unwrap(), first);
+    fs::write(revision_path(&dir, 1), b"damaged older revision").unwrap();
+    assert!(matches!(
+        inspect_revisions(&dir.0).unwrap().revisions[0].status,
+        RevisionStatus::Invalid(_)
+    ));
+    assert_eq!(read_latest_revision(&dir.0).unwrap().bytes, tenth);
+}
+
+#[test]
+fn latest_corruption_tick_mismatch_and_nonregular_file_fail_without_fallback() {
+    let dir = TempDir::new();
+    let mut world = World::default();
+    world.step();
+    let first = world.capture_checkpoint();
+    write_revision(&revision_path(&dir, 1), &first).unwrap();
+    let second = revision_path(&dir, 2);
+    write_revision(&second, &first).unwrap();
+    assert!(matches!(
+        read_latest_revision(&dir.0),
+        Err(CatalogError::Revision {
+            tick: 2,
+            status: RevisionStatus::TickMismatch { actual: 1 }
+        })
+    ));
+    assert_eq!(
+        inspect_revisions(&dir.0).unwrap().revisions[1].status,
+        RevisionStatus::TickMismatch { actual: 1 }
+    );
+    world.step();
+    let mut bytes = world.capture_checkpoint();
+    bytes[10] ^= 1;
+    fs::write(&second, &bytes).unwrap();
+    assert!(matches!(
+        read_latest_revision(&dir.0),
+        Err(CatalogError::Revision {
+            tick: 2,
+            status: RevisionStatus::Invalid(CheckpointError::Checksum)
+        })
+    ));
+    assert_eq!(read_revision(&revision_path(&dir, 1)).unwrap(), first);
+    fs::create_dir(revision_path(&dir, 3)).unwrap();
+    assert!(matches!(
+        read_latest_revision(&dir.0),
+        Err(CatalogError::Revision {
+            tick: 3,
+            status: RevisionStatus::Unreadable(std::io::ErrorKind::InvalidInput)
+        })
+    ));
+    assert_eq!(inspect_revisions(&dir.0).unwrap().revisions.len(), 3);
+    assert_eq!(fs::read(&second).unwrap(), bytes);
+}
+
+#[test]
+fn catalog_entry_limit_counts_unrelated_names_and_rejects_overflow() {
+    let dir = TempDir::new();
+    for index in 0..MAX_CATALOG_ENTRIES {
+        fs::write(dir.0.join(format!("ignored-{index}")), []).unwrap();
+    }
+    assert_eq!(
+        inspect_revisions(&dir.0).unwrap().ignored_count,
+        MAX_CATALOG_ENTRIES
+    );
+    fs::write(dir.0.join(format!("ignored-{MAX_CATALOG_ENTRIES}")), []).unwrap();
+    assert!(matches!(
+        inspect_revisions(&dir.0),
+        Err(CatalogError::EntryLimit)
+    ));
+    assert!(matches!(
+        read_latest_revision(&dir.0),
+        Err(CatalogError::EntryLimit)
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn catalog_and_explicit_reader_do_not_follow_direct_symlinks() {
+    use std::os::unix::fs::symlink;
+    let dir = TempDir::new();
+    let mut world = World::default();
+    world.step();
+    let first = revision_path(&dir, 1);
+    write_revision(&first, &world.capture_checkpoint()).unwrap();
+    let alias = revision_path(&dir, 2);
+    symlink(&first, &alias).unwrap();
+    assert!(read_revision(&alias).is_err());
+    assert!(matches!(
+        read_latest_revision(&dir.0),
+        Err(CatalogError::Revision {
+            tick: 2,
+            status: RevisionStatus::Unreadable(std::io::ErrorKind::InvalidInput)
+        })
+    ));
+    let root_alias = dir.0.join("linkdir");
+    symlink(&dir.0, &root_alias).unwrap();
+    assert!(inspect_revisions(&root_alias).is_err());
+}
+
+#[test]
+fn cli_inspects_without_writing_and_recovers_latest_only_on_explicit_request() {
+    let dir = TempDir::new();
+    let mut world = World::default();
+    world.spawn_object(0, Vec3::default()).unwrap();
+    world.step();
+    write_revision(&revision_path(&dir, 1), &world.capture_checkpoint()).unwrap();
+    world.step();
+    write_revision(&revision_path(&dir, 2), &world.capture_checkpoint()).unwrap();
+    fs::write(
+        dir.0.join("tick-00000000000000000003.flw.pending"),
+        b"partial",
+    )
+    .unwrap();
+    let bin = env!("CARGO_BIN_EXE_flare-server");
+    let inspect = Command::new(bin)
+        .arg("--inspect-checkpoints")
+        .arg(&dir.0)
+        .output()
+        .unwrap();
+    assert!(inspect.status.success());
+    let stdout = String::from_utf8(inspect.stdout).unwrap();
+    assert!(stdout.contains("published=2 valid=2 invalid=0 pending=1 newest_pending_tick=Some(3)"));
+    assert!(!stdout.contains("shutdown=complete"));
+    let target = dir.0.join("third");
+    let conflict = Command::new(bin)
+        .arg("--inspect-checkpoints")
+        .arg(&dir.0)
+        .arg("--checkpoint")
+        .arg(&target)
+        .output()
+        .unwrap();
+    assert!(!conflict.status.success());
+    assert!(!target.exists());
+    let conflict = Command::new(bin)
+        .arg("--restore-latest")
+        .arg(&dir.0)
+        .arg("--restore")
+        .arg(revision_path(&dir, 1))
+        .output()
+        .unwrap();
+    assert!(!conflict.status.success());
+    let recover = Command::new(bin)
+        .args(["--ticks", "1", "--restore-latest"])
+        .arg(&dir.0)
+        .arg("--checkpoint")
+        .arg(&target)
+        .output()
+        .unwrap();
+    assert!(recover.status.success(), "{recover:?}");
+    assert!(String::from_utf8(recover.stdout)
+        .unwrap()
+        .contains("restored_latest_published_tick=2 pending=1"));
+    let restored = Host::from_checkpoint(&read_revision(&target).unwrap()).unwrap();
+    assert_eq!(restored.world().tick(), 3);
+    assert_eq!(restored.world().entities(), world.entities());
+    assert_eq!(
+        fs::read(dir.0.join("tick-00000000000000000003.flw.pending")).unwrap(),
+        b"partial"
+    );
+    // Newest published is corrupt; the CLI must not silently roll back or publish.
+    fs::write(revision_path(&dir, 2), b"bad").unwrap();
+    let target = dir.0.join("second");
+    let failed = Command::new(bin)
+        .args(["--ticks", "1", "--restore-latest"])
+        .arg(&dir.0)
+        .arg("--checkpoint")
+        .arg(&target)
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    assert!(!target.exists());
 }
 
 #[test]
@@ -73,6 +328,17 @@ fn paced_host_flushes_one_periodic_revision_on_shutdown() {
     let file = dir.0.join("tick-00000000000000000001.flw");
     let bytes = read_revision(&file).unwrap();
     assert_eq!(bytes.len(), MAX_CHECKPOINT_BYTES);
+    assert_eq!(
+        inspect_revisions(&dir.0).unwrap().revisions,
+        [RevisionEntry {
+            tick: 1,
+            status: RevisionStatus::Valid {
+                bytes: MAX_CHECKPOINT_BYTES,
+                entities: MAX_ENTITIES
+            }
+        }]
+    );
+    assert_eq!(read_latest_revision(&dir.0).unwrap().bytes, bytes);
     let restored = Host::from_checkpoint(&bytes).unwrap();
     assert_eq!(restored.world().tick(), 1);
     assert_eq!(restored.world().entities()[&entity].position.x, 10.0);

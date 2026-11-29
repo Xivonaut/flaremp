@@ -83,6 +83,8 @@ cargo run --locked -p flare-server -- --ticks 3 --restore world-001.flw --checkp
 
 See [checkpoint operations](docs/checkpoints.md); this is offline world recovery, not a production database, live migration or player persistence.
 
+After an interrupted periodic save, inspect a stopped, trusted history with `cargo run --locked -p flare-server -- --inspect-checkpoints world-revisions`. Explicitly restore the newest published canonical file with `--restore-latest world-revisions`; the command reports leftover pending names and refuses a damaged newest revision instead of falling back. Use a reviewed explicit `--restore FILE` for intentional rollback. No files are removed or replaced by inspection/recovery.
+
 Opt in to bounded periodic background checkpoints with an existing private directory:
 
 ```sh

@@ -948,3 +948,16 @@ All 128 peers observed a view in each run; first coverage tick 1/13, max subsequ
 Whole process including local consumer: direct child `getrusage` CPU 31,428.773 ms, peak RSS 175,908 KiB. External same-process `/proc/<child-pid>/status` VmRSS samples at 5-second intervals (24 samples, both layouts; not part of tick path): distributed 5–55 s 6,284 KiB each; 60 s transition 5,828; clustered 65–115 s 171,944, 171,992, 173,120, 172,660, 174,796, then 175,724 KiB for six consecutive samples; 120 s 174,960 at shutdown. Short plateau is not proof against leaks; sparse/dense reconstructed view histories differ substantially. Actual deployment hardware, repeated longer runs, real transport, 72-hour memory/delivery soak and Windows CI remain unverified. Do not promote capacity to verified on this one shared-host two-minute observation.
 
 Fresh local verification: 208 Rust and 184 strict Node tests passed, zero failed/skipped; formatting, Clippy, all-target check, release build, 30 native and 19 Node smoke commands passed.
+
+### Bounded offline checkpoint catalog (2026-11-29, local Linux x86_64)
+
+`cargo run --locked --release -p flare-server --example recovery_profile -- 120` exclusively creates a new local temporary fixture directory and original world of 10,000 static entities. Publishes 120 maximum-size 330,032-byte checkpoints (39,603,840 bytes), then creates one incomplete pending sibling at tick 121. Each revision is independently validated in numeric order; newest selection and restore compare the exact encoded bytes and entity state, and the pending sibling is preserved until cleanup of the owned fixture.
+
+| Repeat | Write and sync all revisions ms | Inspect catalog ms | Select latest and restore ms |
+|---|---:|---:|---:|
+| 1 | 736.491 | 377.786 | 5.883 |
+| 2 | 870.483 | 411.459 | 6.154 |
+
+Both runs restored tick 120, 10,000 entities, all 120 statuses valid, pending count 1, ignored count 0. Second direct-executable run (separate process from build) elapsed 1,303.681 ms, child CPU 1,307.040 ms, peak RSS 8,448 KiB. The catalog validates one bounded body at a time; timings are offline shared-host filesystem observations, not tick-loop, database, actual power-loss or production recovery guarantees. Per-run persistence and 256-entry scanning bounds are not a disk-retention policy.
+
+Fresh local Linux Rust 1.85.1/Node 24.22.3 verification: 213 Rust, 184 strict Node tests, zero failed/skipped; format, Clippy, all-target check, release build, 31 native and 19 Node smoke commands passed.

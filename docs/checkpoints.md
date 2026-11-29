@@ -28,6 +28,19 @@ Only one capture is permitted in flight, including a completion awaiting consump
 
 After interruption, a sibling `.pending` file may remain. It is never accepted as a revision; leave it for inspection and choose a new final filename. Verify the intended final revision before retrying: a directory-sync or staging-cleanup failure can be reported after a valid final file has been published. If the newest final file is damaged, explicitly restore an earlier known revision into a fresh host and save with a new name. Keep the damaged file for investigation. No automatic retention, deletion, fallback, or audit journal is implemented. Do not start concurrent writers from the same history or restore while the old host is alive.
 
+## Read-only catalog and explicit latest-published recovery
+
+Stop the old authority and its persistence worker first. The directory and all parents must be operator-controlled and remain unchanged during inspection/recovery. For the periodic filename format only:
+
+```sh
+cargo run --locked -p flare-server -- --inspect-checkpoints world-revisions
+cargo run --locked -p flare-server -- --restore-latest world-revisions --ticks 3 --checkpoint recovered.flw
+```
+
+The catalog reads only one directory level, counts **all** entries against a 256-entry cap and rejects overflow instead of returning a partial catalog. Exact `tick-<20 decimal digits>.flw` names whose numeric value fits u64 are sorted by numeric tick. Each file is regular, bounded and independently decoded/CRC-checked; its internal tick must match the name. Direct symlink files and direct symlink catalog roots are rejected. Other names are counted as ignored, not opened; canonical `.flw.pending` siblings are counted separately, including the highest pending tick, and never read or deleted. A published file with the same tick as a leftover pending name can still be valid. The inspection command is exclusive and does not start a host, publish or alter anything. It returns a diagnostic summary and a status per published tick (`Valid`, `Invalid`, `Unreadable`, `TickMismatch`); successful inspection does not mean all revisions are valid.
+
+`--restore-latest` is a separate explicit operator choice, mutually exclusive with `--restore FILE`. It selects the highest canonical published name and validates that file and its internal tick before host startup. If no published name exists or the newest published file fails validation, recovery fails without trying any older file. Older files are not validated by this selection; use inspection for the full catalog. A newer pending-only name is reported, not treated as committed. Manual files with noncanonical names are still usable through explicit `--restore FILE`. For intentional rollback choose a specific reviewed revision and a new history directory; never remove/overwrite pending or final files automatically. This is offline recovery, not live failover, freshness proof, cryptographic authentication, crash/power-loss validation, or database migration.
+
 ## Binary layout
 
 All integer and IEEE-754 floats are little-endian. The fixed 28-byte header is ASCII `FLWCP001` (8 bytes), simulation tick (u64), allocation high-water mark (u64), and non-player entity count (u32). The tick must be at most half the u64 range. Up to 10,000 canonical 33-byte entity records follow:
