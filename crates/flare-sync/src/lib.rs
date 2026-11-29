@@ -139,6 +139,54 @@ impl std::ops::Index<&EntityId> for State {
     }
 }
 
+// Only advertised/selected, currently relevant IDs retain an age. Unlike a
+// per-entity tree, the sorted contiguous representation can intersect with
+// relevance and serve the ordered candidate scan without tree traversal.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct SelectionAges(Vec<(EntityId, u64)>);
+
+impl SelectionAges {
+    fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    fn replace_with(&mut self, relevant: &State, tick: u64) {
+        self.0.clear();
+        self.0.extend(relevant.keys().map(|id| (*id, tick)));
+    }
+
+    fn retain_relevant(&mut self, current: &State) {
+        let mut relevant = current.keys().peekable();
+        self.0.retain(|(id, _)| {
+            while relevant.peek().is_some_and(|key| *key < id) {
+                relevant.next();
+            }
+            relevant.peek().is_some_and(|key| *key == id)
+        });
+    }
+
+    fn mark(&mut self, id: EntityId, tick: u64) {
+        match self.0.binary_search_by_key(&id, |(key, _)| *key) {
+            Ok(i) => self.0[i].1 = tick,
+            Err(i) => {
+                debug_assert!(self.0.len() < MAX_VISIBLE);
+                self.0.insert(i, (id, tick));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl SelectionAges {
+    fn from_map(map: &BTreeMap<EntityId, u64>) -> Self {
+        Self(map.iter().map(|(id, tick)| (*id, *tick)).collect())
+    }
+
+    fn to_map(&self) -> BTreeMap<EntityId, u64> {
+        self.0.iter().copied().collect()
+    }
+}
+
 #[derive(Default)]
 pub struct ClientReplica {
     session: Option<SessionId>,
@@ -146,7 +194,7 @@ pub struct ClientReplica {
     sent: VecDeque<(u64, State)>,
     acknowledged: Option<(u64, State)>,
     policy: Option<ReplicationPolicy>,
-    selected_at: BTreeMap<EntityId, u64>,
+    selected_at: SelectionAges,
 }
 
 // Contiguous buffers instead of a tree and one Vec allocation per cell.
@@ -632,7 +680,7 @@ impl ClientReplica {
             if full_size(&current) > keyframe_bytes {
                 return Err(KeyframeDeferred);
             }
-            self.selected_at = current.keys().map(|id| (*id, tick)).collect();
+            self.selected_at.replace_with(&current, tick);
             return Ok((current, true));
         };
         // Keep changes already advertised in newer, unconfirmed snapshots. Omitting them
@@ -659,19 +707,13 @@ impl ClientReplica {
             if full_size(&current) > keyframe_bytes {
                 return Err(KeyframeDeferred);
             }
-            self.selected_at = current.keys().map(|id| (*id, tick)).collect();
+            self.selected_at.replace_with(&current, tick);
             return Ok((current, true));
         }
         // Required full-frame admission has been decided; only now mutate age
         // metadata. An earlier deferral cannot consume a candidate's age.
-        let mut relevant = current.keys().peekable();
-        self.selected_at.retain(|id, _| {
-            while relevant.peek().is_some_and(|key| *key < id) {
-                relevant.next();
-            }
-            relevant.peek().is_some_and(|key| *key == id)
-        });
-        self.selected_at.insert(observer.id, tick);
+        self.selected_at.retain_relevant(&current);
+        self.selected_at.mark(observer.id, tick);
         schedule_candidates(
             &mut staged,
             &current,
@@ -747,7 +789,7 @@ fn schedule_candidates(
     // removing irrelevant IDs and replacing own state. Every changed
     // non-own candidate then costs exactly one upsert, no baseline lookup.
     base: Option<&State>,
-    selected_at: &mut BTreeMap<EntityId, u64>,
+    selected_at: &mut SelectionAges,
     observer: &Entity,
     tick: u64,
     budget: CandidateBudget,
@@ -755,14 +797,19 @@ fn schedule_candidates(
     let mut bytes = budget.used;
     let mut candidates = Vec::new();
     let mut positive = 0usize;
-    // Reuse the prior state exposed by for_diff to avoid a second staged lookup.
-    // Sparse changes use keyed lookups rather than scanning unrelated baseline entries.
+    // Both the diff and ages are ordered by ID. Advance the age cursor only
+    // for changed, non-own records; missing age still means maximum priority.
+    let mut ages = selected_at.0.iter().peekable();
     for_diff(staged, current, |prior, next| {
         if let Some(entity) = next.filter(|e| e.id != observer.id) {
             let distance = observer.position.distance_squared(entity.position);
-            let age = selected_at
-                .get(&entity.id)
-                .map_or(u64::MAX, |last| tick.saturating_sub(*last));
+            while ages.peek().is_some_and(|(id, _)| *id < entity.id) {
+                ages.next();
+            }
+            let age = ages
+                .peek()
+                .filter(|(id, _)| *id == entity.id)
+                .map_or(u64::MAX, |(_, last)| tick.saturating_sub(*last));
             if prior.is_some() && age < update_interval(entity.kind, distance) {
                 return;
             }
@@ -816,7 +863,7 @@ fn schedule_candidates(
             .expect("bounded delta adjustment");
         if next <= budget.limit {
             staged.insert(candidate.entity.id, *candidate.entity);
-            selected_at.insert(candidate.entity.id, tick);
+            selected_at.mark(candidate.entity.id, tick);
             bytes = next;
         }
     }
@@ -840,25 +887,34 @@ fn for_diff<'a, 'b>(
     mut visit: impl FnMut(Option<&'a Entity>, Option<&'b Entity>),
 ) {
     use std::cmp::Ordering;
-    let mut old = base.values().peekable();
-    let mut new = state.values().peekable();
-    loop {
-        match (old.peek(), new.peek()) {
-            (Some(before), Some(after)) => match before.id.cmp(&after.id) {
-                Ordering::Less => visit(old.next(), None),
-                Ordering::Greater => visit(None, new.next()),
-                Ordering::Equal => {
-                    let before = old.next();
-                    let after = new.next();
-                    if before != after {
-                        visit(before, after);
-                    }
+    let mut old = base.0.as_slice();
+    let mut new = state.0.as_slice();
+    while let (Some((before, old_tail)), Some((after, new_tail))) =
+        (old.split_first(), new.split_first())
+    {
+        match before.id.cmp(&after.id) {
+            Ordering::Less => {
+                visit(Some(before), None);
+                old = old_tail;
+            }
+            Ordering::Greater => {
+                visit(None, Some(after));
+                new = new_tail;
+            }
+            Ordering::Equal => {
+                if before != after {
+                    visit(Some(before), Some(after));
                 }
-            },
-            (Some(_), None) => visit(old.next(), None),
-            (None, Some(_)) => visit(None, new.next()),
-            (None, None) => break,
+                old = old_tail;
+                new = new_tail;
+            }
         }
+    }
+    for before in old {
+        visit(Some(before), None);
+    }
+    for after in new {
+        visit(None, Some(after));
     }
 }
 
@@ -889,6 +945,47 @@ mod adaptive_selection_tests {
             dimension: 0,
             position: Vec3::new(x, 0.0, 0.0),
         }
+    }
+
+    #[test]
+    fn contiguous_ages_preserve_exact_relevance_and_updates_at_capacity() {
+        let mut ages = SelectionAges::default();
+        let mut expected = BTreeMap::new();
+        for tick in 1..=64u64 {
+            // Alternate overlapping, disjoint and sparse memberships, then
+            // mark in reverse order to exercise insertion as well as updates.
+            let start = if tick % 4 == 0 {
+                2 * MAX_VISIBLE as u64
+            } else {
+                tick * 3
+            };
+            let relevant: State = (start..start + MAX_VISIBLE as u64)
+                .filter(|id| tick % 3 != 0 || id % 3 == 0)
+                .map(|id| (EntityId(id), entity(id, 0.0)))
+                .collect();
+            if tick % 7 == 0 {
+                ages.replace_with(&relevant, tick);
+                expected = relevant.keys().map(|id| (*id, tick)).collect();
+            } else {
+                ages.retain_relevant(&relevant);
+                expected.retain(|id, _| relevant.contains_key(id));
+                for id in relevant
+                    .0
+                    .iter()
+                    .rev()
+                    .filter(|e| (tick + e.id.0) % 2 == 0)
+                    .map(|e| e.id)
+                {
+                    ages.mark(id, tick);
+                    expected.insert(id, tick);
+                }
+            }
+            assert_eq!(ages.to_map(), expected);
+            assert!(ages.0.len() <= MAX_VISIBLE);
+            assert!(ages.0.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        }
+        ages.clear();
+        assert!(ages.0.is_empty());
     }
 
     #[test]
@@ -1065,7 +1162,7 @@ mod adaptive_selection_tests {
         let used = delta_size(base, staged);
         assert!(used <= limit);
         let mut actual = staged.clone();
-        let mut actual_ages = ages.clone();
+        let mut actual_ages = SelectionAges::from_map(ages);
         let mut expected: BTreeMap<_, _> = staged.iter().map(|(id, e)| (*id, *e)).collect();
         let current_map = current.iter().map(|(id, e)| (*id, *e)).collect();
         let base_map = base.iter().map(|(id, e)| (*id, *e)).collect();
@@ -1095,9 +1192,9 @@ mod adaptive_selection_tests {
                 .collect::<BTreeMap<_, _>>(),
             expected
         );
-        assert_eq!(actual_ages, expected_ages);
+        assert_eq!(actual_ages.to_map(), expected_ages);
         assert!(delta_size(base, &actual) <= limit);
-        (actual, actual_ages)
+        (actual, actual_ages.to_map())
     }
 
     #[test]
@@ -1115,7 +1212,7 @@ mod adaptive_selection_tests {
             let limit = SNAPSHOT_FRAME_OVERHEAD + slots * UPSERT_BYTES;
             let (actual, updated) = parity(&base, &current, &base, &ages, &observer, 10, limit);
             let (mut fast, used) = stage_confirmed(&base, &current, &observer);
-            let mut fast_ages = ages.clone();
+            let mut fast_ages = SelectionAges::from_map(&ages);
             assert_eq!(used, SNAPSHOT_FRAME_OVERHEAD);
             schedule_candidates(
                 &mut fast,
@@ -1127,7 +1224,7 @@ mod adaptive_selection_tests {
                 CandidateBudget { used, limit },
             );
             assert_eq!(fast, actual);
-            assert_eq!(fast_ages, updated);
+            assert_eq!(fast_ages.to_map(), updated);
             let chosen: Vec<_> = actual
                 .iter()
                 .filter(|(id, e)| base.get(id) != Some(*e))
@@ -1287,7 +1384,7 @@ mod adaptive_selection_tests {
                     limit,
                 );
                 let mut actual = staged.clone();
-                let mut actual_ages = ages.clone();
+                let mut actual_ages = SelectionAges::from_map(&ages);
                 schedule_candidates(
                     &mut actual,
                     &current_state,
@@ -1298,7 +1395,7 @@ mod adaptive_selection_tests {
                     CandidateBudget { used, limit },
                 );
                 assert_eq!(actual, expected);
-                assert_eq!(actual_ages, expected_ages);
+                assert_eq!(actual_ages.to_map(), expected_ages);
             }
         }
     }
@@ -1306,7 +1403,8 @@ mod adaptive_selection_tests {
 
 #[derive(Default)]
 pub struct ClientView {
-    latest: Option<(u64, BTreeMap<EntityId, Entity>)>,
+    // The newest retained baseline is also the presented view. Store each
+    // reconstructed state once; no second deep copy for latest presentation.
     history: VecDeque<(u64, BTreeMap<EntityId, Entity>)>,
 }
 
@@ -1320,11 +1418,11 @@ pub enum ApplyStatus {
 
 impl ClientView {
     pub fn latest_tick(&self) -> Option<u64> {
-        self.latest.as_ref().map(|(tick, _)| *tick)
+        self.history.back().map(|(tick, _)| *tick)
     }
 
     pub fn entities(&self) -> Option<&BTreeMap<EntityId, Entity>> {
-        self.latest.as_ref().map(|(_, state)| state)
+        self.history.back().map(|(_, state)| state)
     }
 
     pub fn apply(&mut self, snapshot: &Snapshot) -> bool {
@@ -1339,11 +1437,7 @@ impl ClientView {
         {
             return ApplyStatus::InvalidSnapshot;
         }
-        if self
-            .latest
-            .as_ref()
-            .is_some_and(|(tick, _)| snapshot.tick <= *tick)
-        {
+        if self.latest_tick().is_some_and(|tick| snapshot.tick <= tick) {
             return ApplyStatus::Stale;
         }
         let mut state = match snapshot.baseline {
@@ -1365,12 +1459,83 @@ impl ClientView {
         if state.len() > MAX_VISIBLE {
             return ApplyStatus::InvalidSnapshot;
         }
-        self.history.push_back((snapshot.tick, state.clone()));
+        self.history.push_back((snapshot.tick, state));
         while self.history.len() > HISTORY {
             self.history.pop_front();
         }
-        self.latest = Some((snapshot.tick, state));
         ApplyStatus::Applied
+    }
+}
+
+#[cfg(test)]
+mod client_history_tests {
+    use super::*;
+    use flare_core::Vec3;
+
+    #[test]
+    fn presentation_is_exact_history_tail_across_eviction_and_rejection() {
+        let mut view = ClientView::default();
+        assert!(view.entities().is_none() && view.latest_tick().is_none());
+        let make = |tick: u64, baseline: Option<u64>, x: f32| Snapshot {
+            tick,
+            baseline,
+            last_input: tick,
+            upserts: vec![Entity {
+                id: EntityId(1),
+                kind: EntityKind::Object,
+                dimension: 0,
+                position: Vec3::new(x, 0.0, 0.0),
+            }],
+            removes: vec![],
+        };
+        for tick in 1..=HISTORY as u64 + 1 {
+            assert_eq!(
+                view.apply_status(&make(tick, (tick > 1).then_some(tick - 1), tick as f32)),
+                ApplyStatus::Applied
+            );
+            assert_eq!(view.latest_tick(), Some(tick));
+            assert!(std::ptr::eq(
+                view.entities().unwrap(),
+                &view.history.back().unwrap().1
+            ));
+            assert!(view.history.len() <= HISTORY);
+        }
+        let end = HISTORY as u64 + 1;
+        assert_eq!(view.history.front().unwrap().0, 2);
+        assert_eq!(
+            view.apply_status(&make(end + 1, Some(1), 100.0)),
+            ApplyStatus::MissingBaseline
+        );
+        assert_eq!(
+            view.apply_status(&make(end, Some(2), 100.0)),
+            ApplyStatus::Stale
+        );
+        assert_eq!(
+            view.apply_status(&make(end + 1, Some(end + 1), 100.0)),
+            ApplyStatus::InvalidSnapshot
+        );
+        let mut overflow = make(end + 1, Some(end), 0.0);
+        overflow.upserts = (2..=MAX_VISIBLE as u64 + 1)
+            .map(|id| Entity {
+                id: EntityId(id),
+                kind: EntityKind::Object,
+                dimension: 0,
+                position: Vec3::default(),
+            })
+            .collect();
+        assert_eq!(view.apply_status(&overflow), ApplyStatus::InvalidSnapshot);
+        assert_eq!(view.latest_tick(), Some(end));
+        assert_eq!(
+            view.entities().unwrap()[&EntityId(1)].position.x,
+            end as f32
+        );
+        // A delta based on the oldest still-retained view is reconstructed
+        // from that exact older state, not the latest presentation.
+        let mut delta = make(end + 1, Some(2), 0.0);
+        delta.upserts.clear();
+        assert_eq!(view.apply_status(&delta), ApplyStatus::Applied);
+        assert_eq!(view.entities().unwrap()[&EntityId(1)].position.x, 2.0);
+        assert_eq!(view.history.front().unwrap().0, 3);
     }
 }
 

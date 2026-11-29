@@ -1085,3 +1085,31 @@ Additional paced local concurrent-consumer runs on the same host (reported CPU: 
 All 128 clients in each layout had valid views, zero missing/stale views. Eager whole-child RSS 172,772 KiB; adaptive 173,460 KiB. Adaptive dense replication phase P99 upper bound 31.3 ms, versus spatial-index 1.0 ms; further optimization should target replication/staging, not assume the index alone solves paced stability. Phase clocks include descheduling. No real wire/packet-loss/latency impairment or memory-growth assertion; summary intentionally retains no per-frame latency observations.
 
 Separate `paced_profile 300 1024 --fixed-input --oscillating` run without summary retained bounded per-frame local observations. Distributed work P50/P95/P99 0.909/3.042/5.062 ms; coincident 12.104/16.726/25.872 ms. Tick-start-to-applied-view P50/P95/P99 1.454/3.448/7.174 ms (38,274 samples) and 7.634/19.071/33.539 ms (38,390 samples). Mean cadence 29.835/29.537 Hz, 1/3 overruns, zero host/ingress backpressure, zero missing/stale views; all clients ended at tick 299 or 300. Local encoded downstream measured 2,391,388/37,858,981 bytes over 10.023/10.132 seconds (aggregate 1.91/29.89 Mbit/s); upstream 1,533,952/1,532,736 bytes (1.22/1.21 Mbit/s). Whole-child peak RSS 174,344 KiB including both layouts and retained observations. These are in-process encoded fixture throughput and application delay, not actual wire bandwidth/network latency. Adaptive dense P99 fails again; no full infrastructure acceptance.
+
+### Contiguous adaptive ages and single-copy client presentation (2026-11-29, Linux x86_64)
+
+Paired local unpaced `host_profile 300 1024` (two repeats) and `host_profile 300 eager` (one repeat), previous `075e160` versus ADR-116 candidate, Rust 1.85.1. Original 128-player/10,000-entity layouts, same workload, aggregate/complete-frame caps disabled (per-delta policy still enforced); encode/decode and immediate ACK submission outside tick timing. Wall-clock samples on a shared host, not isolated CPU allocation.
+
+| Version / policy | Distributed work P50/P95/P99 ms | Clustered work P50/P95/P99 ms | Clustered replication P50/P95/P99 ms |
+|---|---:|---:|---:|
+| Before adaptive 1 | 0.809/1.439/1.763 | 9.216/11.478/17.889 | 8.852/10.943/17.275 |
+| Before adaptive 2 | 1.060/1.379/1.694 | 10.182/12.006/12.762 | 9.735/11.458/12.243 |
+| After adaptive 1 | 0.772/1.158/1.879 | 7.398/14.080/32.440 | 7.122/12.049/31.501 |
+| After adaptive 2 | 0.746/2.075/10.304 | 7.330/11.613/24.273 | 7.000/11.155/23.792 |
+| Before eager | 0.714/1.041/1.352 | 6.125/7.931/10.224 | 5.783/7.596/9.910 |
+| After eager | 0.679/0.948/1.498 | 5.713/7.220/12.552 | 5.411/6.924/12.289 |
+
+All runs preserve identical aggregate frame counts, total upserts/removals (adaptive dense 1,521,883/98,118), 128 full snapshots/layout, max adaptive dense delta/full 1,020/12,837 bytes, zero backpressure. Adaptive distributed/dense encoded downstream 2,418,275/40,252,819 bytes before and after; eager 2,418,275/54,347,719. The adaptive clustered replication median decreased from 8.852–9.735 to 7.000–7.122 ms. Tail latency was worse in these shared-host samples (including a maximum 184.212 ms), so no P99 improvement or stable deadline claim. The two intermediate age+diff-only repeats also matched counts, dense replication medians 7.386/7.430 ms and tick P99 17.837/19.090 ms; those were not the final client-state candidate.
+
+Final longer paced local runs `paced_profile 600 1024 --fixed-input --oscillating` and the same with `--phases`. Two sequential 600-tick layouts each, concurrent local consumer; no aggregate cap, actual network or artificial loss in these runs. Exact percentiles in the first, upper histogram bin bounds in the second.
+
+| Run/layout | Work P50/P95/P99 ms | Tick-start-to-view P50/P95/P99 ms | Overruns | Encoded downstream bytes | Last tick range |
+|---|---:|---:|---:|---:|---:|
+| Exact distributed | 0.920/4.210/8.631 | 1.505/5.667/19.827 | 12 | 4,662,664 | 599–599 |
+| Exact clustered | 7.490/10.760/15.237 | 5.059/10.237/18.452 | 1 | 74,668,045 | 599–600 |
+| Summary distributed | <=0.9/3.5/14.9 | not sampled | 2 | 4,771,639 | 599–599 |
+| Summary clustered | <=8.5/33.9/67.8 | not sampled | 35 | 72,577,151 | 599–600 |
+
+Both final runs had all 128 clients with views, zero missing/stale views and zero host/ingress backpressure. Exact run mean start cadence 28.718/29.950 Hz, maximum work 117.863/33.318 ms. Encoded aggregate downstream rate 1.79/29.85 Mbit/s (20.858/20.009 s elapsed), upstream 1.16/1.23 Mbit/s; no wire bandwidth claim. Whole-child peak RSS (fresh measurement processes, both layouts, not per-layout) 168,356 KiB exact and 306,488 KiB summary, demonstrating substantial run variability; no measured RSS reduction/steady memory claim. The summary's two clustered 300-tick windows both missed P99 <25 ms (bounds 41.3 and 72.4 ms), and phase replication P99 bound was 61.9 ms; the longer local results cannot support stable 30 Hz acceptance. The intermediate age+diff-only 300-tick run had clustered P99 20.462 ms exact / 14.3 ms summary bound, also not final code. Local wall-clock phase attribution includes descheduling; do not infer root cause from a single slow tick.
+
+Fresh full-capacity virtual impairment `cargo run --locked --release -p flare-sim --example impairment_profile -- 128 10000 120 1024`: 120 moving + 60 settling ticks, deterministic periodic 5% loss, 0–250 ms virtual jitter, duplicates/reordering in both original layouts. Each layout converged all 128 clients, 9,685 applied views, 12,299 stale deliveries discarded, 0 missing baselines/resync requests, 0 pending-link overflow/host/ingress backpressure. Offered/lost upstream 25,045/1,254, downstream 23,040/1,152; peak pending 9/6. Virtual accepted-view latency P50/P95/P99 0/66.667/133.333 ms; virtual freshness 33.334/100.000/133.334 ms. 11,033 rejected commands during impairment (original sequence/ACK validation); no claim of real transport, arbitrary loss-pattern coverage, continuous reconnect or physical latency. This fixture does not run prediction; prediction remains covered by its separate tests.
