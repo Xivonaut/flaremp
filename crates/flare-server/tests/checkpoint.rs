@@ -1,9 +1,9 @@
 use flare_core::*;
 use flare_server::{
     checkpoint::{
-        inspect_revisions, read_latest_revision, read_revision, write_revision, CatalogError,
-        CheckpointRunError, PeriodicCheckpoints, RevisionEntry, RevisionStatus, StoreError,
-        MAX_CATALOG_ENTRIES,
+        compare_revisions, inspect_revisions, read_latest_revision, read_revision, write_revision,
+        CatalogError, CheckpointRunError, PeriodicCheckpoints, RevisionEntry, RevisionStatus,
+        StoreError, MAX_CATALOG_ENTRIES,
     },
     Host, HostError,
 };
@@ -61,6 +61,128 @@ impl Drop for TempDir {
 
 fn revision_path(dir: &TempDir, tick: u64) -> PathBuf {
     dir.0.join(format!("tick-{tick:020}.flw"))
+}
+
+#[test]
+fn cli_comparison_is_read_only_bounded_and_supports_targeted_lookup() {
+    let dir = TempDir::new();
+    let before_path = dir.0.join("first");
+    let after_path = dir.0.join("second");
+    let mut world = World::default();
+    let ids: Vec<_> = (0..70)
+        .map(|_| world.spawn_object(0, Vec3::default()).unwrap())
+        .collect();
+    let before = world.capture_checkpoint();
+    write_revision(&before_path, &before).unwrap();
+    for id in ids {
+        world.despawn_non_player(id).unwrap();
+    }
+    world.spawn_object(3, Vec3::new(5.0, 0.0, 0.0)).unwrap();
+    world.step();
+    let after = world.capture_checkpoint();
+    write_revision(&after_path, &after).unwrap();
+    let result = compare_revisions(&before_path, &after_path).unwrap();
+    assert_eq!(
+        (
+            result.added,
+            result.removed,
+            result.modified,
+            result.unchanged
+        ),
+        (1, 70, 0, 0)
+    );
+    let bin = env!("CARGO_BIN_EXE_flare-server");
+    let output = Command::new(bin)
+        .arg("--compare-checkpoints")
+        .arg(&before_path)
+        .arg("--against")
+        .arg(&after_path)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("before_tick=0 after_tick=1 before_high_water=70 after_high_water=71 added=1 removed=70 modified=0 unchanged=0"));
+    assert!(stdout.contains("details=64 omitted=7"));
+    assert_eq!(
+        stdout
+            .lines()
+            .filter(|line| line.starts_with("entity="))
+            .count(),
+        64
+    );
+    assert!(!stdout.contains("entity=70 change="));
+    let output = Command::new(bin)
+        .arg("--compare-checkpoints")
+        .arg(&before_path)
+        .arg("--against")
+        .arg(&after_path)
+        .args(["--entity", "70"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("entity=70 change=Removed"));
+    assert_eq!(
+        stdout
+            .lines()
+            .filter(|line| line.starts_with("entity="))
+            .count(),
+        1
+    );
+    let output = Command::new(bin)
+        .arg("--compare-checkpoints")
+        .arg(&before_path)
+        .arg("--against")
+        .arg(&after_path)
+        .args(["--entity", "73"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(String::from_utf8(output.stdout)
+        .unwrap()
+        .contains("entity=73 change=none"));
+    let target = dir.0.join("third");
+    let output = Command::new(bin)
+        .arg("--compare-checkpoints")
+        .arg(&before_path)
+        .arg("--against")
+        .arg(&after_path)
+        .arg("--checkpoint")
+        .arg(&target)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(!target.exists());
+    assert!(!Command::new(bin)
+        .arg("--compare-checkpoints")
+        .arg(&before_path)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(!Command::new(bin)
+        .arg("--compare-checkpoints")
+        .arg(&before_path)
+        .arg("--against")
+        .arg(&after_path)
+        .args(["--entity", "0"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert_eq!(fs::read(&before_path).unwrap(), before);
+    assert_eq!(fs::read(&after_path).unwrap(), after);
+    let bad = dir.0.join("bad");
+    fs::write(&bad, b"bad checkpoint").unwrap();
+    let output = Command::new(bin)
+        .arg("--compare-checkpoints")
+        .arg(&before_path)
+        .arg("--against")
+        .arg(&bad)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
 }
 
 #[test]

@@ -1,6 +1,6 @@
 use flare_server::checkpoint::{
-    inspect_revisions, read_latest_revision, read_revision, write_revision, PeriodicCheckpoints,
-    RevisionStatus, MAX_PERIODIC_REVISIONS,
+    compare_revisions, inspect_revisions, read_latest_revision, read_revision, write_revision,
+    PeriodicCheckpoints, RevisionStatus, MAX_PERIODIC_REVISIONS,
 };
 use flare_server::Host;
 use std::path::PathBuf;
@@ -8,12 +8,15 @@ use std::sync::atomic::AtomicBool;
 
 fn main() -> Result<(), String> {
     const USAGE: &str =
-        "usage: flare-server [--ticks 1..=108000] [--restore FILE | --restore-latest DIR] [--checkpoint NEW_FILE] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]] | flare-server --inspect-checkpoints DIR | flare-server --check-config FILE --resource-dir DIR | flare-server --fixture-config FILE --resource-dir DIR [--program-dir TRUSTED_DIR] [--ticks 1..=108000]";
+        "usage: flare-server [--ticks 1..=108000] [--restore FILE | --restore-latest DIR] [--checkpoint NEW_FILE] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]] | flare-server --inspect-checkpoints DIR | flare-server --compare-checkpoints BEFORE --against AFTER [--entity ID] | flare-server --check-config FILE --resource-dir DIR | flare-server --fixture-config FILE --resource-dir DIR [--program-dir TRUSTED_DIR] [--ticks 1..=108000]";
     let mut args = std::env::args_os().skip(1);
     let mut ticks = None;
     let mut restore = None;
     let mut restore_latest = None;
     let mut inspect_checkpoints = None;
+    let mut compare_before = None;
+    let mut compare_after = None;
+    let mut compare_entity = None;
     let mut checkpoint = None;
     let mut directory = None;
     let mut every = None;
@@ -40,6 +43,23 @@ fn main() -> Result<(), String> {
             }
             Some("--inspect-checkpoints") if inspect_checkpoints.is_none() => {
                 inspect_checkpoints = Some(PathBuf::from(value))
+            }
+            Some("--compare-checkpoints") if compare_before.is_none() => {
+                compare_before = Some(PathBuf::from(value))
+            }
+            Some("--against") if compare_after.is_none() => {
+                compare_after = Some(PathBuf::from(value))
+            }
+            Some("--entity") if compare_entity.is_none() => {
+                let id = value
+                    .to_str()
+                    .ok_or(USAGE)?
+                    .parse::<u64>()
+                    .map_err(|_| "invalid entity ID")?;
+                if id == 0 {
+                    return Err("invalid entity ID".into());
+                }
+                compare_entity = Some(flare_core::EntityId(id));
             }
             Some("--checkpoint") if checkpoint.is_none() => checkpoint = Some(PathBuf::from(value)),
             Some("--checkpoint-dir") if directory.is_none() => {
@@ -77,6 +97,44 @@ fn main() -> Result<(), String> {
             }
             _ => return Err(USAGE.into()),
         }
+    }
+    if compare_before.is_some() || compare_after.is_some() || compare_entity.is_some() {
+        if ticks.is_some()
+            || restore.is_some()
+            || restore_latest.is_some()
+            || inspect_checkpoints.is_some()
+            || checkpoint.is_some()
+            || directory.is_some()
+            || every.is_some()
+            || limit.is_some()
+            || check_config.is_some()
+            || fixture_config.is_some()
+            || resource_dir.is_some()
+            || program_dir.is_some()
+        {
+            return Err(USAGE.into());
+        }
+        let diff = compare_revisions(&compare_before.ok_or(USAGE)?, &compare_after.ok_or(USAGE)?)
+            .map_err(|e| format!("checkpoint comparison rejected: {e:?}"))?;
+        println!("checkpoint_diff before_tick={} after_tick={} before_high_water={} after_high_water={} added={} removed={} modified={} unchanged={} (read-only; lineage unverified)",diff.before_tick,diff.after_tick,diff.before_high_water,diff.after_high_water,diff.added,diff.removed,diff.modified,diff.unchanged);
+        const DETAIL_LIMIT: usize = 64;
+        if let Some(id) = compare_entity {
+            if let Some(change) = diff.changes.iter().find(|change| change.id() == id) {
+                println!("entity={} change={change:?}", id.0);
+            } else {
+                println!("entity={} change=none (unchanged or absent in both)", id.0);
+            }
+        } else {
+            let displayed = diff.changes.len().min(DETAIL_LIMIT);
+            println!(
+                "details={displayed} omitted={}",
+                diff.changes.len() - displayed
+            );
+            for change in diff.changes.iter().take(displayed) {
+                println!("entity={} change={change:?}", change.id().0);
+            }
+        }
+        return Ok(());
     }
     if let Some(root) = inspect_checkpoints {
         if ticks.is_some()

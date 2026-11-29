@@ -1,6 +1,6 @@
 //! Trusted local file persistence for original world fixtures. No tick-loop file I/O.
 use crate::HostError;
-use flare_core::{CheckpointCapture, CheckpointError, World, MAX_CHECKPOINT_BYTES};
+use flare_core::{CheckpointCapture, CheckpointDiff, CheckpointError, World, MAX_CHECKPOINT_BYTES};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -42,7 +42,7 @@ pub fn read_revision(path: &Path) -> Result<Vec<u8>, StoreError> {
     read_validated_revision(path).map(|(bytes, _)| bytes)
 }
 
-fn read_validated_revision(path: &Path) -> Result<(Vec<u8>, World), StoreError> {
+fn read_validated_revision(path: &Path) -> Result<(Vec<u8>, CheckpointCapture), StoreError> {
     validate_revision_name(path)?;
     if !fs::symlink_metadata(path)?.is_file() {
         return Err(io::Error::new(
@@ -55,8 +55,16 @@ fn read_validated_revision(path: &Path) -> Result<(Vec<u8>, World), StoreError> 
     let mut bytes = Vec::new();
     file.take(MAX_CHECKPOINT_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
-    let world = World::restore_checkpoint(&bytes).map_err(StoreError::Invalid)?;
-    Ok((bytes, world))
+    let capture = CheckpointCapture::decode(&bytes).map_err(StoreError::Invalid)?;
+    Ok((bytes, capture))
+}
+
+/// Offline comparison of two explicitly selected, validated checkpoint files.
+/// The order is caller-specified and is not proof of a shared history.
+pub fn compare_revisions(before: &Path, after: &Path) -> Result<CheckpointDiff, StoreError> {
+    let (_, before) = read_validated_revision(before)?;
+    let (_, after) = read_validated_revision(after)?;
+    Ok(before.compare(&after))
 }
 
 #[derive(Debug)]
@@ -152,16 +160,17 @@ fn scan_names(directory: &Path) -> Result<CatalogNames, CatalogError> {
 
 fn read_catalog_entry(directory: &Path, tick: u64) -> Result<(Vec<u8>, usize), RevisionStatus> {
     let path = directory.join(format!("tick-{tick:020}.flw"));
-    let (bytes, world) = read_validated_revision(&path).map_err(|error| match error {
+    let (bytes, capture) = read_validated_revision(&path).map_err(|error| match error {
         StoreError::Io(error) => RevisionStatus::Unreadable(error.kind()),
         StoreError::Invalid(error) => RevisionStatus::Invalid(error),
     })?;
-    if world.tick() != tick {
+    if capture.tick() != tick {
         return Err(RevisionStatus::TickMismatch {
-            actual: world.tick(),
+            actual: capture.tick(),
         });
     }
-    Ok((bytes, world.entities().len()))
+    let entities = capture.entities().len();
+    Ok((bytes, entities))
 }
 
 /// Inspect every canonical published name in numeric tick order. Pending and
@@ -216,7 +225,7 @@ pub fn read_latest_revision(directory: &Path) -> Result<LatestRevision, CatalogE
 /// an existing revision. Filesystems lacking hard links fail closed.
 pub fn write_revision(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     validate_revision_name(path)?;
-    World::restore_checkpoint(bytes).map_err(StoreError::Invalid)?;
+    CheckpointCapture::decode(bytes).map_err(StoreError::Invalid)?;
     let filename = path
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing revision filename"))?;

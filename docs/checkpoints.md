@@ -41,6 +41,19 @@ The catalog reads only one directory level, counts **all** entries against a 256
 
 `--restore-latest` is a separate explicit operator choice, mutually exclusive with `--restore FILE`. It selects the highest canonical published name and validates that file and its internal tick before host startup. If no published name exists or the newest published file fails validation, recovery fails without trying any older file. Older files are not validated by this selection; use inspection for the full catalog. A newer pending-only name is reported, not treated as committed. Manual files with noncanonical names are still usable through explicit `--restore FILE`. For intentional rollback choose a specific reviewed revision and a new history directory; never remove/overwrite pending or final files automatically. This is offline recovery, not live failover, freshness proof, cryptographic authentication, crash/power-loss validation, or database migration.
 
+## Compare saved revisions before recovery
+
+Use two explicitly selected trusted files from a stopped history:
+
+```sh
+cargo run --locked -p flare-server -- --compare-checkpoints world-001.flw --against world-002.flw
+cargo run --locked -p flare-server -- --compare-checkpoints world-001.flw --against world-002.flw --entity 42
+```
+
+Both files must independently pass the same v1 decoder before any output. The decoder returns the exact saved records; it does not start a world, advance ownership generations or restore sessions. The directional summary identifies both snapshot ticks and allocation high-water marks, and exact added, removed, modified and unchanged counts. A modified entity compares same numeric ID, kind, dimension, f32 position bits (including signed zero) and raw saved ownership generation. All change records are ordered by ID and bounded to at most 20,000 (the union of two 10,000-entity snapshots). The CLI prints at most the first 64 with the omitted count, or a single explicitly requested changed entity; `change=none` means unchanged or absent in both. It is exclusive with all restore, host, checkpoint and config flags and cannot modify any file.
+
+IDs are comparable only within a known logical history; the diff does not prove lineage, authenticate either snapshot or establish causality between ticks. The before/after order is explicit even if ticks or high-water marks regress. Comparing raw saved generations matters because actual restore intentionally advances/fences them. The comparison is a read-only inspection precursor to targeted compensating corrections; no automatic patch, live world injection, ID revival, generation rollback, role authorization, durable audit or database transaction is implemented.
+
 ## Binary layout
 
 All integer and IEEE-754 floats are little-endian. The fixed 28-byte header is ASCII `FLWCP001` (8 bytes), simulation tick (u64), allocation high-water mark (u64), and non-player entity count (u32). The tick must be at most half the u64 range. Up to 10,000 canonical 33-byte entity records follow:

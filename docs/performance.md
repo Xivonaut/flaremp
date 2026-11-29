@@ -961,3 +961,16 @@ Fresh local verification: 208 Rust and 184 strict Node tests passed, zero failed
 Both runs restored tick 120, 10,000 entities, all 120 statuses valid, pending count 1, ignored count 0. Second direct-executable run (separate process from build) elapsed 1,303.681 ms, child CPU 1,307.040 ms, peak RSS 8,448 KiB. The catalog validates one bounded body at a time; timings are offline shared-host filesystem observations, not tick-loop, database, actual power-loss or production recovery guarantees. Per-run persistence and 256-entry scanning bounds are not a disk-retention policy.
 
 Fresh local Linux Rust 1.85.1/Node 24.22.3 verification: 213 Rust, 184 strict Node tests, zero failed/skipped; format, Clippy, all-target check, release build, 31 native and 19 Node smoke commands passed.
+
+### Exact saved-revision comparison (2026-11-29, local Linux x86_64)
+
+The existing `checkpoint_profile` now validates two maximum-size captures (330,032 bytes each) and compares completely disjoint ID sets from two original 10,000-entity snapshots. Exact sorted 10,000 removals + 10,000 additions, no modifications/unchanged. Each repeat has 100 samples; the encode/copy/restore stage uses the mixed original full world, then the two-file decode and in-memory comparison are independently timed. No file I/O is included in these phases.
+
+| Repeat | Capture P50/P95/P99 ms | Restore P50/P95/P99 ms | Decode pair P50/P95/P99 ms | Comparison P50/P95/P99 ms | Whole process CPU ms / peak RSS KiB |
+|---|---:|---:|---:|---:|---:|
+| 1 | 2.810/3.793/6.793 | 3.914/4.808/9.270 | 4.280/6.412/15.645 | 0.795/2.923/10.401 | 1375.016/8448 |
+| 2 | 2.718/3.233/3.451 | 3.702/4.638/6.330 | 4.363/5.867/7.137 | 0.782/1.930/4.277 | 1258.620/8448 |
+
+`recovery_profile 120` repeats using the shared decode-only validation path: write+sync 642.203/568.843 ms, inspect 291.466/285.975 ms, latest select+restore 6.011/5.978 ms; all 120 maximum-size files validated, 39,603,840 published bytes, pending count 1, exact restored tick 120 and 10,000 entities. Child CPU 950.142/870.763 ms, peak RSS 8,448 KiB in each independent process. These are shared-host observations, not a controlled filesystem speedup comparison or production recovery guarantee. No inference about 30 Hz in-tick correction (none is implemented), authentication, power-loss or database performance.
+
+Fresh local Linux verification: 217 Rust and 184 strict Node tests, zero failed/skipped; format, Clippy, all-target check, release build, 31 native and 19 Node smoke commands passed.
