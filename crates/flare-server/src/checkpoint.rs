@@ -276,7 +276,7 @@ pub fn write_revision(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
 }
 
 /// Only called after the complete file format has been independently validated.
-fn publish_bytes(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
+pub(crate) fn publish_bytes(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     validate_revision_name(path)?;
     let filename = path
         .file_name()

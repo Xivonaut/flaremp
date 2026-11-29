@@ -1022,3 +1022,15 @@ Each repeat has 10 samples; nearest-rank P95/P99 are the maximum observation at 
 | 3 clustered | 2.428/2.680/4.297 | 2.856/3.122/3.216 | 0.129/0.204/0.231 | 16.346/19.349/25.983 |
 
 Every layout/repeat retained 9,872 objects, closed all old endpoints and verified all 2,560 full frames, ending at epoch 21. Exact encoded payload size estimates total 6,921,720/32,862,720 bytes (distributed/clustered) per repeat, not actual wire bandwidth. Third run whole-process peak RSS 8,684 KiB and CPU 743.155 ms, including both layouts, setup and assertions (`getrusage(RUSAGE_CHILDREN)`). Clustered first-tick P99 exceeds 25 ms in repeats 1 and 3, so stable target not accepted even for this local workload. Separate integration tests exercise dynamic generation fencing and abort. This is not multi-process handover latency, network reconnect, crash durability or proof of global authority.
+
+### Explicit parked handover file recovery (2026-11-29, Linux x86_64)
+
+`cargo run --locked --release -p flare-server --example authority_recovery_profile -- 10`, then two direct repetitions. Each run parks and recovers ten consecutive maximum-size original 10,000-non-player captures, dropping closed local owner and creating fresh scoped owner after exclusive local claim; commit explicitly restores fresh default host. `park` measures bounded revalidation, record publication/flush/link; `recover_claim` includes bounded file read/native decode, pin check and claim publication; `activate` includes native checkpoint restore. Prepare and independent initial pin capture plus post-phase equality/file checks are outside measured phases. With ten samples nearest-rank P95/P99 equal max.
+
+| Repeat | Park P50/P95/P99 ms | Recover+claim P50/P95/P99 ms | Activate P50/P95/P99 ms |
+|---|---:|---:|---:|
+| 1 | 4.456/5.002/5.002 | 2.368/2.857/2.857 | 3.070/3.496/3.496 |
+| 2 | 4.365/5.057/5.057 | 2.082/3.137/3.137 | 3.077/3.649/3.649 |
+| 3 | 5.127/5.816/5.816 | 2.300/3.145/3.145 | 3.494/4.574/4.574 |
+
+All three runs preserved all original 10,000 records and ten immutable 330,092-byte files (3,300,920 record bytes) plus ten claim files, ending epoch 11. Third run child-process peak RSS 8,448 KiB, CPU 189.602 ms (`getrusage(RUSAGE_CHILDREN)`, CPU delta from before to after child), including setup and assertions. These are offline local shared-host filesystem timings; no actual server outage, power-loss, multi-host lease, live tick, network or production disk throughput evidence.

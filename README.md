@@ -101,6 +101,8 @@ Optional local TypeScript history approval verifies an independently pinned worl
 
 The independent local Rust authority coordinator models cold source quiescence and destination re-admission under a new epoch. It closes old endpoints before restoring one fresh default Host; it does not migrate live sessions or enforce global authority. Run `cargo run --locked --release -p flare-server --example authority_profile -- 20` for repeated synthetic full-capacity transitions. See [mesh model](docs/mesh.md).
 
+Explicit FAH parking persists one quiesced local transfer with its independent operator pin and exclusive canonical-directory claim on reopening; recovered state still requires commit/abort, not automatic startup. Run `cargo run --locked --release -p flare-server --example authority_recovery_profile -- 10`. See [parked recovery](docs/mesh.md#explicit-parked-handover-recovery-fah-v1).
+
 Opt in to bounded periodic background checkpoints with an existing private directory:
 
 ```sh

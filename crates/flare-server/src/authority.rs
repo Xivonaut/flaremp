@@ -1,5 +1,6 @@
 //! Local synthetic authority handover. One coordinator owns the only Host it can
 //! advance; opaque in-process tickets are not credentials or distributed fencing.
+pub mod recovery;
 use crate::{Host, HostError, LocalClient, TickReport};
 use flare_core::{
     AccountId, CharacterId, CheckpointError, ConnectionId, EntityId, EntityKind,
