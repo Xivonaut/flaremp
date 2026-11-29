@@ -466,12 +466,9 @@ impl ClientReplica {
         };
         // Keep changes already advertised in newer, unconfirmed snapshots. Omitting them
         // from a later delta against the older confirmed baseline would roll back the view.
-        let mut staged = self
-            .sent
-            .back()
-            .filter(|(last, _)| last > base_tick)
-            .map_or_else(|| base.clone(), |(_, state)| state.clone());
-        {
+        let unconfirmed = self.sent.back().filter(|(last, _)| last > base_tick);
+        let (mut staged, bytes) = if let Some((_, state)) = unconfirmed {
+            let mut staged = state.clone();
             let mut relevant = current.keys().peekable();
             staged.retain(|id, _| {
                 while relevant.peek().is_some_and(|key| *key < id) {
@@ -479,9 +476,12 @@ impl ClientReplica {
                 }
                 relevant.peek().is_some_and(|key| *key == id)
             });
-        }
-        staged.insert(observer.id, *observer);
-        let bytes = delta_size(base, &staged);
+            staged.insert(observer.id, *observer);
+            let bytes = delta_size(base, &staged);
+            (staged, bytes)
+        } else {
+            stage_confirmed(base, &current, observer)
+        };
         if bytes > policy.delta_bytes {
             // Mandatory removals or carried state cannot fit. A full current keyframe clears
             // stale entries and remains within the independently bounded full-frame cap.
@@ -504,7 +504,7 @@ impl ClientReplica {
         schedule_candidates(
             &mut staged,
             &current,
-            base,
+            unconfirmed.map(|_| base),
             &mut self.selected_at,
             observer,
             tick,
@@ -515,6 +515,34 @@ impl ClientReplica {
         );
         Ok((staged, false))
     }
+}
+
+// With no newer advertised state, retain the intersection of the confirmed
+// view and current relevance. Only own state and removals are mandatory.
+// Derive their exact encoded cost during the same ordered intersection pass.
+fn stage_confirmed(base: &State, current: &State, observer: &Entity) -> (State, usize) {
+    let mut staged = base.clone();
+    let mut relevant = current.keys().peekable();
+    let mut bytes = SNAPSHOT_FRAME_OVERHEAD;
+    staged.0.retain_mut(|entity| {
+        while relevant.peek().is_some_and(|key| **key < entity.id) {
+            relevant.next();
+        }
+        if relevant.peek().is_none_or(|key| **key != entity.id) {
+            bytes += REMOVE_BYTES;
+            return false;
+        }
+        if entity.id == observer.id && entity != observer {
+            *entity = *observer;
+            bytes += UPSERT_BYTES;
+        }
+        true
+    });
+    if staged.get(&observer.id).is_none() {
+        staged.insert(observer.id, *observer);
+        bytes += UPSERT_BYTES;
+    }
+    (staged, bytes)
 }
 
 fn full_size(state: &State) -> usize {
@@ -544,7 +572,10 @@ struct CandidateBudget {
 fn schedule_candidates(
     staged: &mut State,
     current: &State,
-    base: &State,
+    // None means staged was derived directly from the confirmed state by
+    // removing irrelevant IDs and replacing own state. Every changed
+    // non-own candidate then costs exactly one upsert, no baseline lookup.
+    base: Option<&State>,
     selected_at: &mut BTreeMap<EntityId, u64>,
     observer: &Entity,
     tick: u64,
@@ -564,15 +595,19 @@ fn schedule_candidates(
             if prior.is_some() && age < update_interval(entity.kind, distance) {
                 return;
             }
-            let old = base.get(&entity.id);
-            let before = match (prior, old) {
-                (Some(a), Some(b)) if a == b => 0,
-                (Some(_), _) => UPSERT_BYTES,
-                (None, Some(_)) => REMOVE_BYTES,
-                (None, None) => 0,
+            let cost = if let Some(base) = base {
+                let old = base.get(&entity.id);
+                let before = match (prior, old) {
+                    (Some(a), Some(b)) if a == b => 0,
+                    (Some(_), _) => UPSERT_BYTES,
+                    (None, Some(_)) => REMOVE_BYTES,
+                    (None, None) => 0,
+                };
+                let after = if old == Some(entity) { 0 } else { UPSERT_BYTES };
+                after as isize - before as isize
+            } else {
+                UPSERT_BYTES as isize
             };
-            let after = if old == Some(entity) { 0 } else { UPSERT_BYTES };
-            let cost = after as isize - before as isize;
             if cost > 0 {
                 positive += cost as usize;
             }
@@ -867,7 +902,7 @@ mod adaptive_selection_tests {
         schedule_candidates(
             &mut actual,
             current,
-            base,
+            Some(base),
             &mut actual_ages,
             observer,
             tick,
@@ -906,15 +941,22 @@ mod adaptive_selection_tests {
         }
         let ages: BTreeMap<_, _> = base.keys().map(|id| (*id, 1)).collect();
         for slots in [0, 1, 2, 16, 128, 510, 511] {
-            let (actual, updated) = parity(
-                &base,
+            let limit = SNAPSHOT_FRAME_OVERHEAD + slots * UPSERT_BYTES;
+            let (actual, updated) = parity(&base, &current, &base, &ages, &observer, 10, limit);
+            let (mut fast, used) = stage_confirmed(&base, &current, &observer);
+            let mut fast_ages = ages.clone();
+            assert_eq!(used, SNAPSHOT_FRAME_OVERHEAD);
+            schedule_candidates(
+                &mut fast,
                 &current,
-                &base,
-                &ages,
+                None,
+                &mut fast_ages,
                 &observer,
                 10,
-                SNAPSHOT_FRAME_OVERHEAD + slots * UPSERT_BYTES,
+                CandidateBudget { used, limit },
             );
+            assert_eq!(fast, actual);
+            assert_eq!(fast_ages, updated);
             let chosen: Vec<_> = actual
                 .iter()
                 .filter(|(id, e)| base.get(id) != Some(*e))
@@ -1007,6 +1049,85 @@ mod adaptive_selection_tests {
                     tick,
                     used + spare,
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn confirmed_only_fast_path_matches_general_path_with_membership_churn() {
+        let observer = entity(257, 2.0);
+        let mut seed = 0x821a_75b3u32;
+        for tick in 10..=57 {
+            let mut base = BTreeMap::new();
+            let mut current = BTreeMap::from([(observer.id, observer)]);
+            let mut ages = BTreeMap::new();
+            for id in 1..=512 {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let mut e = entity(id, ((seed >> 8) % 180) as f32);
+                let r = seed >> 24;
+                if r & 1 != 0 {
+                    base.insert(e.id, e);
+                }
+                if e.id == observer.id {
+                    continue;
+                }
+                if r & 2 != 0 {
+                    if r & 4 != 0 {
+                        e.position.x += 1.0;
+                    }
+                    current.insert(e.id, e);
+                    if r & 8 != 0 {
+                        ages.insert(e.id, tick - u64::from(r % 8));
+                    }
+                }
+            }
+            // Exercise unchanged, moved and (defensively) absent own records.
+            if tick % 3 == 0 {
+                base.insert(observer.id, observer);
+            } else if tick % 3 == 1 {
+                base.insert(observer.id, entity(observer.id.0, 0.0));
+            } else {
+                base.remove(&observer.id);
+            }
+            let base_state: State = base.iter().map(|(id, e)| (*id, *e)).collect();
+            let current_state: State = current.iter().map(|(id, e)| (*id, *e)).collect();
+            let mut staged_map = base.clone();
+            staged_map.retain(|id, _| current.contains_key(id));
+            staged_map.insert(observer.id, observer);
+            let expected: State = staged_map.into_iter().collect();
+            let (staged, used) = stage_confirmed(&base_state, &current_state, &observer);
+            assert_eq!(staged, expected);
+            assert_eq!(used, delta_size(&base_state, &expected));
+            let removed = base.keys().filter(|id| !current.contains_key(id)).count();
+            let own_changed = usize::from(base.get(&observer.id) != Some(&observer));
+            assert_eq!(
+                used,
+                SNAPSHOT_FRAME_OVERHEAD + removed * REMOVE_BYTES + own_changed * UPSERT_BYTES
+            );
+            for spare in [0, 1, 24, 25, 50, 1024, MAX_DELTA_FRAME_BYTES - used] {
+                let limit = used + spare;
+                let (expected, expected_ages) = parity(
+                    &staged,
+                    &current_state,
+                    &base_state,
+                    &ages,
+                    &observer,
+                    tick,
+                    limit,
+                );
+                let mut actual = staged.clone();
+                let mut actual_ages = ages.clone();
+                schedule_candidates(
+                    &mut actual,
+                    &current_state,
+                    None,
+                    &mut actual_ages,
+                    &observer,
+                    tick,
+                    CandidateBudget { used, limit },
+                );
+                assert_eq!(actual, expected);
+                assert_eq!(actual_ages, expected_ages);
             }
         }
     }

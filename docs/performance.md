@@ -898,3 +898,31 @@ Paced `paced_profile -- 300 1024 --output-budget 262144 --keyframe-budget <cap> 
 Dense offered/accepted/applied movements 38,144/38,144/36,736 and 38,144/38,144/36,699; 256 missed slots coalesced in each dense run. All 128 clients observed a view; 133/136 observed dense full frames, zero missing/stale baseline, queue pressure or aggregate deferrals. CPU ms/peak RSS KiB for both layouts 7698.055/173248 and 7858.931/174420. Enqueued/observed differences at shutdown: 128/0 and 12/9 frames (distributed/clustered). Both dense paced runs miss P99 <25 ms, and the smaller cap delays first views to tick 26 instead of 13. The cap constrains encoded local payload, not actual wire throughput or latency. Dedicated hardware, controlled repetitions, real transport and soak remain unverified.
 
 Fresh local verification: 205 Rust and 184 strict Node tests passed, zero failures/skips; format, Clippy, all-target check, release build and 29 native/19 Node smoke commands passed.
+
+### Confirmed-only adaptive staging (2026-11-29, local Linux x86_64)
+
+The adaptive scheduler now counts mandatory changes while retaining confirmed membership, and avoids keyed baseline lookups for optional candidates only when no unconfirmed newer snapshot exists. One new oracle test covers 48 deterministic states and seven spare budgets each; the full-capacity equal-priority test now checks the special path as well. The general path for unconfirmed state is unchanged. Paired `host_profile 300 1024 262144 128370` (128 players/10,000 entities, immediate local ACKs, original synthetic inputs) on the same shared host, old `23b8f20` / candidate / candidate / old order. Independent whole-process CPU and peak RSS include both layouts and consumer encoding/apply outside the tick.
+
+| Build | Distributed work P50/P95/P99 ms | Clustered work P50/P95/P99 ms | Clustered replication P50/P95/P99 ms | CPU ms / RSS KiB |
+|---|---:|---:|---:|---:|
+| Old 1 | 0.845/2.007/2.851 | 9.185/12.610/14.380 | 8.798/11.749/13.772 | 5395.374/173064 |
+| Candidate 1 | 0.908/2.078/3.143 | 12.506/17.639/19.286 | 11.951/16.550/18.130 | 7219.405/173188 |
+| Candidate 2 | 0.777/1.214/2.375 | 8.394/12.223/15.644 | 8.054/11.730/15.319 | 5001.026/173144 |
+| Old 2 | 1.343/2.540/3.052 | 12.860/19.491/22.707 | 12.196/18.635/22.270 | 7556.948/173128 |
+
+All four repetitions have identical frame/event counts and encoded totals: distributed 39,899 upserts, no removals, 2,418,275 downstream bytes; clustered 1,494,091 upserts, 96,042 removals, 39,513,439 downstream bytes, peak aggregate 237,416 and keyframe 128,370 bytes, 756 keyframe deferrals. Each layout has 128 initial full frames, 128 current views at tick 300, zero queue pressure; clustered maximum service gap 13 ticks. These repetitions do not isolate a consistent wall-clock speedup; the optimization removes specific redundant operations and is verified for exact selection/byte parity.
+
+Paired paced original fixture `paced_profile 300 1024 --output-budget 262144 --keyframe-budget 128370 --fixed-input`:
+
+| Build/layout | Work P50/P95/P99 ms | Tick start to applied view P50/P95/P99 ms | Overruns | Accepted/applied movement | Enqueued bytes | Peak total/full bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| Old distributed | 0.989/2.228/3.765 | 1.510/2.916/4.952 | 0 | 38272/36651 | 2374550 | 35986/35986 |
+| Candidate distributed | 0.985/2.105/6.238 | 1.493/2.985/8.464 | 0 | 38272/36607 | 2373450 | 35986/35986 |
+| Old clustered | 11.024/15.020/26.225 | 6.933/14.544/24.878 | 1 | 38272/37946 | 39534152 | 236745/128370 |
+| Candidate clustered | 9.441/10.774/13.426 | 5.968/11.954/21.433 | 1 | 38400/33101 | 36548594 | 244599/128370 |
+
+Whole-process CPU ms/peak RSS KiB old 6875.368/174964, candidate 6403.730/173904. Both caps held; all 128 observed views, no missed baseline, stale frames or host queue pressure. Dense old/candidate sent 37,632/37,643, observed 37,632/37,634, full frames 143/138, keyframe deferrals 768/757, first coverage tick 13/13, maximum subsequent gap 2/2, final age 0/1 ticks. The candidate's dense P99 is below 25 ms in this sample, but applied input counts differ and one deadline was missed. This is not proof of a durable capacity improvement. Real network latency/throughput, dedicated-hardware deadline stability and soak remain open.
+
+Fresh full-capacity virtual impairment and prediction profiles (`impairment_profile 128 10000 120 1024`, `prediction_profile 128 10000 1024`) retain convergence at 128/128 in both layouts, including predicted and displayed own state. Both profiles: 23,040 downstream frames offered, 1,152 lost (5%), 9,685 applied, no missing baseline or link overflow, virtual applied snapshot P99 age 133.333 ms, latest-view P99 age 133.334 ms, deterministic scheduled delay 0–250 ms. Prediction has 4,029 blended corrections, zero snapped corrections. These are virtual fixture observations, not network RTT or real rendering measurements.
+
+Fresh local Linux Rust 1.85.1/Node 24.22.3 verification: 206 Rust, 184 strict Node tests, zero failed/skipped; format, Clippy, all-target check, release build, 29 native and 19 Node smoke commands passed.
