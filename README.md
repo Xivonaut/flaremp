@@ -107,6 +107,8 @@ The optional internal Node Ed25519/SHA-256 approval binds exact FAH bytes and on
 
 The optional bounded local FAR registry compare-and-appends one immutable decision per epoch, with a quiesced registered recovery gate and independent head checks. It is decision metadata, not globally enforced authority. See [local registry](docs/mesh.md#bounded-single-world-decision-registry-far-v1).
 
+An opt-in registered runtime now pauses mutations after bounded refresh credits or age, and permanently fences its owner on an observed registry change. Explicit control-plane refresh performs file reads outside ticks. This is a sampled local guard, not distributed authority. See [runtime gate](docs/mesh.md#sampled-local-runtime-gate).
+
 Opt in to bounded periodic background checkpoints with an existing private directory:
 
 ```sh

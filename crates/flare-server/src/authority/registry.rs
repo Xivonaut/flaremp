@@ -348,6 +348,21 @@ impl RegisteredRecovery {
         }
         self.exact.finish().map_err(RegistryError::Authority)
     }
+
+    /// Optional runtime path: consume the registered recovery into an owned
+    /// bounded refresh gate rather than exposing the active raw authority.
+    pub fn finish_runtime(
+        self,
+        policy: super::runtime::RuntimeRefreshPolicy,
+    ) -> Result<super::runtime::RegisteredRuntime, super::runtime::RuntimeError> {
+        let registry = self.registry.clone();
+        let genesis = self.genesis;
+        let head = self.head;
+        let (owner, ticket) = self
+            .finish()
+            .map_err(super::runtime::RuntimeError::Registry)?;
+        super::runtime::RegisteredRuntime::bind(owner, ticket, &registry, genesis, head, policy)
+    }
 }
 
 /// Local offline preflight, exact claim, and compare-and-append decision.

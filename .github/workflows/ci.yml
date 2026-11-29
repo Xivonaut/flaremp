@@ -143,6 +143,8 @@ jobs:
         run: cargo +stable run --locked --release -p flare-server --example authority_recovery_profile -- 3
       - name: Bounded local authority registry smoke test
         run: cargo +stable run --locked --release -p flare-server --example authority_registry_profile -- 4
+      - name: Registered runtime smoke
+        run: cargo +stable run --locked --release -p flare-server --example registered_runtime_profile -- 5
       - name: Config-selected resource host load-profile smoke test
         run: cargo +stable run --locked --release -p flare-server --example resource_profile -- 5
       - name: Per-resource local inspector smoke test

@@ -1045,3 +1045,16 @@ All three runs preserved all original 10,000 records and ten immutable 330,092-b
 | 2 | 0.292/0.778/3.769 | 0.433/0.898/1.206 |
 
 Both runs retain 128 immutable 104-byte records (13,312 content bytes), no rollover or activation, final instance 2/epoch 128. P99 inspect equals max at 20 samples. Shared local filesystem metadata timing only, no global lease, production database durability, network, tick or actual migration performance.
+
+### Sampled local registered runtime (2026-11-29, Linux x86_64)
+
+`cargo run --locked --release -p flare-server --example registered_runtime_profile -- 120`, repeated directly. Original 128 players and 10,000 total entities per layout, unpaced default local authority, sequenced alternating movement, client view application and immediate ACK outside tick timing. Registry contains one genesis; explicit refresh every eight ticks outside timed tick. Nearest-rank percentiles, 120 tick and 15 refresh samples per layout (refresh P99 equals max). Measurements on the shared execution host:
+
+| Repeat/layout | Tick P50/P95/P99 ms | Refresh P50/P95/P99 ms |
+|---|---:|---:|
+| 1 distributed | 1.997/2.910/3.994 | 0.028/0.043/0.043 |
+| 1 clustered | 17.619/26.829/34.770 | 0.056/0.205/0.205 |
+| 2 distributed | 2.073/3.153/4.344 | 0.031/0.238/0.238 |
+| 2 clustered | 16.611/22.993/31.620 | 0.056/0.270/0.270 |
+
+Every repeat verified 15,360 frames per layout; estimated encoded payload 2,004,070 distributed and 66,424,832 clustered bytes, not actual bandwidth. Dense P99 misses 25 ms in both repeats. No transport, latency impairment, real-time pacing, process memory or comparison against a matched ungated control was measured; this does not establish gate overhead or distributed authority performance.

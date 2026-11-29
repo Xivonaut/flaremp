@@ -2,6 +2,7 @@
 //! advance; opaque in-process tickets are not credentials or distributed fencing.
 pub mod recovery;
 pub mod registry;
+pub mod runtime;
 use crate::{Host, HostError, LocalClient, TickReport};
 use flare_core::{
     AccountId, CharacterId, CheckpointError, ConnectionId, EntityId, EntityKind,
