@@ -37,6 +37,9 @@ impl Drop for TempDir {
             "oversized",
             "third",
             "third.pending",
+            "evidence.flc",
+            "evidence.flc.pending",
+            "bad.flc",
             "tick-00000000000000000001.flw",
             "tick-00000000000000000001.flw.pending",
             "tick-00000000000000000002.flw",
@@ -61,6 +64,161 @@ impl Drop for TempDir {
 
 fn revision_path(dir: &TempDir, tick: u64) -> PathBuf {
     dir.0.join(format!("tick-{tick:020}.flw"))
+}
+
+#[test]
+fn cli_bundle_publication_inspection_and_extraction_are_bounded_and_no_replace() {
+    use flare_server::checkpoint::correction::{
+        publish_bundle, read_bundle, MAX_CORRECTION_BUNDLE_BYTES,
+    };
+    let dir = TempDir::new();
+    let historical_path = dir.0.join("first");
+    let current_path = dir.0.join("second");
+    let evidence = dir.0.join("evidence.flc");
+    let pending = dir.0.join("evidence.flc.pending");
+    let output = dir.0.join("third");
+    let mut world = World::default();
+    let entity = world
+        .spawn_dynamic(EntityKind::Npc, 0, Vec3::default())
+        .unwrap();
+    world.spawn_object(0, Vec3::default()).unwrap();
+    let historical = world.capture_checkpoint();
+    write_revision(&historical_path, &historical).unwrap();
+    let session = world
+        .join(
+            AccountId(1),
+            ConnectionId(1),
+            CharacterId(1),
+            0,
+            Vec3::default(),
+        )
+        .unwrap();
+    let lease = world
+        .assign_owner(
+            entity,
+            world.ownership(entity).unwrap().generation,
+            session,
+            30,
+        )
+        .unwrap();
+    world
+        .move_owned_input(
+            session,
+            OwnedInput {
+                entity,
+                generation: lease.generation,
+                input: Input {
+                    sequence: 1,
+                    x: 1.0,
+                    y: 0.0,
+                },
+            },
+        )
+        .unwrap();
+    world.step();
+    let current = world.capture_checkpoint();
+    write_revision(&current_path, &current).unwrap();
+    let bin = env!("CARGO_BIN_EXE_flare-server");
+    let publish = || {
+        let mut cmd = Command::new(bin);
+        cmd.arg("--correct-checkpoint")
+            .arg(&current_path)
+            .arg("--from")
+            .arg(&historical_path)
+            .arg("--entity")
+            .arg(entity.0.to_string())
+            .arg("--bundle")
+            .arg(&evidence);
+        cmd
+    };
+    assert!(!publish()
+        .arg("--output")
+        .arg(&output)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(!evidence.exists());
+    assert!(!output.exists());
+    fs::write(&pending, b"interrupted bundle").unwrap();
+    assert!(read_bundle(&pending).is_err());
+    assert!(!publish().output().unwrap().status.success());
+    assert_eq!(fs::read(&pending).unwrap(), b"interrupted bundle");
+    assert!(!evidence.exists());
+    fs::remove_file(&pending).unwrap();
+    let result = publish().output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8(result.stdout)
+        .unwrap()
+        .contains("correction_bundle mode=published"));
+    let content = fs::read(&evidence).unwrap();
+    assert!(!publish().output().unwrap().status.success());
+    assert_eq!(fs::read(&evidence).unwrap(), content);
+    assert!(!pending.exists());
+    let bundle = read_bundle(&evidence).unwrap();
+    assert!(publish_bundle(&output, &bundle).is_err());
+    assert!(!output.exists());
+    assert_eq!(bundle.historical_bytes(), historical);
+    assert_eq!(bundle.current_bytes(), current);
+    // Embedded copies permit verification independently of the original files.
+    fs::remove_file(&historical_path).unwrap();
+    fs::remove_file(&current_path).unwrap();
+    let result = Command::new(bin)
+        .arg("--inspect-correction")
+        .arg(&evidence)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8(result.stdout)
+        .unwrap()
+        .contains("mode=verified historical_tick=0 current_tick=1"));
+    assert!(!Command::new(bin)
+        .arg("--inspect-correction")
+        .arg(&evidence)
+        .arg("--output")
+        .arg(&output)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(!output.exists());
+    let extract = || {
+        let mut cmd = Command::new(bin);
+        cmd.arg("--extract-correction")
+            .arg(&evidence)
+            .arg("--output")
+            .arg(&output);
+        cmd
+    };
+    assert!(extract().output().unwrap().status.success());
+    assert_eq!(
+        read_revision(&output).unwrap(),
+        bundle.plan().candidate().encode()
+    );
+    assert!(!extract().output().unwrap().status.success());
+    assert_eq!(fs::read(&evidence).unwrap(), content);
+    let bad = dir.0.join("bad.flc");
+    let mut corrupted = content;
+    *corrupted.last_mut().unwrap() ^= 1;
+    fs::write(&bad, corrupted).unwrap();
+    let result = Command::new(bin)
+        .arg("--inspect-correction")
+        .arg(&bad)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    let result = Command::new(bin)
+        .arg("--extract-correction")
+        .arg(&bad)
+        .arg("--output")
+        .arg(revision_path(&dir, 1))
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(!revision_path(&dir, 1).exists());
+    fs::write(&bad, vec![0; MAX_CORRECTION_BUNDLE_BYTES + 1]).unwrap();
+    assert!(read_bundle(&bad).is_err());
 }
 
 #[test]

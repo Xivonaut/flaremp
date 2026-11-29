@@ -985,3 +985,14 @@ The existing release `checkpoint_profile` includes a maximum-size selection (128
 | 2 | 0.021/0.025/0.052 | 4.026/4.979/6.166 | 1711.115/8448 |
 
 Both runs produce exactly 128 modified, 9,871 unchanged records, no additions/removals, unchanged current tick/high-water and sorted bounded receipts. Full 10,000 saved-entity capacity is additionally tested directly. Whole profile includes the earlier 100 full checkpoint capture/restore and 100 disjoint comparison samples, not correction-only CPU/RSS. Separate actual-run disjoint comparison P99 1.605/1.228 ms, decode-pair P99 6.868/5.020 ms. These measurements are offline and do not establish live-tick correction cost, durable audit or transactional database performance. Fresh Linux verification: 221 Rust, 184 strict Node, 31 native and 19 Node smoke commands, formatting, Clippy, all-target check and release build passed, zero failures/skips.
+
+### Maximum-size correction evidence verification (2026-11-29, local Linux x86_64)
+
+`cargo run --locked --release -p flare-server --example correction_bundle_profile -- 100` creates two original 10,000-record captures with 128 selected moved dynamic entities (ordinary validated movement; temporary synthetic session removed before current capture). Replaces one unselected object to admit the session, then preserves current membership and allocation marker across the correction. Each sample creates the bundle from copied exact source bytes, encodes its canonical envelope (991,144 bytes), then independently replays and verifies the entire candidate, followed by exact equality/diff checks. No file I/O in measured phases.
+
+| Repeat | Preparation P50/P95/P99 ms | Encode P50/P95/P99 ms | Replay verification P50/P95/P99 ms | Process CPU ms / peak RSS KiB |
+|---|---:|---:|---:|---:|
+| 1 | 4.336/5.357/6.873 | 2.257/2.947/3.749 | 6.717/8.167/9.976 | 1712.278/8488 |
+| 2 | 4.332/6.256/6.636 | 2.214/3.017/6.704 | 6.835/8.120/9.574 | 1760.038/8468 |
+
+Both runs (100 samples each) preserve exact source bytes and canonical reencoding; exactly 128 modified, 9,872 unchanged, no additions/removals relative to current. Process CPU/RSS includes fixture creation and post-timing checks. Offline read/verify/extract file path separately tested, including pending/collision and damaged envelope; these are not live tick, actual durability/power-loss or database measurements. Fresh Linux verification: 225 Rust, 184 strict Node, 32 native/19 Node smoke commands, formatting, Clippy, all-target check and release passed, zero failures/skips.

@@ -168,6 +168,8 @@ jobs:
         run: cargo +stable run --locked --release -p flare-core --example checkpoint_profile
       - name: Offline recovery catalog profile
         run: cargo +stable run --locked --release -p flare-server --example recovery_profile -- 3
+      - name: Offline correction evidence profile
+        run: cargo +stable run --locked --release -p flare-server --example correction_bundle_profile -- 5
       - name: Local deterministic replay smoke test
         run: cargo +stable run --locked --release -p flare-sim --example replay_profile -- 5
       - name: Local replay delivery outage smoke test

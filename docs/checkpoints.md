@@ -69,6 +69,22 @@ All-or-nothing validation requires a nonempty selection of at most 128 distinct 
 
 Both modes print a bounded sorted receipt with historical/current ticks, allocation markers, and each selected entity's historical, before and after records. Retain it with the two independent source files and candidate if reviewing an offline change. The receipt is derived from an immutable plan, not a durable authenticated audit record. Preview is not an approval pin; publication rereads and revalidates sources, and source files must remain unchanged and trusted. A publication failure after a final hard link may leave a valid candidate; inspect before retrying. No automatic correction, durable revision lineage, role-based editor, undo transaction or database integration is claimed.
 
+## Self-contained correction evidence (FLC v1)
+
+Instead of writing the bare candidate, publish one new `.flc` evidence file containing the exact two validated source captures, sorted selected IDs and exact candidate. Choose only one publication mode (`--output` or `--bundle`); preview remains read-only.
+
+```sh
+cargo run --locked -p flare-server -- --correct-checkpoint current.flw --from historical.flw --entity 42 --bundle correction-001.flc
+cargo run --locked -p flare-server -- --inspect-correction correction-001.flc
+cargo run --locked -p flare-server -- --extract-correction correction-001.flc --output corrected.flw
+```
+
+Publishing uses the existing exclusive sibling staging, file sync, no-replace hard link and Linux parent sync; one complete file contains all evidence without a partially published multi-file transaction. An interrupted `.flc.pending` is never accepted or overwritten. Inspection reopens a bounded regular `.flc` (direct symlinks rejected), independently validates both embedded FLW captures, reruns the same correction preflight and requires the candidate to match byte-for-byte. It prints the recomputed receipt, not a caller-supplied audit message, and needs no original paths or external files. Extraction repeats verification and writes only a new manual noncanonical FLW candidate (not `.flc`); it never starts a host. Explicit offline restore is still a separate choice. Source files and the evidence file are not modified by these operations. On publication/extraction error after a final link, inspect output before retrying.
+
+Binary layout: ASCII `FLCOR001` (8 bytes), selected count and historical/current/candidate lengths (four little-endian u32, total header 24 bytes), strictly ascending distinct nonzero u64 IDs (1–128), then historical, current and candidate FLW v1 bodies in that order. Each body length is 32–330,032 bytes; total is exactly `24 + 8 * count + historical_len + current_len + candidate_len`, at most 991,144 bytes. Trailing/truncated/invalid content is rejected. Both source CRCs and all semantic validation run; candidate equality is exact, including generations and position bits. The candidate is reconstructed from recomputed records on extraction. No user-provided path or executable data is embedded.
+
+This is a durable, self-contained *consistency* artifact, not a signed or authenticated audit log, global revision identity, proof of shared lineage or proof of operator approval. An actor who replaces all evidence with another internally consistent bundle can fabricate a different history. Retain independently trusted originals and restrict filesystem access; use external authentication/pins for trust, not the format itself. Filesystem crash/power-loss guarantees, actor identity, revision chaining, retention and database transactions remain open.
+
 ## Binary layout
 
 All integer and IEEE-754 floats are little-endian. The fixed 28-byte header is ASCII `FLWCP001` (8 bytes), simulation tick (u64), allocation high-water mark (u64), and non-player entity count (u32). The tick must be at most half the u64 range. Up to 10,000 canonical 33-byte entity records follow:

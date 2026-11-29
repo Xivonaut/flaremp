@@ -89,6 +89,8 @@ For revision comparison, run `cargo run --locked -p flare-server -- --compare-ch
 
 For the bounded offline spatial-correction precursor, use `--correct-checkpoint current.flw --from historical.flw --entity 42` to preview, then add `--output corrected.flw` to publish a new manual candidate. Only selected existing entities' position/dimension change; current tick, allocation marker, membership and generations remain intact. No live edit, implicit restore or durable audit. See [checkpoint operations](docs/checkpoints.md).
 
+Alternatively add `--bundle correction-001.flc` instead of `--output` to publish self-contained evidence (both source captures, selected IDs and exact candidate). `--inspect-correction correction-001.flc` replays and verifies the entire correction; `--extract-correction correction-001.flc --output corrected.flw` verifies before publishing a new manual candidate. This is internal consistency evidence, not authenticated audit or live recovery.
+
 Opt in to bounded periodic background checkpoints with an existing private directory:
 
 ```sh

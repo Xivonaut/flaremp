@@ -1,4 +1,5 @@
 //! Trusted local file persistence for original world fixtures. No tick-loop file I/O.
+pub mod correction;
 use crate::HostError;
 use flare_core::{
     CheckpointCapture, CheckpointDiff, CheckpointError, CorrectionError, CorrectionPlan, EntityId,
@@ -270,6 +271,12 @@ pub fn read_latest_revision(directory: &Path) -> Result<LatestRevision, CatalogE
 pub fn write_revision(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
     validate_revision_name(path)?;
     CheckpointCapture::decode(bytes).map_err(StoreError::Invalid)?;
+    publish_bytes(path, bytes)
+}
+
+/// Only called after the complete file format has been independently validated.
+fn publish_bytes(path: &Path, bytes: &[u8]) -> Result<(), StoreError> {
+    validate_revision_name(path)?;
     let filename = path
         .file_name()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing revision filename"))?;

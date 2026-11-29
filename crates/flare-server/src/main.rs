@@ -1,15 +1,31 @@
 use flare_server::checkpoint::{
-    compare_revisions, inspect_revisions, prepare_correction, publish_correction,
-    read_latest_revision, read_revision, write_revision, PeriodicCheckpoints, RevisionStatus,
-    MAX_PERIODIC_REVISIONS,
+    compare_revisions,
+    correction::{extract_bundle, prepare_bundle, publish_bundle, read_bundle},
+    inspect_revisions, prepare_correction, publish_correction, read_latest_revision, read_revision,
+    write_revision, PeriodicCheckpoints, RevisionStatus, MAX_PERIODIC_REVISIONS,
 };
 use flare_server::Host;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
+fn print_correction_receipt(
+    label: &str,
+    mode: &str,
+    receipt: &flare_core::CorrectionReceipt,
+    published: Option<usize>,
+) {
+    println!("{label} mode={mode} historical_tick={} current_tick={} historical_high_water={} current_high_water={} corrected={} published_bytes={} (offline candidate; lineage unverified)",receipt.historical_tick,receipt.current_tick,receipt.historical_high_water,receipt.current_high_water,receipt.changes.len(),published.unwrap_or(0));
+    for change in &receipt.changes {
+        println!(
+            "entity={} historical={:?} before={:?} after={:?}",
+            change.before.entity.id.0, change.historical, change.before, change.after
+        );
+    }
+}
+
 fn main() -> Result<(), String> {
     const USAGE: &str =
-        "usage: flare-server [--ticks 1..=108000] [--restore FILE | --restore-latest DIR] [--checkpoint NEW_FILE] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]] | flare-server --inspect-checkpoints DIR | flare-server --compare-checkpoints BEFORE --against AFTER [--entity ID] | flare-server --correct-checkpoint CURRENT --from HISTORICAL --entity ID [--entity ID ...] [--output NEW_FILE] | flare-server --check-config FILE --resource-dir DIR | flare-server --fixture-config FILE --resource-dir DIR [--program-dir TRUSTED_DIR] [--ticks 1..=108000]";
+        "usage: flare-server [--ticks 1..=108000] [--restore FILE | --restore-latest DIR] [--checkpoint NEW_FILE] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]] | flare-server --inspect-checkpoints DIR | flare-server --compare-checkpoints BEFORE --against AFTER [--entity ID] | flare-server --correct-checkpoint CURRENT --from HISTORICAL --entity ID [--entity ID ...] [--output NEW_FILE | --bundle NEW.flc] | flare-server --inspect-correction FILE.flc | flare-server --extract-correction FILE.flc --output NEW_FILE | flare-server --check-config FILE --resource-dir DIR | flare-server --fixture-config FILE --resource-dir DIR [--program-dir TRUSTED_DIR] [--ticks 1..=108000]";
     let mut args = std::env::args_os().skip(1);
     let mut ticks = None;
     let mut restore = None;
@@ -21,6 +37,9 @@ fn main() -> Result<(), String> {
     let mut correct_current = None;
     let mut correct_historical = None;
     let mut correct_output = None;
+    let mut bundle_output = None;
+    let mut inspect_bundle = None;
+    let mut extract_correction = None;
     let mut checkpoint = None;
     let mut directory = None;
     let mut every = None;
@@ -62,6 +81,15 @@ fn main() -> Result<(), String> {
             }
             Some("--output") if correct_output.is_none() => {
                 correct_output = Some(PathBuf::from(value))
+            }
+            Some("--bundle") if bundle_output.is_none() => {
+                bundle_output = Some(PathBuf::from(value))
+            }
+            Some("--inspect-correction") if inspect_bundle.is_none() => {
+                inspect_bundle = Some(PathBuf::from(value))
+            }
+            Some("--extract-correction") if extract_correction.is_none() => {
+                extract_correction = Some(PathBuf::from(value))
             }
             Some("--entity") if selected.len() < flare_core::MAX_CORRECTION_ENTITIES => {
                 let id = value
@@ -111,7 +139,61 @@ fn main() -> Result<(), String> {
             _ => return Err(USAGE.into()),
         }
     }
-    if correct_current.is_some() || correct_historical.is_some() || correct_output.is_some() {
+    if inspect_bundle.is_some() || extract_correction.is_some() {
+        if ticks.is_some()
+            || restore.is_some()
+            || restore_latest.is_some()
+            || inspect_checkpoints.is_some()
+            || compare_before.is_some()
+            || compare_after.is_some()
+            || !selected.is_empty()
+            || correct_current.is_some()
+            || correct_historical.is_some()
+            || bundle_output.is_some()
+            || checkpoint.is_some()
+            || directory.is_some()
+            || every.is_some()
+            || limit.is_some()
+            || check_config.is_some()
+            || fixture_config.is_some()
+            || resource_dir.is_some()
+            || program_dir.is_some()
+        {
+            return Err(USAGE.into());
+        }
+        match (inspect_bundle, extract_correction, correct_output) {
+            (Some(path), None, None) => {
+                let bundle =
+                    read_bundle(&path).map_err(|e| format!("correction bundle rejected: {e:?}"))?;
+                print_correction_receipt(
+                    "correction_bundle",
+                    "verified",
+                    bundle.plan().receipt(),
+                    None,
+                );
+            }
+            (None, Some(path), Some(output)) => {
+                let bundle =
+                    read_bundle(&path).map_err(|e| format!("correction bundle rejected: {e:?}"))?;
+                let bytes = extract_bundle(&output, &bundle).map_err(|e| {
+                    format!("correction extraction failed (inspect output before retry): {e:?}")
+                })?;
+                print_correction_receipt(
+                    "correction_bundle",
+                    "extracted",
+                    bundle.plan().receipt(),
+                    Some(bytes),
+                );
+            }
+            _ => return Err(USAGE.into()),
+        }
+        return Ok(());
+    }
+    if correct_current.is_some()
+        || correct_historical.is_some()
+        || correct_output.is_some()
+        || bundle_output.is_some()
+    {
         if ticks.is_some()
             || restore.is_some()
             || restore_latest.is_some()
@@ -126,15 +208,28 @@ fn main() -> Result<(), String> {
             || fixture_config.is_some()
             || resource_dir.is_some()
             || program_dir.is_some()
+            || (correct_output.is_some() && bundle_output.is_some())
         {
             return Err(USAGE.into());
         }
-        let plan = prepare_correction(
-            &correct_current.ok_or(USAGE)?,
-            &correct_historical.ok_or(USAGE)?,
-            &selected,
-        )
-        .map_err(|e| format!("checkpoint correction rejected: {e:?}"))?;
+        let current = correct_current.ok_or(USAGE)?;
+        let historical = correct_historical.ok_or(USAGE)?;
+        if let Some(path) = bundle_output {
+            let bundle = prepare_bundle(&current, &historical, &selected)
+                .map_err(|e| format!("checkpoint correction rejected: {e:?}"))?;
+            let bytes = publish_bundle(&path, &bundle).map_err(|e| {
+                format!("correction bundle publication failed (inspect output before retry): {e:?}")
+            })?;
+            print_correction_receipt(
+                "correction_bundle",
+                "published",
+                bundle.plan().receipt(),
+                Some(bytes),
+            );
+            return Ok(());
+        }
+        let plan = prepare_correction(&current, &historical, &selected)
+            .map_err(|e| format!("checkpoint correction rejected: {e:?}"))?;
         let published = correct_output
             .as_ref()
             .map(|path| publish_correction(path, &plan))
@@ -144,14 +239,16 @@ fn main() -> Result<(), String> {
                     "checkpoint correction publication failed (inspect output before retry): {e:?}"
                 )
             })?;
-        let receipt = plan.receipt();
-        println!("checkpoint_correction mode={} historical_tick={} current_tick={} historical_high_water={} current_high_water={} corrected={} published_bytes={} (offline candidate; lineage unverified)",if published.is_some(){"published"}else{"preview"},receipt.historical_tick,receipt.current_tick,receipt.historical_high_water,receipt.current_high_water,receipt.changes.len(),published.unwrap_or(0));
-        for change in &receipt.changes {
-            println!(
-                "entity={} historical={:?} before={:?} after={:?}",
-                change.before.entity.id.0, change.historical, change.before, change.after
-            );
-        }
+        print_correction_receipt(
+            "checkpoint_correction",
+            if published.is_some() {
+                "published"
+            } else {
+                "preview"
+            },
+            plan.receipt(),
+            published,
+        );
         return Ok(());
     }
     if compare_before.is_some() || compare_after.is_some() || !selected.is_empty() {
