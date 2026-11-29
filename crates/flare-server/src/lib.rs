@@ -9,10 +9,7 @@ use flare_core::{
 };
 pub use flare_protocol::ClientMessage as Command;
 use flare_protocol::{decode_client, encode_snapshot, CodecError};
-use flare_sync::{
-    ClientReplica, ReplicationPolicy, Snapshot, SpatialIndex, MAX_DELTA_FRAME_BYTES,
-    MAX_FULL_FRAME_BYTES,
-};
+use flare_sync::{ClientReplica, ReplicationPolicy, Snapshot, SpatialIndex, MAX_DELTA_FRAME_BYTES};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
@@ -203,6 +200,9 @@ pub struct RunReport {
     pub budget_deferred: u64,
     pub snapshot_bytes: u64,
     pub keyframe_bytes: u64,
+    pub sent: u64,
+    pub max_snapshot_bytes: usize,
+    pub max_keyframe_bytes: usize,
     pub elapsed: Duration,
 }
 
@@ -556,9 +556,6 @@ impl Host {
         let simulation = mark();
         let index = SpatialIndex::build(&self.world);
         let spatial_index = mark();
-        let ceiling = self.policy.map_or(MAX_DELTA_FRAME_BYTES, |p| {
-            MAX_FULL_FRAME_BYTES.max(p.delta_bytes())
-        });
         let mut remaining = self.output_budget.unwrap_or(MAX_OUTPUT_BUDGET);
         let limited = self.output_budget.is_some();
         let mut first_deferred = None;
@@ -577,6 +574,7 @@ impl Host {
             }
             // Reserve the maximum legal frame before mutating replica history.
             // A deferral creates no ACKable state and retains the existing FIFO.
+            let ceiling = peer.replica.max_encoded_bytes(report.tick);
             if limited && remaining < ceiling {
                 peer.snapshot_slots.release();
                 report.budget_deferred += 1;
@@ -778,6 +776,9 @@ impl Host {
                 report.budget_deferred += tick.budget_deferred as u64;
                 report.snapshot_bytes += tick.snapshot_bytes as u64;
                 report.keyframe_bytes += tick.keyframe_bytes as u64;
+                report.sent += tick.sent as u64;
+                report.max_snapshot_bytes = report.max_snapshot_bytes.max(tick.snapshot_bytes);
+                report.max_keyframe_bytes = report.max_keyframe_bytes.max(tick.keyframe_bytes);
                 let overrun = schedule.complete(completed);
                 if overrun {
                     report.overruns += 1;

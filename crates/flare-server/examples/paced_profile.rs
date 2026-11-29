@@ -35,6 +35,9 @@ struct Observed {
     stale: u64,
     received: u64,
     full: u64,
+    full_bytes: u64,
+    max_first_view_tick: u64,
+    max_delivery_gap_ticks: u64,
     arrivals: Vec<(u64, Instant)>,
     last_ticks: Vec<u64>,
 }
@@ -91,14 +94,24 @@ fn consume(
                 assert_eq!(snapshot.encoded_bytes(), bytes.len());
                 if snapshot.baseline.is_none() {
                     observed.full += 1;
+                    observed.full_bytes += bytes.len() as u64;
                     assert!(bytes.len() <= MAX_FULL_FRAME_BYTES);
                 } else if let Some(policy) = policy {
                     assert!(bytes.len() <= policy.delta_bytes());
                 }
+                let previous_tick = client.view.latest_tick();
                 match client.view.apply_status(&snapshot) {
                     ApplyStatus::Applied => {
                         assert!(client.view.entities().unwrap().contains_key(&client.own));
                         observed.applied += 1;
+                        if let Some(previous_tick) = previous_tick {
+                            observed.max_delivery_gap_ticks = observed
+                                .max_delivery_gap_ticks
+                                .max(snapshot.tick - previous_tick);
+                        } else {
+                            observed.max_first_view_tick =
+                                observed.max_first_view_tick.max(snapshot.tick);
+                        }
                         if retain_arrivals {
                             assert!(observed.arrivals.len() < clients_capacity(ticks));
                             observed.arrivals.push((snapshot.tick, Instant::now()));
@@ -233,20 +246,36 @@ fn report(profile: PacedProfile, observed: Observed, ticks: usize, layout: &str)
             })
             .collect(),
     );
-    report_counts(&observed);
+    report_counts(&observed, &profile.run, ticks);
     if let Some(checkpoints) = profile.checkpoints {
         println!("checkpoints={checkpoints:?}");
         assert_eq!(checkpoints.submitted, checkpoints.written);
     }
 }
 
-fn report_counts(observed: &Observed) {
+fn report_counts(observed: &Observed, run: &RunReport, ticks: usize) {
+    assert_eq!(
+        observed.received,
+        observed.applied + observed.missing + observed.stale
+    );
+    assert!(observed.received <= run.sent);
+    assert!(observed.downstream <= run.snapshot_bytes);
+    assert!(observed.full_bytes <= run.keyframe_bytes);
+    assert!(run.max_keyframe_bytes <= run.max_snapshot_bytes);
     println!("encoded_bytes upstream={} downstream={} received={} applied={} full={} missing={} stale={} ingress_backpressure={} closed_submissions={}",
         observed.upstream, observed.downstream, observed.received, observed.applied, observed.full,
         observed.missing, observed.stale, observed.ingress_backpressure, observed.closed_submissions);
     println!("observed_last_tick min={} max={} clients_with_view={} (shutdown closes local endpoints; last queued snapshots may be unobserved)",
         observed.last_ticks.iter().min().unwrap(), observed.last_ticks.iter().max().unwrap(),
         observed.last_ticks.iter().filter(|&&tick| tick > 0).count());
+    let max_final_age = observed
+        .last_ticks
+        .iter()
+        .filter(|&&tick| tick > 0)
+        .map(|&tick| ticks as u64 - tick)
+        .max();
+    println!("output_budget_telemetry sent={} deferred={} enqueued_bytes={} enqueued_keyframe_bytes={} peak_tick_bytes={} peak_tick_keyframe_bytes={} observed_keyframe_bytes={} unobserved_frames={} unobserved_bytes={}", run.sent, run.budget_deferred, run.snapshot_bytes, run.keyframe_bytes, run.max_snapshot_bytes, run.max_keyframe_bytes, observed.full_bytes, run.sent-observed.received, run.snapshot_bytes-observed.downstream);
+    println!("view_service max_first_view_tick={} max_delivery_gap_ticks={} max_final_age_ticks={max_final_age:?}", observed.max_first_view_tick, observed.max_delivery_gap_ticks);
 }
 
 fn print_histogram(label: &str, histogram: &Histogram) {
@@ -279,6 +308,7 @@ fn run(
     root: Option<&Path>,
     summary: bool,
     phase_summary: bool,
+    output_budget: Option<usize>,
 ) {
     let layout = if clustered {
         "clustered"
@@ -286,6 +316,11 @@ fn run(
         "distributed"
     };
     let mut host = policy.map_or_else(Host::default, Host::with_replication_policy);
+    if let Some(bytes) = output_budget {
+        host = host
+            .with_output_budget(bytes)
+            .expect("valid aggregate fixture budget");
+    }
     let mut clients = Vec::with_capacity(MAX_PLAYERS);
     let mut observed = Observed::default();
     for i in 0..MAX_PLAYERS {
@@ -342,9 +377,16 @@ fn run(
         (result.unwrap(), consumer.join().unwrap())
     });
     match profile {
-        Profile::Exact(profile) => report(profile, observed, ticks, layout),
-        Profile::Summary(run, timing) => report_summary(run, &timing, &observed, ticks, layout),
+        Profile::Exact(profile) => {
+            assert!(output_budget.is_none_or(|cap| profile.run.max_snapshot_bytes <= cap));
+            report(profile, observed, ticks, layout)
+        }
+        Profile::Summary(run, timing) => {
+            assert!(output_budget.is_none_or(|cap| run.max_snapshot_bytes <= cap));
+            report_summary(run, &timing, &observed, ticks, layout)
+        }
         Profile::Phases(run, timing) => {
+            assert!(output_budget.is_none_or(|cap| run.max_snapshot_bytes <= cap));
             report_summary(run, &timing.timing, &observed, ticks, layout);
             assert_eq!(timing.overruns, run.overruns);
             for (name, histogram) in [
@@ -382,7 +424,7 @@ fn report_summary(
     println!("layout={layout} players={MAX_PLAYERS} entities={MAX_ENTITIES} ticks={} elapsed_ms={} overruns={} host_backpressure={} replication_skipped={} (fixed-memory summary; no per-frame latency samples)", run.ticks, run.elapsed.as_millis(), run.overruns, run.backpressure,run.replication_skipped);
     print_histogram("tick_work", &timing.work);
     print_histogram("start_lateness", &timing.start_lateness);
-    report_counts(observed);
+    report_counts(observed, &run, ticks);
 }
 
 fn main() {
@@ -395,7 +437,25 @@ fn main() {
         None | Some("eager") => None,
         Some(value) => Some(ReplicationPolicy::new(value.parse().unwrap()).unwrap()),
     };
-    let third = args.next();
+    let mut third = args.next();
+    let output_budget = if third.as_deref().is_some_and(|v| v == "--output-budget") {
+        let bytes = args
+            .next()
+            .expect("aggregate budget bytes")
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        // Validate before creating any checkpoint directories or running either layout.
+        assert!(
+            Host::default().with_output_budget(bytes).is_ok(),
+            "invalid aggregate output budget"
+        );
+        third = args.next();
+        Some(bytes)
+    } else {
+        None
+    };
     let phase_summary = third.as_deref().is_some_and(|v| v == "--phases");
     let summary = phase_summary || third.as_deref().is_some_and(|v| v == "--summary");
     let root = if summary {
@@ -415,7 +475,7 @@ fn main() {
     if let Some(root) = &root {
         assert!(root.is_dir(), "existing private checkpoint root required");
     }
-    println!("paced original fixture; one concurrent local consumer, no network; budget={:?}, checkpoints={}, phase_summary={phase_summary}", policy.map(ReplicationPolicy::delta_bytes), root.is_some());
+    println!("paced original fixture; one concurrent local consumer, no network; budget={:?}, output_budget={output_budget:?}, checkpoints={}, phase_summary={phase_summary}", policy.map(ReplicationPolicy::delta_bytes), root.is_some());
     run(
         false,
         ticks,
@@ -423,6 +483,15 @@ fn main() {
         root.as_deref(),
         summary,
         phase_summary,
+        output_budget,
     );
-    run(true, ticks, policy, root.as_deref(), summary, phase_summary);
+    run(
+        true,
+        ticks,
+        policy,
+        root.as_deref(),
+        summary,
+        phase_summary,
+        output_budget,
+    );
 }

@@ -3,6 +3,60 @@ use flare_sync::{
     ClientReplica, ClientView, ReplicationPolicy, SpatialIndex, MAX_FULL_FRAME_BYTES,
     SNAPSHOT_FRAME_OVERHEAD, UPSERT_BYTES,
 };
+
+#[test]
+fn encoded_ceiling_reflects_baseline_expiry_cardinality_and_policy() {
+    use flare_sync::{MAX_DELTA_FRAME_BYTES, MAX_VISIBLE, REMOVE_BYTES};
+    for policy in [
+        None,
+        Some(ReplicationPolicy::default()),
+        ReplicationPolicy::new(MAX_DELTA_FRAME_BYTES),
+    ] {
+        let mut world = World::default();
+        let observer = join(&mut world, 1, 0.0);
+        let mut replica = policy.map_or_else(ClientReplica::default, ClientReplica::with_policy);
+        assert_eq!(replica.max_encoded_bytes(0), MAX_FULL_FRAME_BYTES);
+        let first = replica
+            .snapshot(&SpatialIndex::build(&world), observer)
+            .unwrap();
+        assert!(first.encoded_bytes() <= replica.max_encoded_bytes(0));
+        assert!(replica.acknowledge(first.tick));
+        let expected = if policy.is_some_and(|p| p.delta_bytes() < MAX_FULL_FRAME_BYTES) {
+            MAX_FULL_FRAME_BYTES
+        } else {
+            MAX_FULL_FRAME_BYTES + REMOVE_BYTES
+        };
+        assert_eq!(replica.max_encoded_bytes(1), expected);
+        for _ in 0..MAX_VISIBLE - 1 {
+            world.spawn_object(0, Vec3::default()).unwrap();
+        }
+        world.step();
+        let ceiling = replica.max_encoded_bytes(world.tick());
+        let next = replica
+            .snapshot(&SpatialIndex::build(&world), observer)
+            .unwrap();
+        assert!(next.encoded_bytes() <= ceiling);
+        assert!(replica.acknowledge(next.tick));
+        for _ in 0..32 {
+            world.step();
+        }
+        assert_eq!(
+            replica.max_encoded_bytes(world.tick()),
+            MAX_FULL_FRAME_BYTES
+        );
+        let full = replica
+            .snapshot(&SpatialIndex::build(&world), observer)
+            .unwrap();
+        assert_eq!(full.baseline, None);
+        assert_eq!(full.encoded_bytes(), MAX_FULL_FRAME_BYTES);
+        assert!(replica.acknowledge(full.tick));
+        replica.request_resync();
+        assert_eq!(
+            replica.max_encoded_bytes(world.tick() + 1),
+            MAX_FULL_FRAME_BYTES
+        );
+    }
+}
 use std::collections::BTreeSet;
 
 fn join(world: &mut World, id: u64, x: f32) -> SessionId {

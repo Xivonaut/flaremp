@@ -136,6 +136,8 @@ jobs:
         run: cargo +stable run --locked --release -p flare-server --example host_profile -- 5 1024
       - name: Aggregate output budget smoke test
         run: cargo +stable run --locked --release -p flare-server --example host_profile -- 128 1024 65536
+      - name: Paced aggregate output budget smoke test
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5 1024 --output-budget 65536 --phases
       - name: Paced synthetic host profile
         run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5
       - name: Fixed-memory paced summary smoke test

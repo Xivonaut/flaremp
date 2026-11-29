@@ -148,6 +148,9 @@ fn aggregate_budget_cursor_survives_peer_removal_and_wraps() {
     let a = admit(&mut host, 1);
     let b = admit(&mut host, 2);
     let c = admit(&mut host, 3);
+    for _ in 0..MAX_VISIBLE - 3 {
+        host.spawn_fixture_object(0, Vec3::default()).unwrap();
+    }
     assert_eq!(host.tick_once().unwrap().sent, 1);
     let first = a.try_receive().unwrap();
     a.try_submit(Command::Acknowledge(first.tick)).unwrap();
@@ -158,6 +161,76 @@ fn aggregate_budget_cursor_survives_peer_removal_and_wraps() {
     c.try_submit(Command::Acknowledge(third.tick)).unwrap();
     assert_eq!(host.tick_once().unwrap().sent, 1);
     assert_eq!(a.try_receive().unwrap().baseline, Some(first.tick));
+}
+
+#[test]
+fn paced_budget_report_matches_exact_tick_sums_and_peaks() {
+    fn fixture() -> (Host, Vec<LocalClient>) {
+        let mut host = Host::default()
+            .with_output_budget(MAX_DELTA_FRAME_BYTES)
+            .unwrap();
+        let clients = (1..=3).map(|id| admit(&mut host, id)).collect();
+        for _ in 0..MAX_VISIBLE - 3 {
+            host.spawn_fixture_object(0, Vec3::default()).unwrap();
+        }
+        (host, clients)
+    }
+    let (mut unpaced, _endpoints) = fixture();
+    let ticks: Vec<_> = (0..8).map(|_| unpaced.tick_once().unwrap()).collect();
+    let (mut paced, _endpoints) = fixture();
+    let report = paced.run(&AtomicBool::new(false), 8).unwrap();
+    assert_eq!(report.sent, ticks.iter().map(|t| t.sent as u64).sum());
+    assert_eq!(
+        report.budget_deferred,
+        ticks.iter().map(|t| t.budget_deferred as u64).sum()
+    );
+    assert_eq!(
+        report.replication_skipped,
+        ticks.iter().map(|t| t.replication_skipped as u64).sum()
+    );
+    assert_eq!(
+        report.snapshot_bytes,
+        ticks.iter().map(|t| t.snapshot_bytes as u64).sum()
+    );
+    assert_eq!(
+        report.keyframe_bytes,
+        ticks.iter().map(|t| t.keyframe_bytes as u64).sum()
+    );
+    assert_eq!(
+        report.max_snapshot_bytes,
+        ticks.iter().map(|t| t.snapshot_bytes).max().unwrap()
+    );
+    assert_eq!(
+        report.max_keyframe_bytes,
+        ticks.iter().map(|t| t.keyframe_bytes).max().unwrap()
+    );
+    assert!(report.max_snapshot_bytes > 0 && report.max_snapshot_bytes <= MAX_DELTA_FRAME_BYTES);
+    assert!(report.budget_deferred > 0 && report.replication_skipped > 0);
+}
+
+#[test]
+fn full_only_ceiling_admits_five_dense_bootstrap_frames_in_64_kib() {
+    let mut host = Host::default().with_output_budget(65_536).unwrap();
+    let clients: Vec<_> = (1..=6).map(|id| admit(&mut host, id)).collect();
+    for _ in 0..MAX_VISIBLE - clients.len() {
+        host.spawn_fixture_object(0, Vec3::default()).unwrap();
+    }
+    let first = host.tick_once().unwrap();
+    assert_eq!(first.sent, 5);
+    assert_eq!(first.budget_deferred, 1);
+    assert_eq!(first.snapshot_bytes, 5 * flare_sync::MAX_FULL_FRAME_BYTES);
+    assert_eq!(first.keyframe_bytes, first.snapshot_bytes);
+    for client in &clients[..5] {
+        let snapshot = client.try_receive().unwrap();
+        assert_eq!(snapshot.baseline, None);
+        client
+            .try_submit(Command::Acknowledge(snapshot.tick))
+            .unwrap();
+    }
+    assert_eq!(clients[5].try_receive(), Err(TryRecvError::Empty));
+    let next = host.tick_once().unwrap();
+    assert!(next.snapshot_bytes <= 65_536);
+    assert_eq!(clients[5].try_receive().unwrap().baseline, None);
 }
 
 fn input(sequence: u64) -> Command {

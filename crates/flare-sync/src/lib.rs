@@ -324,6 +324,26 @@ impl ClientReplica {
         false
     }
 
+    /// Conservative encoded size ceiling for the next snapshot at this tick.
+    /// No usable baseline means a full frame only; a delta can remove at most
+    /// the confirmed state's distinct IDs and insert at most MAX_VISIBLE.
+    /// Adaptive mandatory-state fallback can still produce a full frame.
+    pub fn max_encoded_bytes(&self, tick: u64) -> usize {
+        let Some((_, base)) = self.usable_baseline(tick) else {
+            return MAX_FULL_FRAME_BYTES;
+        };
+        let delta_ceiling = MAX_FULL_FRAME_BYTES + base.0.len() * REMOVE_BYTES;
+        self.policy.map_or(delta_ceiling, |p| {
+            MAX_FULL_FRAME_BYTES.max(delta_ceiling.min(p.delta_bytes()))
+        })
+    }
+
+    fn usable_baseline(&self, tick: u64) -> Option<&(u64, State)> {
+        self.acknowledged
+            .as_ref()
+            .filter(|(base_tick, _)| tick.saturating_sub(*base_tick) < HISTORY as u64)
+    }
+
     pub fn snapshot(&mut self, index: &SpatialIndex<'_>, session: SessionId) -> Option<Snapshot> {
         let world = index.world;
         let player = world.session(session)?;
@@ -351,10 +371,7 @@ impl ClientReplica {
         } else {
             (current, false)
         };
-        let usable_baseline = self
-            .acknowledged
-            .as_ref()
-            .filter(|(base_tick, _)| tick.saturating_sub(*base_tick) < HISTORY as u64);
+        let usable_baseline = self.usable_baseline(tick);
         let (baseline, upserts, removes) =
             if let Some((base_tick, base)) = usable_baseline.filter(|_| !force_full) {
                 let mut upserts = Vec::new();
