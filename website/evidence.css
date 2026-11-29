@@ -1,4 +1,16 @@
 /* Revision-pinned evidence corridor. Motion illustrates the review path; labels remain the source of truth. */
+.expiry-story{scroll-margin-top:100px}.expiry-story:focus{outline:2px solid #a9ffe7;outline-offset:3px}.expiry-story .expiry-controls{grid-template-columns:repeat(3,minmax(0,1fr))}
+.expiry-scene,.expiry-results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;min-width:0}
+.expiry-scene article,.expiry-results article{display:grid;gap:10px;align-content:start;min-width:0;padding:clamp(12px,2vw,20px);border:1px solid #74f9dd65;border-radius:10px;background:linear-gradient(145deg,#122e3b,#24213c);overflow-wrap:anywhere}
+.expiry-glyph{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;min-height:76px;align-content:center;padding:10px;border-radius:8px;background:linear-gradient(145deg,#0c1c29,#34293c)}
+.expiry-glyph i{height:21px;border:1px solid #74f9dd88;background:linear-gradient(145deg,#5ab9ae80,#243a4d);border-radius:4px;transition:opacity .4s,transform .4s,background .4s,box-shadow .4s}
+.expiry-scene [data-lane="1"] i:nth-child(3n),.expiry-scene [data-lane="2"] i:nth-child(3n){background:#ffbb9a99;border-color:#ffc7a3;box-shadow:0 0 12px #ffc7a340}
+.expiry-scene:not([data-profile=expired]) [data-lane="2"] i:not(:nth-child(3n)){opacity:.22;transform:scale(.7)}
+.expiry-scene[data-profile=expired] [data-lane="0"] i{opacity:.28;transform:scale(.6);border-color:#ffc4d1;background:repeating-linear-gradient(135deg,#a05277 0 5px,#563349 5px 10px)}
+.expiry-scene[data-profile=expired] [data-lane="2"] i{background:#a9ffe780;box-shadow:0 0 11px #74f9dd60;transform:scale(1.04)}
+.expiry-results{grid-template-columns:repeat(2,minmax(0,1fr))}.expiry-results h5,.expiry-results p{margin:0}.expiry-results strong{color:#c5ffeb;font-size:1.12rem}
+.pause-motion .expiry-glyph i{transition:none!important}@media(prefers-reduced-motion:reduce){.expiry-glyph i{transition:none!important}}
+@media(max-width:700px){.expiry-scene,.expiry-results{grid-template-columns:1fr}}@media(max-width:480px){.expiry-story .expiry-controls{grid-template-columns:1fr}}
 .batch-comparison{display:grid;gap:12px;min-width:0;padding:clamp(12px,2.4vw,24px);border:1px solid #ffbd9e65;border-radius:12px;background:radial-gradient(ellipse at 90% 10%,#ffc19a15,transparent 56%),linear-gradient(145deg,#24243b,#132832)}
 .batch-comparison h5,.batch-comparison h6{margin:0;font-size:1rem;color:#f9e2d6}
 .batch-comparison p{margin:0;overflow-wrap:anywhere}
