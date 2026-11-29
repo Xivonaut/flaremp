@@ -1201,3 +1201,18 @@ Repeat 1,800 ticks/layout with aggregate cap 262,144 bytes, independent keyframe
 Distributed/clustered elapsed 60.078/60.315 s, maximum work 108.020/120.768 ms (one >100 ms sample each), maximum accepted delay 108.896/121.689 ms (128/111 >100 ms samples), whole-child peak RSS 75,080 KiB. Observed downstream 14,180,749/227,544,068 encoded bytes (1.89/30.18 Mbit/s), upstream 9,208,672/9,191,584 bytes (1.23/1.22 Mbit/s). Distributed peak tick/keyframe 35,986/35,986, no deferrals; clustered 756 keyframe deferrals, zero aggregate deferrals, peak tick/keyframe 226,814/128,370 bytes within caps, all 128 first views by tick 13, subsequent maximum gap 1 tick and final age <=1 tick. Zero missing/stale or host/ingress backpressure. All 6 dense windows met P99 target, worst upper 21.4 ms compared with 1/6 failed before; 6 ticks >=25 ms. Across both runs all 36 complete windows passed, all 1,381,178 accepted views precisely matched tick starts. This is only finite local evidence; isolated deadline misses, queue skips in uncapped run and >100 ms tails remain, and no controlled-hardware, 72-hour or physical network acceptance.
 
 Fresh full-capacity virtual impairment `impairment_profile -- 128 10000 120 1024` reproduced the previous exact deterministic aggregate outcomes: 128/128 clients converged in both layouts, 9,685 applied views, 12,299 stale discarded, 0 missing baseline/overflow/backpressure, virtual latency P99 133.333 ms at original periodic 5% loss/0–250 ms jitter and duplicates/reordering. No actual network.
+
+### Local pressure across exact baseline expiry (2026-11-29)
+
+ADR-120, Linux x86_64 shared host, Rust 1.85.1 release, original synthetic 128 players/10,000 entities. 32 consumers intentionally do not drain until their configured interval; 96 drain every tick. The measured ticks exclude one final settling tick (all frame/byte counts include it). The test asserts every input is applied independently of delivery, actual keyframe and total encoded bytes equal host enqueue counters, FIFO empties at drain, and reconstructed current own state equals authoritative state. All 128 views reached the final tick in every layout. Work upper-bound quantiles are fixed 100 µs bins; consumer work is excluded.
+
+| Ticks / policy / interval | Layout | Sent/applied | Skipped | Recovery deltas/full | Total/keyframe bytes | Work P50/P95/P99 upper ms |
+|---|---|---:|---:|---:|---:|---:|
+| 35 / eager / 33 | Distributed | 3,648 | 960 | 32/0 | 260,976/44,720 | 1.2/2.0/2.3 |
+| 35 / eager / 33 | Clustered | 3,648 | 960 | 32/0 | 6,237,467/2,053,920 | 6.1/7.7/8.0 |
+| 70 / 1024 / 34 | Distributed | 7,072 | 2,016 | 0/64 | 493,514/70,922 | 0.8/1.3/1.4 |
+| 70 / 1024 / 34 | Clustered | 7,072 | 2,016 | 0/64 | 10,374,709/3,632,871 | 5.7/8.0/16.0 |
+| 120 / 1024 / 6 | Distributed | 12,960 | 2,528 | 640/0 | 835,470/35,986 | 0.8/1.3/1.8 |
+| 120 / 1024 / 6 | Clustered | 12,960 | 2,528 | 640/0 | 21,111,913/8,819,019 | 6.2/9.3/12.7 |
+
+Age 31 keeps the confirmed baseline (32 recoveries per layout); ages 32 and 33 require full recovery (64 per layout). The short-interval reference has max recovery age five. Other ordinary mandatory or age-expiry full frames are independently counted in total keyframe bytes. No actual network, paced deadline or hardware-specific threshold; these results establish bounded local recovery at capacity, not remediation of previous wall-clock spikes or acceptance of M04/M05.

@@ -739,6 +739,57 @@ fn long_pressure_and_explicit_resync_still_require_complete_recovery() {
 }
 
 #[test]
+fn pressure_recovery_respects_exact_baseline_age_boundary() {
+    for policy in [None, Some(ReplicationPolicy::new(1024).unwrap())] {
+        for age in [31, 32] {
+            let mut host = policy.map_or_else(Host::default, Host::with_replication_policy);
+            let client = admit(&mut host, 1);
+            let mut view = ClientView::default();
+            for tick in 1..=3 + age {
+                client.try_submit(input(tick)).unwrap();
+                let report = host.tick_once().unwrap();
+                assert_eq!(report.movement_applied, 1);
+                if tick == 1 {
+                    let first = client.try_receive().unwrap();
+                    assert!(view.apply(&first));
+                    client.try_submit(Command::Acknowledge(1)).unwrap();
+                } else if tick == 2 || tick == 3 {
+                    assert_eq!(report.sent, 1);
+                } else if tick < 3 + age {
+                    assert_eq!(report.replication_skipped, 1);
+                    if tick == 2 + age {
+                        for queued_tick in 2..=3 {
+                            let queued = client.try_receive().unwrap();
+                            assert_eq!(queued.tick, queued_tick);
+                            assert!(view.apply(&queued));
+                        }
+                        assert_eq!(client.try_receive(), Err(TryRecvError::Empty));
+                        client.try_submit(Command::Acknowledge(3)).unwrap();
+                    }
+                } else {
+                    assert_eq!(report.sent, 1);
+                    assert_eq!(report.rejected, 0);
+                    let recovered = client.try_receive().unwrap();
+                    assert_eq!(recovered.tick, 3 + age);
+                    assert_eq!(recovered.last_input, recovered.tick);
+                    assert_eq!(recovered.baseline, (age < 32).then_some(3));
+                    assert!(view.apply(&recovered));
+                    let own = host.world().session(client.session()).unwrap().entity;
+                    assert_eq!(view.entity(own), Some(&host.world().entities()[&own]));
+                    client
+                        .try_submit(Command::Acknowledge(recovered.tick))
+                        .unwrap();
+                }
+            }
+            host.tick_once().unwrap();
+            let delta = client.try_receive().unwrap();
+            assert_eq!(delta.baseline, Some(3 + age));
+            assert!(view.apply(&delta));
+        }
+    }
+}
+
+#[test]
 fn pressure_recovery_still_uses_full_frame_when_mandatory_removals_exceed_budget() {
     let mut host = Host::with_replication_policy(ReplicationPolicy::new(62).unwrap());
     let client = admit(&mut host, 1);
