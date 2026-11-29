@@ -102,6 +102,22 @@ Binary layout: ASCII `FLHIS001` (8 bytes), u32 little-endian count (1–16), the
 
 Local ordinals are not globally unique revision IDs. Returning to identical bytes at a different ordinal is permitted for compensating corrections; no anti-replay or stale-head proof beyond exact state continuity. A fully consistent alternative history can still be fabricated or selected by an operator. This is not authenticated lineage, role authorization, automatic undo, transactional database persistence, power-loss validation or a global latest-revision service. Prioritize independently authenticated source/head identity and durable audit before a live editor or mesh migration.
 
+## Optional independent history approval
+
+The internal Node fixture `sdk/fixture/history-approval.ts` adds independent approval of exact FLH bytes, before the existing mandatory native replay. The operator retains an expected `{ world, revision, sha256 }` pin and `{ world, reviewer, role: "offline-spatial-history-reviewer", publicKey }` grant outside the history and its detached signature. World/reviewer use portable IDs, ordinal is 1–16, digest is lowercase SHA-256 hex. The public key must be Ed25519. The signature is over canonical ASCII, each line terminated by LF:
+
+```text
+FLARE-OFFLINE-SPATIAL-HISTORY-APPROVAL/1
+<world>
+<reviewer>
+<ordinal>
+<sha256>
+```
+
+`encodeHistoryApproval(pin, reviewer)` forms these bytes for an independent reviewer; no private key or signing service is part of the verifier. The reviewer must inspect the exact history and its lineage before signing. `captureApprovedHistory(bytes, signature, expected, grant)` checks scope, exact signature, bounded header/count and digest and returns a detached copy. Store that copy exclusively in a trusted private directory and run native `--inspect-history` on those exact unchanged bytes before considering any manual extraction. The native replay validates all FLC bodies and continuity; signing alone never proves those invariants. The integration test uses an original native-generated FLH, plus independently signed corrupt bytes which native replay rejects. No automatic extraction, restore, rollout or role management. The operator must independently know the intended current head; a stale but independently selected pin is still valid. No global freshness, key rotation/revocation, durable identity service, multi-writer transaction or database enforcement.
+
+Run `node --test sdk/fixture/history-approval.test.ts` for local signature checks. For strict native coverage, set `FLARE_SERVER_FIXTURE_BIN` to the freshly built release binary and `FLARE_REQUIRE_NATIVE=1`; both native matrix jobs are configured to require this integration.
+
 ## Binary layout
 
 All integer and IEEE-754 floats are little-endian. The fixed 28-byte header is ASCII `FLWCP001` (8 bytes), simulation tick (u64), allocation high-water mark (u64), and non-player entity count (u32). The tick must be at most half the u64 range. Up to 10,000 canonical 33-byte entity records follow:

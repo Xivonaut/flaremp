@@ -20,7 +20,7 @@ jobs:
       - name: Node environment
         run: node --version
       - name: Local TypeScript authoring and asset fixture tests
-        run: node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/assets.test.ts sdk/fixture/voice-routing.test.ts
+        run: node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/assets.test.ts sdk/fixture/voice-routing.test.ts sdk/fixture/history-approval.test.ts
       - name: Original asset cache profile smoke test
         run: node examples/asset-fixture/profile.ts
       - name: Original signed fixture profile smoke test
@@ -118,7 +118,7 @@ jobs:
         env:
           FLARE_SERVER_FIXTURE_BIN: ${{ matrix.server_binary }}
           FLARE_REQUIRE_NATIVE: '1'
-        run: node --test sdk/fixture/bundle.test.ts
+        run: node --test sdk/fixture/bundle.test.ts sdk/fixture/history-approval.test.ts
       - name: Native accepted-view export and verified local asset readiness
         env:
           FLARE_CLIENT_FIXTURE_BIN: ${{ matrix.client_binary }}

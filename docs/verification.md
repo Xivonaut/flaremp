@@ -14,7 +14,7 @@ Do not merge on either job alone. The native job sets `FLARE_REQUIRE_NATIVE=1` a
 From the repository root, Node 24:
 
 ```sh
-node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/assets.test.ts sdk/fixture/voice-routing.test.ts
+node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/assets.test.ts sdk/fixture/voice-routing.test.ts sdk/fixture/history-approval.test.ts
 node examples/voice-fixture/profile.ts
 node examples/asset-fixture/profile.ts
 node examples/sdk-fixture/signed-profile.ts
@@ -96,6 +96,8 @@ New native smoke `cargo +stable run --locked --release -p flare-server --example
 New native smoke `cargo +stable run --locked --release -p flare-server --example correction_history_profile -- 3` exercises 16 maximum-size correction bundles in one 15,858,380-byte offline history, 10,000 records and 128 selected entities per correction. `-- 10` runs the measured repeat. Unit tests verify every ordinal/root/tip, stale/disconnected valid entries, truncation/length/count/overflow and cap preservation. CLI tests verify start/append no-replace, interrupted staging preservation, explicit extraction and complete replay even for root extraction. No timing threshold, live mutation or authenticated lineage is part of this acceptance.
 
 The native accepted-view test captures the one-shot `--asset-view` through a bounded binary pipe, then asynchronously consumes `--asset-view-stream` stdout from an explicitly owned child with no shell or stdin. It requires one canonical raw record and four canonical length-prefixed records with identical final payload. The test-only supervisor requires exactly 364 bytes, four accepted records, empty stderr and a successful process close within ten seconds; failures terminate the child and allow one second for confirmed close. Only after success does the test explicitly apply the newest view and verify resource readiness. Both missing binary and pre-existing older fixture without the expected mode/contract fail the strict test locally as intended. On 2026-11-28, a clean Linux x86_64 Rust 1.85.1 release build passed the strict integration (87-byte one-shot, 364-byte stream) and verified-stage server activation; 184 Node tests including both native tests passed with zero skipped. The older artifact's 151-byte one-shot was not accepted and no assertion was relaxed. This is local evidence, not Windows or exact-head GitHub CI acceptance.
+
+The optional independent history approval tests run with `node --test sdk/fixture/history-approval.test.ts`. The Node matrix covers canonical signature and bounded exact digest capture; native matrix jobs also set `FLARE_REQUIRE_NATIVE=1` and the fresh server binary, requiring full replay on the captured original FLH and rejection of separately approved corrupt bytes. Tests use only ephemeral local keys/fixtures and private temporary folders. No mandatory native trust enforcement, production authentication or performance threshold is claimed.
 
 ## CI diagnosis and acceptance
 

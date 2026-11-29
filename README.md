@@ -93,6 +93,8 @@ Alternatively add `--bundle correction-001.flc` instead of `--output` to publish
 
 Use `--start-history correction-001.flc --output history-001.flh` and `--append-history history-001.flh --bundle correction-002.flc --output history-002.flh` for up to 16 offline corrections with exact parent-state continuity. `--inspect-history` replays the entire chain; `--extract-history FILE.flh --revision N --output NEW_FILE` creates a manual checkpoint for a verified local ordinal, not a live rollback. See [checkpoint operations](docs/checkpoints.md).
 
+Optional local TypeScript history approval verifies an independently pinned world, ordinal and exact FLH digest against a world-scoped reviewer Ed25519 key. The captured bytes still require native full replay; there is no automatic restore or production identity service. See [offline approval](docs/checkpoints.md#optional-independent-history-approval).
+
 Opt in to bounded periodic background checkpoints with an existing private directory:
 
 ```sh
