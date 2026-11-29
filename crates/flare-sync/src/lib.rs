@@ -396,6 +396,7 @@ impl<'world> SpatialIndex<'world> {
                 .then_with(|| a.1.id.cmp(&b.1.id))
         };
         let mut cutoff = exit_squared;
+        let mut cutoff_initialized = false;
         let mut near_blocks = Vec::new();
         for (lower, cell) in nearby {
             // Strict comparison: equal-distance candidates may win the stable ID tie.
@@ -410,11 +411,17 @@ impl<'world> SpatialIndex<'world> {
                     &visible,
                     &mut candidates,
                 );
-                if candidates.len() >= MAX_VISIBLE {
+                // Once a valid cutoff exists, it remains a conservative
+                // upper bound until the next partition. Accumulate a bounded
+                // batch rather than repartitioning after every small cell.
+                if (!cutoff_initialized && candidates.len() >= MAX_VISIBLE)
+                    || candidates.len() >= 2 * MAX_VISIBLE
+                {
                     let (_, worst, _) =
                         candidates.select_nth_unstable_by(MAX_VISIBLE - 1, priority);
                     cutoff = worst.0;
                     candidates.truncate(MAX_VISIBLE);
+                    cutoff_initialized = true;
                 }
                 continue;
             }
@@ -436,13 +443,21 @@ impl<'world> SpatialIndex<'world> {
                     break;
                 }
                 self.append_block(block, observer, cutoff, &visible, &mut candidates);
-                if candidates.len() >= MAX_VISIBLE {
+                if (!cutoff_initialized && candidates.len() >= MAX_VISIBLE)
+                    || candidates.len() >= 2 * MAX_VISIBLE
+                {
                     let (_, worst, _) =
                         candidates.select_nth_unstable_by(MAX_VISIBLE - 1, priority);
                     cutoff = worst.0;
                     candidates.truncate(MAX_VISIBLE);
+                    cutoff_initialized = true;
                 }
             }
+        }
+        // A deferred batch must still run the exact final total-order cut.
+        if candidates.len() > MAX_VISIBLE {
+            candidates.select_nth_unstable_by(MAX_VISIBLE - 1, priority);
+            candidates.truncate(MAX_VISIBLE);
         }
         candidates
             .into_iter()
@@ -783,6 +798,81 @@ struct CandidateBudget {
     limit: usize,
 }
 
+// Preserve the exact chosen IDs while updating a compact sorted buffer once.
+// A large accepted batch otherwise performs one binary search and a possible
+// suffix move for every insert. Count absent IDs, then merge backward into
+// the same allocation; an unchanged prefix needs no copy.
+fn merge_selected<T: Copy>(
+    entries: &mut Vec<T>,
+    selected: &[Candidate<'_>],
+    key: impl Fn(&T) -> EntityId,
+    value: impl Fn(&Candidate<'_>) -> T,
+) {
+    if selected.is_empty() {
+        return;
+    }
+    debug_assert!(selected.windows(2).all(|p| p[0].entity.id < p[1].entity.id));
+    let old_len = entries.len();
+    let mut cursor = 0;
+    let mut missing = 0;
+    for candidate in selected {
+        let id = candidate.entity.id;
+        while cursor < old_len && key(&entries[cursor]) < id {
+            cursor += 1;
+        }
+        if cursor == old_len || key(&entries[cursor]) != id {
+            missing += 1;
+        }
+    }
+    let new_len = old_len + missing;
+    debug_assert!(new_len <= MAX_VISIBLE);
+    entries.resize(new_len, value(selected.last().unwrap()));
+    let mut old = old_len;
+    let mut pending = selected.len();
+    let mut out = new_len;
+    while pending > 0 {
+        let candidate = &selected[pending - 1];
+        out -= 1;
+        if old > 0 && key(&entries[old - 1]) > candidate.entity.id {
+            old -= 1;
+            entries[out] = entries[old];
+        } else {
+            if old > 0 && key(&entries[old - 1]) == candidate.entity.id {
+                old -= 1;
+            }
+            entries[out] = value(candidate);
+            pending -= 1;
+        }
+    }
+    debug_assert_eq!(old, out);
+}
+
+fn apply_selected(
+    staged: &mut State,
+    ages: &mut SelectionAges,
+    mut selected: Vec<Candidate<'_>>,
+    tick: u64,
+) {
+    // Sparse changes are cheaper with the existing keyed update.
+    if selected.len() < 16 {
+        for candidate in selected {
+            staged.insert(candidate.entity.id, *candidate.entity);
+            ages.mark(candidate.entity.id, tick);
+        }
+        return;
+    }
+    if !selected.windows(2).all(|p| p[0].entity.id < p[1].entity.id) {
+        selected.sort_unstable_by_key(|c| c.entity.id);
+    }
+    merge_selected(&mut staged.0, &selected, |e| e.id, |c| *c.entity);
+    merge_selected(
+        &mut ages.0,
+        &selected,
+        |pair| pair.0,
+        |c| (c.entity.id, tick),
+    );
+}
+
 fn schedule_candidates(
     staged: &mut State,
     current: &State,
@@ -857,17 +947,21 @@ fn schedule_candidates(
             candidates.sort_unstable_by(priority);
         }
     }
-    // When all positive costs fit, every candidate is admissible in any order.
-    for candidate in candidates {
+    // Finalize the exact ordered byte decisions before changing either
+    // buffer. Every cost is independently additive for one unique ID, so
+    // reordering only the already-admitted updates cannot change admission.
+    candidates.retain(|candidate| {
         let next = bytes
             .checked_add_signed(candidate.cost)
             .expect("bounded delta adjustment");
         if next <= budget.limit {
-            staged.insert(candidate.entity.id, *candidate.entity);
-            selected_at.mark(candidate.entity.id, tick);
             bytes = next;
+            true
+        } else {
+            false
         }
-    }
+    });
+    apply_selected(staged, selected_at, candidates, tick);
 }
 
 fn delta_size(base: &State, state: &State) -> usize {
@@ -955,6 +1049,68 @@ mod adaptive_selection_tests {
             dimension: 0,
             position: Vec3::new(x, 0.0, 0.0),
         }
+    }
+
+    #[test]
+    fn selected_batch_merge_matches_keyed_updates_for_sparse_dense_and_edges() {
+        let initial: State = (1..=256u64)
+            .map(|id| (EntityId(id * 2), entity(id * 2, 0.0)))
+            .collect();
+        let initial_ages = SelectionAges(
+            initial
+                .keys()
+                .filter(|id| id.0 % 4 == 0)
+                .map(|id| (*id, 7))
+                .collect(),
+        );
+        for count in [0, 1, 15, 16, 17, 64, 128, 256, 512] {
+            let mut actual = initial.clone();
+            let mut ages = initial_ages.clone();
+            let entities: Vec<_> = (1..=count as u64).rev().map(|id| entity(id, 1.0)).collect();
+            let selected: Vec<_> = entities
+                .iter()
+                .map(|e| Candidate {
+                    age: 1,
+                    distance: 0.0,
+                    entity: e,
+                    cost: UPSERT_BYTES as isize,
+                })
+                .collect();
+            let mut expected: BTreeMap<_, _> = initial.iter().map(|(id, e)| (*id, *e)).collect();
+            let mut expected_ages = initial_ages.to_map();
+            for e in &entities {
+                expected.insert(e.id, *e);
+                expected_ages.insert(e.id, 20);
+            }
+            apply_selected(&mut actual, &mut ages, selected, 20);
+            assert_eq!(
+                actual
+                    .iter()
+                    .map(|(id, e)| (*id, *e))
+                    .collect::<BTreeMap<_, _>>(),
+                expected
+            );
+            assert_eq!(ages.to_map(), expected_ages);
+            assert!(actual.len() <= MAX_VISIBLE && ages.0.len() <= MAX_VISIBLE);
+            assert!(actual.0.windows(2).all(|p| p[0].id < p[1].id));
+            assert!(ages.0.windows(2).all(|p| p[0].0 < p[1].0));
+        }
+        // All updates into an empty buffer, including the final capacity.
+        let entities: Vec<_> = (1..=512u64).map(|id| entity(id, 1.0)).collect();
+        let selected: Vec<_> = entities
+            .iter()
+            .map(|e| Candidate {
+                age: 1,
+                distance: 0.0,
+                entity: e,
+                cost: 0,
+            })
+            .collect();
+        let mut actual = State::default();
+        let mut ages = SelectionAges::default();
+        apply_selected(&mut actual, &mut ages, selected, 20);
+        assert_eq!(actual.0, entities);
+        assert_eq!(ages.0.len(), MAX_VISIBLE);
     }
 
     #[test]
@@ -1819,6 +1975,35 @@ mod spatial_tests {
                 position,
             )
             .unwrap()
+    }
+
+    #[test]
+    fn deferred_candidate_tail_still_applies_exact_final_cut_and_own_priority() {
+        let mut world = World::default();
+        // The observer's first coarse cell reaches the visibility cap. A
+        // later cell contributes 100 closer records, below the batch trim
+        // threshold, so the final cut must still replace the farthest IDs.
+        let mut far = Vec::new();
+        for _ in 0..MAX_VISIBLE - 1 {
+            far.push(world.spawn_object(0, Vec3::new(15.0, 15.0, 0.0)).unwrap());
+        }
+        let mut near = Vec::new();
+        for _ in 0..100 {
+            near.push(world.spawn_object(0, Vec3::new(16.0, 1.0, 0.0)).unwrap());
+        }
+        let session = join(&mut world, 1, 0, Vec3::new(1.0, 1.0, 0.0));
+        let observer = world.entities()[&world.session(session).unwrap().entity];
+        let index = SpatialIndex::build(&world);
+        let actual = index.relevant(&observer, |_| false);
+        assert_eq!(actual, reference(&world, observer, &BTreeSet::new()));
+        assert!(actual.contains_key(&observer.id));
+        assert!(near.iter().all(|id| actual.contains_key(id)));
+        assert!(far[..MAX_VISIBLE - 101]
+            .iter()
+            .all(|id| actual.contains_key(id)));
+        assert!(far[MAX_VISIBLE - 101..]
+            .iter()
+            .all(|id| !actual.contains_key(id)));
     }
 
     #[test]

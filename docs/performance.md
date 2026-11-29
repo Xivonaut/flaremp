@@ -1166,3 +1166,38 @@ Separate capped run `paced_profile 1800 1024 --output-budget 262144 --keyframe-b
 | Clustered | 7.9/14.1/23.8 | 5.3/10.2/17.8 | 1/6 | 8 | 229,638/0 |
 
 Distributed/clustered elapsed 60.073/60.375 s; max work 13.910/38.737 ms, max local accepted delay 19.380/48.215 ms; RSS peak 77,200 KiB for whole child. Observed encoded downstream 14,275,139/226,844,367 bytes (aggregate 1.90/30.06 Mbit/s), upstream 9,204,736/9,197,664 bytes (1.23/1.22 Mbit/s). Distributed no deferrals, peak tick/keyframe bytes 35,986/35,986. Clustered 756 keyframe deferrals, 0 aggregate deferrals, peak tick/keyframe bytes 236,380/128,370 (both within selected caps), all 128 first views by tick 13, subsequent maximum delivery gap 1 tick, final age <=1 tick. All 128 had valid views, 0 missing/stale and 0 host/ingress backpressure. Local tick-to-view delay measures only the accepted frame's own tick; it excludes admission/keyframe deferral time, which is shown independently. Clustered worst window P99 <=32.6 ms, 14 ticks work >=25 ms. Not stable performance acceptance, real network or 72-hour soak. Across these four layouts all 1,381,486 applied views matched an exact tick start; no unmatched samples; future runs must report coverage rather than assume it.
+
+### Exact batched spatial partition and adaptive updates (2026-11-29, Linux x86_64)
+
+Paired `host_profile 300 1024` (two runs) and `host_profile 300 eager` (one run), previous `d2a6e74` versus ADR-119 candidate, Rust 1.85.1, shared host, original 128-player/10,000-entity both-layout fixtures. Unpaced tick timing includes commands/simulation/index/replica work; encoded frame consumption and immediate ACK submission outside timed tick. Aggregate/keyframe caps absent, adaptive per-delta cap unchanged.
+
+| Version / policy | Distributed work P50/P95/P99 ms | Clustered work P50/P95/P99 ms | Clustered replication P50/P95/P99 ms |
+|---|---:|---:|---:|
+| Before adaptive 1 | 0.789/1.347/1.807 | 7.588/9.532/24.981 | 7.280/9.264/24.611 |
+| Before adaptive 2 | 0.733/1.137/1.467 | 6.919/9.300/19.753 | 6.611/8.888/18.547 |
+| After adaptive 1 | 0.695/0.929/1.370 | 6.539/7.229/10.904 | 6.259/6.897/10.010 |
+| After adaptive 2 | 0.676/0.783/0.946 | 6.529/7.201/11.509 | 6.247/6.935/11.055 |
+| Before eager | 0.661/0.882/1.163 | 5.556/6.352/7.935 | 5.266/6.074/7.651 |
+| After eager | 0.715/1.018/1.477 | 5.487/7.999/9.769 | 5.159/7.700/9.465 |
+
+All runs preserve identical aggregate counts, dense adaptive 1,521,883 upserts / 98,118 removes, 128 full snapshots/layout, max dense delta/full 1,020/12,837 bytes, zero backpressure. Adaptive downstream 2,418,275/40,252,819 bytes distributed/clustered, eager 2,418,275/54,347,719 bytes before and after. Independent map/spatial oracle tests verify exact selected records and ages, not just byte totals. Dense adaptive medians and P99 improve in these short local repetitions; eager P99 worsened, shared-host tails vary. Two intermediate batch-update-only runs had dense adaptive work P99 11.641/15.284 ms and replication medians 6.751/6.946 ms. A 4-unit medium-density cell refinement experiment was rejected: adaptive dense work medians 12.500/11.638 ms, index medians 2.461/2.280 ms; the final patch retains the existing grid sizes. No production performance claim based on these finite runs.
+
+Repeat ADR-118's 3,600-tick/layout `paced_profile 3600 1024 --fixed-input --oscillating --phases` with the new code. Same synthetic 128/10,000 layouts and policy; actual accepted inputs depend on wall-clock scheduling. Fixed-memory histogram upper bounds and exact coverage, no real transport.
+
+| Layout | Work P50/P95/P99 upper ms | Local tick-to-view P50/P95/P99 upper ms | Window failures / completed | Overruns | Applied / unmatched |
+|---|---:|---:|---:|---:|---:|
+| Distributed | 1.0/1.8/3.8 | 1.2/2.3/4.8 | 0/12 | 3 | 460,672/0 |
+| Clustered | 7.3/11.1/18.5 | 4.9/9.2/13.4 | 0/12 | 7 | 460,537/0 |
+
+Distributed/clustered elapsed 120.191/120.428 s; maximum work 73.467/95.096 ms, delay max 74.419/116.418 ms (127 clustered >100 ms samples), whole-child peak RSS 77,256 KiB. Observed downstream 28,522,814/454,372,702 encoded bytes (1.90/30.18 Mbit/s), upstream 18,420,736/18,403,216 bytes (1.23/1.22 Mbit/s). All 128 clients ended at tick 3599 or 3600, 0 missing/stale and 0 ingress backpressure. Clustered host backpressure/replication skips 255 (bounded output slots; max delivery gap 3 ticks), distributed zero. Clustered 8 ticks >=25 ms, all 12 windows met strict P99 <25 ms; worst bound 21.0 ms, compared with 3/12 failed windows in ADR-118. Max work and delay/overruns remain significant, no stability/72-hour or real wire acceptance.
+
+Repeat 1,800 ticks/layout with aggregate cap 262,144 bytes, independent keyframe cap 128,370 bytes and same adaptive delta budget/oscillating input: `paced_profile 1800 1024 --output-budget 262144 --keyframe-budget 128370 --fixed-input --oscillating --phases`.
+
+| Layout | Work P50/P95/P99 upper ms | Local tick-to-view P50/P95/P99 upper ms | Window failures / completed | Overruns | Applied / unmatched |
+|---|---:|---:|---:|---:|---:|
+| Distributed | 1.0/1.5/3.0 | 1.5/2.2/3.8 | 0/6 | 1 | 230,327/0 |
+| Clustered | 7.6/10.8/19.0 | 5.0/9.2/13.1 | 0/6 | 4 | 229,642/0 |
+
+Distributed/clustered elapsed 60.078/60.315 s, maximum work 108.020/120.768 ms (one >100 ms sample each), maximum accepted delay 108.896/121.689 ms (128/111 >100 ms samples), whole-child peak RSS 75,080 KiB. Observed downstream 14,180,749/227,544,068 encoded bytes (1.89/30.18 Mbit/s), upstream 9,208,672/9,191,584 bytes (1.23/1.22 Mbit/s). Distributed peak tick/keyframe 35,986/35,986, no deferrals; clustered 756 keyframe deferrals, zero aggregate deferrals, peak tick/keyframe 226,814/128,370 bytes within caps, all 128 first views by tick 13, subsequent maximum gap 1 tick and final age <=1 tick. Zero missing/stale or host/ingress backpressure. All 6 dense windows met P99 target, worst upper 21.4 ms compared with 1/6 failed before; 6 ticks >=25 ms. Across both runs all 36 complete windows passed, all 1,381,178 accepted views precisely matched tick starts. This is only finite local evidence; isolated deadline misses, queue skips in uncapped run and >100 ms tails remain, and no controlled-hardware, 72-hour or physical network acceptance.
+
+Fresh full-capacity virtual impairment `impairment_profile -- 128 10000 120 1024` reproduced the previous exact deterministic aggregate outcomes: 128/128 clients converged in both layouts, 9,685 applied views, 12,299 stale discarded, 0 missing baseline/overflow/backpressure, virtual latency P99 133.333 ms at original periodic 5% loss/0–250 ms jitter and duplicates/reordering. No actual network.
