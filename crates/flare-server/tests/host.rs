@@ -242,6 +242,44 @@ fn input(sequence: u64) -> Command {
 }
 
 #[test]
+fn movement_telemetry_distinguishes_accepted_commands_from_applied_latest_input() {
+    let mut host = Host::default();
+    let client = admit(&mut host, 1);
+    client.try_submit(input(1)).unwrap();
+    client.try_submit(input(2)).unwrap();
+    client.try_submit(input(2)).unwrap();
+    let first = host.tick_once().unwrap();
+    assert_eq!(
+        (
+            first.commands,
+            first.rejected,
+            first.movement_accepted,
+            first.movement_applied
+        ),
+        (3, 1, 2, 1)
+    );
+    let snapshot = client.try_receive().unwrap();
+    assert_eq!(snapshot.last_input, 2);
+    client
+        .try_submit(Command::Acknowledge(snapshot.tick))
+        .unwrap();
+    let second = host.tick_once().unwrap();
+    assert_eq!(
+        (
+            second.commands,
+            second.rejected,
+            second.movement_accepted,
+            second.movement_applied
+        ),
+        (1, 0, 0, 0)
+    );
+    client.try_receive().unwrap();
+    client.try_submit(input(3)).unwrap();
+    let report = host.run(&AtomicBool::new(false), 3).unwrap();
+    assert_eq!((report.movement_accepted, report.movement_applied), (1, 1));
+}
+
+#[test]
 fn profiled_tick_preserves_unprofiled_reports_and_snapshots() {
     let mut normal = Host::default();
     let mut profiled = Host::default();

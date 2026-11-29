@@ -838,3 +838,35 @@ Concurrent-consumer `paced_profile 300 <eager|1024> --output-budget <65536|26214
 | New 1024 256 KiB dense | 8,426 / 11,010 / 15,507 | 5,541 / 12,059 / 21,303 | 0 | 0 | 37,752/648 | 128 | 39,578,512/39,578,512 | 256,740/256,740 | 7/6/0 |
 
 Final whole-process child CPU ms/RSS KiB across both layouts: eager 64 = 3,136.888/169,912; eager 256 = 7,277.383/174,264; 1024 64 = 3,710.423/172,144; 1024 256 = 5,708.972/176,024. All final caps held. The old eager dense 64 run enqueued only keyframes, the new sends 11,420 frames including 128 complete frames, without increasing total bytes. Bootstrapping/gaps improve but small cap substantially defers views; dense 256 KiB eager P99 still above 25 ms, peak work 97,924 µs, 108 actual queue skips. Dense adaptive 256 KiB P99 15.507 ms in this run, max 29.132 ms, all peers observed final tick. Shared-host timing and different offered workload preclude a universal speedup claim or stable production capacity acceptance. Separate keyframe rate, network and soak remain open.
+
+### 2026-11-29 — Independent 30 Hz synthetic input load
+
+ADR-098 adds opt-in `--fixed-input`: 300 planned wall-clock slots × 128 peers (38,400), initial sequence prequeued, then newest due slot once per poll. It is independent of snapshot receipt. Missed slots are counted/coalesced, not replayed. Host counts actual player command acceptance and latest pending movement consumption; accepts can exceed applied because multiple valid inputs supersede each other before a step. Dynamic ownership input counts are separate and not included. The delivery-linked default remains for historical comparison.
+
+Rebuilt final `paced_profile 300 <eager|1024> --output-budget <cap> --fixed-input` on Linux x86_64 shared host, Rust 1.85.1, 128 players/10,000 entities, concurrent local consumer, no checkpoints. All eight runs: 128 clients with views, no missing/stale frames, no ingress pressure or movement submission failures. Work and local tick-start-to-applied-view quantiles µs, not actual network latency. Whole-process CPU/RSS measured per process across two layouts. All reported byte caps held.
+
+| Policy/cap/layout | Input attempted/submitted | Host accepted/applied | Coalesced/unreached | Observed applied seq min/max | Work P50/P95/P99 µs | View P50/P95/P99 µs | Overruns/queue skips |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1024 64 KiB distributed | 38,400/38,400 | 38,272/36,409 | 0/0 | 298/299 | 843 / 1,338 / 5,654 | 1,355 / 2,008 / 5,846 | 0/0 |
+| 1024 64 KiB clustered | 38,400/38,400 | 38,272/35,824 | 0/0 | 297/299 | 3,747 / 4,661 / 7,809 | 3,065 / 6,730 / 14,372 | 0/0 |
+| 1024 256 KiB distributed | 38,144/38,144 | 38,144/35,946 | 256/0 | 300/300 | 893 / 3,452 / 9,952 | 1,472 / 4,030 / 10,621 | 1/0 |
+| 1024 256 KiB clustered | 38,272/38,272 | 38,272/36,024 | 128/0 | 300/300 | 9,264 / 13,360 / 21,734 | 6,145 / 12,278 / 21,031 | 2/0 |
+| 1024 max cap distributed | 38,272/38,272 | 38,272/36,994 | 0/128 | 298/298 | 917 / 1,871 / 5,210 | 1,425 / 2,521 / 6,258 | 0/0 |
+| 1024 max cap clustered | 38,272/38,272 | 38,144/35,349 | 128/0 | 298/299 | 9,951 / 11,340 / 19,583 | 6,331 / 11,497 / 23,977 | 0/9 |
+| Eager 64 KiB distributed | 38,400/38,400 | 38,272/37,636 | 0/0 | 298/298 | 861 / 1,617 / 4,910 | 1,368 / 2,299 / 6,503 | 0/0 |
+| Eager 64 KiB clustered | 38,400/38,400 | 38,272/34,928 | 0/0 | 294/299 | 2,534 / 3,652 / 6,125 | 2,483 / 6,523 / 8,126 | 0/0 |
+
+| Policy/cap/layout | Sent/deferred | Received/full | Enqueued/observed bytes | Peak tick/full bytes | First/gap/final age ticks |
+|---|---:|---:|---:|---:|---:|
+| 1024 64 KiB distributed | 38,400/0 | 38,317/128 | 2,368,500/2,363,354 | 35,986/35,986 | 1/1/1 |
+| 1024 64 KiB clustered | 14,654/23,746 | 14,654/128 | 16,311,725/16,311,725 | 64,185/64,185 | 26/25/2 |
+| 1024 256 KiB distributed | 38,400/0 | 38,272/128 | 2,356,925/2,352,189 | 35,986/35,986 | 1/1/1 |
+| 1024 256 KiB clustered | 37,752/648 | 37,752/128 | 38,051,333/38,051,333 | 256,740/256,740 | 7/6/0 |
+| 1024 max cap distributed | 38,400/0 | 38,272/128 | 2,383,125/2,375,189 | 35,986/35,986 | 1/1/1 |
+| 1024 max cap clustered | 38,391/0 | 38,388/232 | 39,656,845/39,653,819 | 1,643,136/1,643,136 | 1/2/1 |
+| Eager 64 KiB distributed | 38,400/0 | 38,272/128 | 2,399,175/2,391,239 | 35,986/35,986 | 1/1/1 |
+| Eager 64 KiB clustered | 8,589/29,811 | 8,576/128 | 15,175,253/15,152,644 | 64,185/64,185 | 26/25/5 |
+
+Whole-process CPU ms/peak RSS KiB: adaptive 64 3,109.656/165,872; adaptive 256 6,154.245/173,688; adaptive max 6,717.295/175,548; eager 64 18,562.793/175,548. This is single shared-host observation, not a CPU/RSS speedup claim. All clustered adaptive variants offered 38,272–38,400 movements even though output service differed greatly; actual applied counts 35,349–36,024. All observed work P99 values below 25 ms this run, but adaptive 256 clustered had two deadlines missed; peak work 35.687 ms. Max-cap dense nine pressure skips and 232 full frames. Repeated earlier shared-host measurements remain variable, so no stable capacity/soak or network acceptance. New fixed scheduler must not be interpreted as exact per-host-tick delivery; elapsed scheduling can cross host step boundaries. Total/keyframe bytes exclude real wire overhead.
+
+Fresh Linux Rust 1.85.1/Node 24.22.3 verification after freeing reproducible older target output directories: 200 Rust and 184 strict Node tests passed, zero failures/skips; format, Clippy, all-target check, release build and 27 native/19 Node smoke commands passed. No source or prior GitHub changes removed.

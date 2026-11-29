@@ -186,3 +186,58 @@ fn bounds_and_preexisting_stop_are_enforced() {
     assert_eq!(summary.work.count(), 0);
     assert_eq!(summary.work.percentile(99), None);
 }
+#[test]
+fn fixture_input_clock_has_exact_30hz_boundaries_and_coalesces_missed_slots() {
+    use flare_server::soak::{DueInput, FixtureInputClock};
+    use std::time::Duration;
+    let mut clock = FixtureInputClock::new(6).unwrap();
+    assert_eq!(
+        clock.poll(Duration::ZERO),
+        Some(DueInput {
+            sequence: 1,
+            coalesced: 0
+        })
+    );
+    assert_eq!(clock.poll(Duration::from_nanos(33_333_333)), None);
+    assert_eq!(
+        clock.poll(Duration::from_nanos(33_333_334)),
+        Some(DueInput {
+            sequence: 2,
+            coalesced: 0
+        })
+    );
+    assert_eq!(
+        clock.poll(Duration::from_millis(100)),
+        Some(DueInput {
+            sequence: 4,
+            coalesced: 1
+        })
+    );
+    assert_eq!(clock.poll(Duration::from_millis(99)), None);
+    assert_eq!(clock.remaining(), 2);
+    assert_eq!(
+        clock.poll(Duration::MAX),
+        Some(DueInput {
+            sequence: 6,
+            coalesced: 1
+        })
+    );
+    assert_eq!(clock.poll(Duration::MAX), None);
+    assert_eq!(clock.remaining(), 0);
+}
+
+#[test]
+fn fixture_input_clock_exact_limit_and_invalid_limits() {
+    use flare_server::soak::FixtureInputClock;
+    use flare_server::MAX_SOAK_TICKS;
+    use std::time::Duration;
+    assert!(FixtureInputClock::new(0).is_none());
+    assert!(FixtureInputClock::new(MAX_SOAK_TICKS + 1).is_none());
+    let mut clock = FixtureInputClock::new(MAX_SOAK_TICKS).unwrap();
+    let first = clock.poll(Duration::ZERO).unwrap();
+    let final_due = clock.poll(Duration::MAX).unwrap();
+    assert_eq!(first.sequence, 1);
+    assert_eq!(final_due.sequence, MAX_SOAK_TICKS);
+    assert_eq!(final_due.coalesced, MAX_SOAK_TICKS - 2);
+    assert_eq!(clock.remaining(), 0);
+}

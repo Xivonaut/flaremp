@@ -6,6 +6,46 @@ pub const BUCKET_WIDTH_NS: u128 = 100_000;
 pub const LAST_FINITE_BUCKET: usize = 1_000;
 const OVERFLOW: usize = LAST_FINITE_BUCKET + 1;
 
+/// Pure clock for an owned synthetic load producer. At most one fresh input
+/// sequence per poll, with explicit skipped slots instead of catch-up bursts.
+#[derive(Debug)]
+pub struct FixtureInputClock {
+    limit: u64,
+    last: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DueInput {
+    pub sequence: u64,
+    pub coalesced: u64,
+}
+
+impl FixtureInputClock {
+    pub fn new(limit: u64) -> Option<Self> {
+        (1..=crate::MAX_SOAK_TICKS)
+            .contains(&limit)
+            .then_some(Self { limit, last: 0 })
+    }
+
+    pub fn poll(&mut self, elapsed: Duration) -> Option<DueInput> {
+        let sequence = (1 + elapsed.as_nanos() * u128::from(flare_core::TICK_HZ) / 1_000_000_000)
+            .min(u128::from(self.limit)) as u64;
+        if sequence <= self.last {
+            return None;
+        }
+        let coalesced = sequence - self.last - 1;
+        self.last = sequence;
+        Some(DueInput {
+            sequence,
+            coalesced,
+        })
+    }
+
+    pub fn remaining(&self) -> u64 {
+        self.limit - self.last
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bound {
     AtMost(Duration),

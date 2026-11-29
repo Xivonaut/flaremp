@@ -168,6 +168,8 @@ pub struct TickReport {
     pub tick: u64,
     pub commands: usize,
     pub rejected: usize,
+    pub movement_accepted: usize,
+    pub movement_applied: usize,
     pub sent: usize,
     pub backpressure: usize,
     /// Full output slot detected before snapshot construction (subset of backpressure).
@@ -203,6 +205,8 @@ pub struct RunReport {
     pub sent: u64,
     pub max_snapshot_bytes: usize,
     pub max_keyframe_bytes: usize,
+    pub movement_accepted: u64,
+    pub movement_applied: u64,
     pub elapsed: Duration,
 }
 
@@ -516,7 +520,9 @@ impl Host {
                         report.commands += 1;
                         let accepted = match command {
                             LocalCommand::Standard(Command::Input(input)) => {
-                                self.world.move_input(session, input).is_ok()
+                                let ok = self.world.move_input(session, input).is_ok();
+                                report.movement_accepted += usize::from(ok);
+                                ok
                             }
                             LocalCommand::Standard(Command::Acknowledge(tick)) => {
                                 peer.replica.acknowledge(tick)
@@ -550,7 +556,7 @@ impl Host {
             report.disconnected += 1;
         }
         let commands = mark();
-        self.world.step();
+        report.movement_applied = self.world.step_with_input_count();
         report.expired = self.expire_suspended();
         report.tick = self.world.tick();
         let simulation = mark();
@@ -779,6 +785,8 @@ impl Host {
                 report.sent += tick.sent as u64;
                 report.max_snapshot_bytes = report.max_snapshot_bytes.max(tick.snapshot_bytes);
                 report.max_keyframe_bytes = report.max_keyframe_bytes.max(tick.keyframe_bytes);
+                report.movement_accepted += tick.movement_accepted as u64;
+                report.movement_applied += tick.movement_applied as u64;
                 let overrun = schedule.complete(completed);
                 if overrun {
                     report.overruns += 1;

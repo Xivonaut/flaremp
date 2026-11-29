@@ -5,7 +5,7 @@ use flare_core::{
 use flare_protocol::{decode_snapshot, encode_client};
 use flare_server::{
     checkpoint::PeriodicCheckpoints,
-    soak::{Bound, Histogram, PhaseTimingSummary, TimingSummary},
+    soak::{Bound, FixtureInputClock, Histogram, PhaseTimingSummary, TimingSummary},
     Command, FrameError, Host, LocalClient, PacedProfile, RunReport, MAX_SOAK_TICKS,
     OUTPUT_CAPACITY,
 };
@@ -22,6 +22,7 @@ struct Client {
     own: EntityId,
     view: ClientView,
     last_input_tick: u64,
+    last_applied_input: u64,
 }
 
 #[derive(Default)]
@@ -40,14 +41,34 @@ struct Observed {
     max_delivery_gap_ticks: u64,
     arrivals: Vec<(u64, Instant)>,
     last_ticks: Vec<u64>,
+    movement_attempted: u64,
+    movement_submitted: u64,
+    movement_backpressure: u64,
+    movement_closed: u64,
+    movement_coalesced: u64,
+    movement_unreached: u64,
+    applied_input_min: u64,
+    applied_input_max: u64,
+    fixed_input: bool,
 }
 
 fn submit(client: &LocalClient, message: Command, observed: &mut Observed) {
+    let movement = matches!(message, Command::Input(_));
+    observed.movement_attempted += u64::from(movement);
     let bytes = encode_client(message).expect("original fixture message");
     match client.try_submit_frame(&bytes) {
-        Ok(()) => observed.upstream += bytes.len() as u64,
-        Err(FrameError::Backpressure) => observed.ingress_backpressure += 1,
-        Err(FrameError::Closed) => observed.closed_submissions += 1,
+        Ok(()) => {
+            observed.upstream += bytes.len() as u64;
+            observed.movement_submitted += u64::from(movement);
+        }
+        Err(FrameError::Backpressure) => {
+            observed.ingress_backpressure += 1;
+            observed.movement_backpressure += u64::from(movement);
+        }
+        Err(FrameError::Closed) => {
+            observed.closed_submissions += 1;
+            observed.movement_closed += u64::from(movement);
+        }
         Err(error) => panic!("unexpected fixture submission: {error:?}"),
     }
 }
@@ -67,12 +88,26 @@ fn consume(
     policy: Option<ReplicationPolicy>,
     mut observed: Observed,
     retain_arrivals: bool,
+    mut input_clock: Option<FixtureInputClock>,
 ) -> Observed {
     // One bounded observation for each successfully applied per-client snapshot.
     if retain_arrivals {
         observed.arrivals = Vec::with_capacity(clients.len() * ticks);
     }
+    let origin = Instant::now();
     while !done.load(Ordering::Acquire) {
+        // Fixed-rate input is independent of how many snapshots were received.
+        // Coalesce expired opportunities; never replay a backlog after a stall.
+        if let Some(due) = input_clock
+            .as_mut()
+            .and_then(|clock| clock.poll(origin.elapsed()))
+        {
+            observed.movement_coalesced += due.coalesced * clients.len() as u64;
+            for client in &mut clients {
+                client.last_input_tick = due.sequence;
+                submit(&client.endpoint, movement(due.sequence), &mut observed);
+            }
+        }
         let mut all_closed = true;
         for client in &mut clients {
             for _ in 0..OUTPUT_CAPACITY {
@@ -104,6 +139,8 @@ fn consume(
                     ApplyStatus::Applied => {
                         assert!(client.view.entities().unwrap().contains_key(&client.own));
                         observed.applied += 1;
+                        assert!(snapshot.last_input >= client.last_applied_input);
+                        client.last_applied_input = snapshot.last_input;
                         if let Some(previous_tick) = previous_tick {
                             observed.max_delivery_gap_ticks = observed
                                 .max_delivery_gap_ticks
@@ -130,7 +167,7 @@ fn consume(
                     ApplyStatus::InvalidSnapshot => panic!("invalid synthetic snapshot"),
                 }
                 let next = snapshot.tick + 1;
-                if next > client.last_input_tick {
+                if input_clock.is_none() && next > client.last_input_tick {
                     client.last_input_tick = next;
                     // Fresh input only: no retry loop or replay of queued old inputs.
                     submit(&client.endpoint, movement(next), &mut observed);
@@ -146,6 +183,11 @@ fn consume(
         .iter()
         .map(|client| client.view.latest_tick().unwrap_or(0))
         .collect();
+    observed.applied_input_min = clients.iter().map(|c| c.last_applied_input).min().unwrap();
+    observed.applied_input_max = clients.iter().map(|c| c.last_applied_input).max().unwrap();
+    if let Some(clock) = input_clock {
+        observed.movement_unreached = clock.remaining() * clients.len() as u64;
+    }
     observed
 }
 
@@ -262,6 +304,19 @@ fn report_counts(observed: &Observed, run: &RunReport, ticks: usize) {
     assert!(observed.downstream <= run.snapshot_bytes);
     assert!(observed.full_bytes <= run.keyframe_bytes);
     assert!(run.max_keyframe_bytes <= run.max_snapshot_bytes);
+    assert_eq!(
+        observed.movement_attempted,
+        observed.movement_submitted + observed.movement_backpressure + observed.movement_closed
+    );
+    assert!(run.movement_applied <= run.movement_accepted);
+    assert!(run.movement_accepted <= observed.movement_submitted);
+    if observed.fixed_input {
+        assert_eq!(
+            observed.movement_attempted + observed.movement_coalesced + observed.movement_unreached,
+            ticks as u64 * MAX_PLAYERS as u64
+        );
+        assert!(observed.applied_input_max <= ticks as u64);
+    }
     println!("encoded_bytes upstream={} downstream={} received={} applied={} full={} missing={} stale={} ingress_backpressure={} closed_submissions={}",
         observed.upstream, observed.downstream, observed.received, observed.applied, observed.full,
         observed.missing, observed.stale, observed.ingress_backpressure, observed.closed_submissions);
@@ -276,6 +331,7 @@ fn report_counts(observed: &Observed, run: &RunReport, ticks: usize) {
         .max();
     println!("output_budget_telemetry sent={} deferred={} enqueued_bytes={} enqueued_keyframe_bytes={} peak_tick_bytes={} peak_tick_keyframe_bytes={} observed_keyframe_bytes={} unobserved_frames={} unobserved_bytes={}", run.sent, run.budget_deferred, run.snapshot_bytes, run.keyframe_bytes, run.max_snapshot_bytes, run.max_keyframe_bytes, observed.full_bytes, run.sent-observed.received, run.snapshot_bytes-observed.downstream);
     println!("view_service max_first_view_tick={} max_delivery_gap_ticks={} max_final_age_ticks={max_final_age:?}", observed.max_first_view_tick, observed.max_delivery_gap_ticks);
+    println!("movement_input fixed_clock={} attempted={} submitted={} accepted={} applied={} backpressure={} closed={} coalesced={} unreached={} observed_applied_sequence_min={} observed_applied_sequence_max={}", observed.fixed_input, observed.movement_attempted, observed.movement_submitted, run.movement_accepted, run.movement_applied, observed.movement_backpressure, observed.movement_closed, observed.movement_coalesced, observed.movement_unreached, observed.applied_input_min, observed.applied_input_max);
 }
 
 fn print_histogram(label: &str, histogram: &Histogram) {
@@ -301,13 +357,19 @@ enum Profile {
     Phases(RunReport, Box<PhaseTimingSummary>),
 }
 
+#[derive(Clone, Copy)]
+struct ProfileMode {
+    summary: bool,
+    phase_summary: bool,
+    fixed_input: bool,
+}
+
 fn run(
     clustered: bool,
     ticks: usize,
     policy: Option<ReplicationPolicy>,
     root: Option<&Path>,
-    summary: bool,
-    phase_summary: bool,
+    mode: ProfileMode,
     output_budget: Option<usize>,
 ) {
     let layout = if clustered {
@@ -322,7 +384,16 @@ fn run(
             .expect("valid aggregate fixture budget");
     }
     let mut clients = Vec::with_capacity(MAX_PLAYERS);
-    let mut observed = Observed::default();
+    let mut observed = Observed {
+        fixed_input: mode.fixed_input,
+        ..Observed::default()
+    };
+    let mut input_clock = mode
+        .fixed_input
+        .then(|| FixtureInputClock::new(ticks as u64).unwrap());
+    if let Some(clock) = input_clock.as_mut() {
+        assert_eq!(clock.poll(Duration::ZERO).unwrap().sequence, 1);
+    }
     for i in 0..MAX_PLAYERS {
         let id = i as u64 + 1;
         let at = if clustered {
@@ -346,6 +417,7 @@ fn run(
             own,
             view: ClientView::default(),
             last_input_tick: 1,
+            last_applied_input: 0,
         });
     }
     for i in MAX_PLAYERS..MAX_ENTITIES {
@@ -359,13 +431,23 @@ fn run(
     });
     let done = AtomicBool::new(false);
     let (profile, observed) = thread::scope(|scope| {
-        let consumer = scope.spawn(|| consume(clients, &done, ticks, policy, observed, !summary));
+        let consumer = scope.spawn(|| {
+            consume(
+                clients,
+                &done,
+                ticks,
+                policy,
+                observed,
+                !mode.summary,
+                input_clock,
+            )
+        });
         let stop = AtomicBool::new(false);
-        let result = if phase_summary {
+        let result = if mode.phase_summary {
             host.run_phase_summary(&stop, ticks as u64)
                 .map(|(run, timing)| Profile::Phases(run, Box::new(timing)))
                 .map_err(flare_server::checkpoint::CheckpointRunError::from)
-        } else if summary {
+        } else if mode.summary {
             host.run_summary(&stop, ticks as u64)
                 .map(|(run, timing)| Profile::Summary(run, Box::new(timing)))
                 .map_err(flare_server::checkpoint::CheckpointRunError::from)
@@ -456,6 +538,10 @@ fn main() {
     } else {
         None
     };
+    let fixed_input = third.as_deref().is_some_and(|v| v == "--fixed-input");
+    if fixed_input {
+        third = args.next();
+    }
     let phase_summary = third.as_deref().is_some_and(|v| v == "--phases");
     let summary = phase_summary || third.as_deref().is_some_and(|v| v == "--summary");
     let root = if summary {
@@ -475,23 +561,12 @@ fn main() {
     if let Some(root) = &root {
         assert!(root.is_dir(), "existing private checkpoint root required");
     }
-    println!("paced original fixture; one concurrent local consumer, no network; budget={:?}, output_budget={output_budget:?}, checkpoints={}, phase_summary={phase_summary}", policy.map(ReplicationPolicy::delta_bytes), root.is_some());
-    run(
-        false,
-        ticks,
-        policy,
-        root.as_deref(),
+    println!("paced original fixture; one concurrent local consumer, no network; budget={:?}, output_budget={output_budget:?}, fixed_input={fixed_input}, checkpoints={}, phase_summary={phase_summary}", policy.map(ReplicationPolicy::delta_bytes), root.is_some());
+    let mode = ProfileMode {
         summary,
         phase_summary,
-        output_budget,
-    );
-    run(
-        true,
-        ticks,
-        policy,
-        root.as_deref(),
-        summary,
-        phase_summary,
-        output_budget,
-    );
+        fixed_input,
+    };
+    run(false, ticks, policy, root.as_deref(), mode, output_budget);
+    run(true, ticks, policy, root.as_deref(), mode, output_budget);
 }

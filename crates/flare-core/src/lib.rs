@@ -449,7 +449,15 @@ impl World {
     }
 
     pub fn step(&mut self) {
+        self.step_with_input_count();
+    }
+
+    /// Advance the same authoritative step and return the number of actual
+    /// player movement inputs applied (not queued or superseded sequences).
+    /// Dynamic ownership inputs are intentionally excluded from this counter.
+    pub fn step_with_input_count(&mut self) -> usize {
         self.tick = self.tick.checked_add(1).expect("simulation tick exhausted");
+        let mut applied = 0;
         for player in self.sessions.values_mut() {
             if let Some(input) = player.pending.take() {
                 let entity = self
@@ -459,6 +467,7 @@ impl World {
                 entity.position = advance_position(entity.position, input)
                     .expect("validated world position and input");
                 player.last_applied_input = input.sequence;
+                applied += 1;
             }
         }
         for (&id, state) in &mut self.leases {
@@ -500,6 +509,7 @@ impl World {
                 state.revoke();
             }
         }
+        applied
     }
 
     /// Disconnect a trusted local session without despawning its player entity.
