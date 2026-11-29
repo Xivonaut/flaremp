@@ -1,4 +1,17 @@
 /* Revision-pinned evidence corridor. Motion illustrates the review path; labels remain the source of truth. */
+.batch-comparison{display:grid;gap:12px;min-width:0;padding:clamp(12px,2.4vw,24px);border:1px solid #ffbd9e65;border-radius:12px;background:radial-gradient(ellipse at 90% 10%,#ffc19a15,transparent 56%),linear-gradient(145deg,#24243b,#132832)}
+.batch-comparison h5,.batch-comparison h6{margin:0;font-size:1rem;color:#f9e2d6}
+.batch-comparison p{margin:0;overflow-wrap:anywhere}
+.batch-chart{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;min-width:0}
+.batch-chart>article{display:grid;gap:14px;align-content:start;min-width:0;padding:14px;border:1px solid #ffc7a365;border-radius:9px;background:#171e30}
+.batch-chart>article[data-stage=after]{border-color:#a9ffe780;background:#143039}
+.batch-chart .baseline-track i{transform-origin:left;animation:batch-reveal .6s cubic-bezier(.2,.8,.2,1) both}
+.batch-chart>article[data-stage=after] .baseline-track i{background:linear-gradient(90deg,#33849a,#a9ffe7)}
+.batch-chart[data-policy=eager]>article[data-stage=after] .baseline-track i{background:repeating-linear-gradient(135deg,#db7c9e 0 6px,#ffbb9a 6px 12px)}
+@keyframes batch-reveal{from{transform:scaleX(.02);opacity:.5}to{transform:scaleX(1);opacity:1}}
+.pause-motion .batch-chart .baseline-track i{animation:none!important}
+@media(prefers-reduced-motion:reduce){.batch-chart .baseline-track i{animation:none!important}}
+@media(max-width:600px){.batch-chart{grid-template-columns:1fr}}
 .evidence-journey{position:relative;isolation:isolate;overflow:hidden;margin:34px 0;padding:clamp(22px,4vw,42px);border:1px solid #ff9fbb40;border-radius:20px;background:radial-gradient(circle at 85% 5%,#ff638b2b,transparent 34%),linear-gradient(135deg,#171328,#0a1120 62%,#0d2227)}
 .evidence-journey::after{content:"";position:absolute;z-index:-1;inset:0;background:repeating-linear-gradient(90deg,transparent 0 54px,#ffffff08 55px 56px),repeating-linear-gradient(0deg,transparent 0 34px,#74f9dd08 35px 36px);mask-image:linear-gradient(90deg,#000,transparent)}
 .evidence-journey-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,.72fr);gap:24px;align-items:end}.evidence-journey-kicker{font-size:12px;font-weight:850;letter-spacing:.18em;color:#74f9dd}.evidence-journey h3{margin:8px 0 0;font-size:clamp(30px,4vw,52px);line-height:1;letter-spacing:-.05em}.evidence-journey-head p{margin:0;color:#bac3d6}
