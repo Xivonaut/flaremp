@@ -9,7 +9,10 @@ use flare_core::{
 };
 pub use flare_protocol::ClientMessage as Command;
 use flare_protocol::{decode_client, encode_snapshot, CodecError};
-use flare_sync::{ClientReplica, ReplicationPolicy, Snapshot, SpatialIndex, MAX_DELTA_FRAME_BYTES};
+use flare_sync::{
+    ClientReplica, KeyframeDeferred, ReplicationPolicy, Snapshot, SpatialIndex,
+    MAX_DELTA_FRAME_BYTES, MAX_FULL_FRAME_BYTES,
+};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
@@ -23,6 +26,7 @@ pub const MAX_RECONNECT_GRACE_TICKS: u64 = 300;
 pub const MAX_PROFILE_TICKS: u64 = 108_000;
 pub const MAX_SOAK_TICKS: u64 = 72 * 60 * 60 * TICK_HZ as u64;
 pub const MAX_OUTPUT_BUDGET: usize = MAX_PLAYERS * MAX_DELTA_FRAME_BYTES;
+pub const MAX_KEYFRAME_BUDGET: usize = MAX_PLAYERS * MAX_FULL_FRAME_BYTES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameError {
@@ -141,6 +145,7 @@ pub enum HostError {
     NotSuspended,
     InvalidProfileLimit,
     InvalidOutputBudget,
+    InvalidKeyframeBudget,
 }
 
 impl From<WorldError> for HostError {
@@ -176,6 +181,8 @@ pub struct TickReport {
     pub replication_skipped: usize,
     /// Eligible output generation deferred by the optional aggregate byte cap.
     pub budget_deferred: usize,
+    /// Full frame would exceed separate keyframe allowance (not total deferral).
+    pub keyframe_deferred: usize,
     /// Encoded snapshot bytes successfully enqueued (including full frames).
     pub snapshot_bytes: usize,
     pub keyframe_bytes: usize,
@@ -200,6 +207,7 @@ pub struct RunReport {
     pub backpressure: u64,
     pub replication_skipped: u64,
     pub budget_deferred: u64,
+    pub keyframe_deferred: u64,
     pub snapshot_bytes: u64,
     pub keyframe_bytes: u64,
     pub sent: u64,
@@ -263,6 +271,7 @@ pub struct Host {
     stopped: bool,
     policy: Option<ReplicationPolicy>,
     output_budget: Option<usize>,
+    keyframe_budget: Option<usize>,
     output_cursor: Option<SessionId>,
     reconnect_grace: u64,
     suspended: BTreeMap<SessionId, u64>,
@@ -296,6 +305,20 @@ impl Host {
             return Err(HostError::InvalidOutputBudget);
         }
         self.output_budget = Some(bytes);
+        Ok(self)
+    }
+
+    /// Optional independent per-tick full-frame cap. At least one maximum
+    /// complete frame fits, so a rotating eligible peer can always recover.
+    pub fn with_keyframe_budget(mut self, bytes: usize) -> Result<Self, HostError> {
+        if self.stopped
+            || !self.peers.is_empty()
+            || !self.suspended.is_empty()
+            || !(MAX_FULL_FRAME_BYTES..=MAX_KEYFRAME_BUDGET).contains(&bytes)
+        {
+            return Err(HostError::InvalidKeyframeBudget);
+        }
+        self.keyframe_budget = Some(bytes);
         Ok(self)
     }
 
@@ -563,6 +586,7 @@ impl Host {
         let index = SpatialIndex::build(&self.world);
         let spatial_index = mark();
         let mut remaining = self.output_budget.unwrap_or(MAX_OUTPUT_BUDGET);
+        let mut remaining_keyframes = self.keyframe_budget.unwrap_or(MAX_KEYFRAME_BUDGET);
         let limited = self.output_budget.is_some();
         let mut first_deferred = None;
         let mut replicate = |session: SessionId, peer: &mut Peer| {
@@ -587,10 +611,19 @@ impl Host {
                 first_deferred.get_or_insert(session);
                 return;
             }
-            let snapshot = peer
-                .replica
-                .snapshot(&index, session)
-                .expect("one replica per active peer per tick");
+            let snapshot = match peer.replica.snapshot_with_keyframe_budget(
+                &index,
+                session,
+                remaining_keyframes,
+            ) {
+                Ok(snapshot) => snapshot.expect("one replica per active peer per tick"),
+                Err(KeyframeDeferred) => {
+                    peer.snapshot_slots.release();
+                    report.keyframe_deferred += 1;
+                    first_deferred.get_or_insert(session);
+                    return;
+                }
+            };
             let bytes = snapshot.encoded_bytes();
             let full = snapshot.baseline.is_none();
             debug_assert!(bytes <= ceiling);
@@ -600,6 +633,7 @@ impl Host {
                     remaining -= bytes;
                     report.snapshot_bytes += bytes;
                     if full {
+                        remaining_keyframes -= bytes;
                         report.keyframe_bytes += bytes;
                     }
                 }
@@ -780,6 +814,7 @@ impl Host {
                 report.backpressure += tick.backpressure as u64;
                 report.replication_skipped += tick.replication_skipped as u64;
                 report.budget_deferred += tick.budget_deferred as u64;
+                report.keyframe_deferred += tick.keyframe_deferred as u64;
                 report.snapshot_bytes += tick.snapshot_bytes as u64;
                 report.keyframe_bytes += tick.keyframe_bytes as u64;
                 report.sent += tick.sent as u64;

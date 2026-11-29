@@ -329,7 +329,7 @@ fn report_counts(observed: &Observed, run: &RunReport, ticks: usize) {
         .filter(|&&tick| tick > 0)
         .map(|&tick| ticks as u64 - tick)
         .max();
-    println!("output_budget_telemetry sent={} deferred={} enqueued_bytes={} enqueued_keyframe_bytes={} peak_tick_bytes={} peak_tick_keyframe_bytes={} observed_keyframe_bytes={} unobserved_frames={} unobserved_bytes={}", run.sent, run.budget_deferred, run.snapshot_bytes, run.keyframe_bytes, run.max_snapshot_bytes, run.max_keyframe_bytes, observed.full_bytes, run.sent-observed.received, run.snapshot_bytes-observed.downstream);
+    println!("output_budget_telemetry sent={} deferred={} keyframe_deferred={} enqueued_bytes={} enqueued_keyframe_bytes={} peak_tick_bytes={} peak_tick_keyframe_bytes={} observed_keyframe_bytes={} unobserved_frames={} unobserved_bytes={}", run.sent, run.budget_deferred, run.keyframe_deferred, run.snapshot_bytes, run.keyframe_bytes, run.max_snapshot_bytes, run.max_keyframe_bytes, observed.full_bytes, run.sent-observed.received, run.snapshot_bytes-observed.downstream);
     println!("view_service max_first_view_tick={} max_delivery_gap_ticks={} max_final_age_ticks={max_final_age:?}", observed.max_first_view_tick, observed.max_delivery_gap_ticks);
     println!("movement_input fixed_clock={} attempted={} submitted={} accepted={} applied={} backpressure={} closed={} coalesced={} unreached={} observed_applied_sequence_min={} observed_applied_sequence_max={}", observed.fixed_input, observed.movement_attempted, observed.movement_submitted, run.movement_accepted, run.movement_applied, observed.movement_backpressure, observed.movement_closed, observed.movement_coalesced, observed.movement_unreached, observed.applied_input_min, observed.applied_input_max);
 }
@@ -371,6 +371,7 @@ fn run(
     root: Option<&Path>,
     mode: ProfileMode,
     output_budget: Option<usize>,
+    keyframe_budget: Option<usize>,
 ) {
     let layout = if clustered {
         "clustered"
@@ -382,6 +383,11 @@ fn run(
         host = host
             .with_output_budget(bytes)
             .expect("valid aggregate fixture budget");
+    }
+    if let Some(bytes) = keyframe_budget {
+        host = host
+            .with_keyframe_budget(bytes)
+            .expect("valid keyframe fixture budget");
     }
     let mut clients = Vec::with_capacity(MAX_PLAYERS);
     let mut observed = Observed {
@@ -461,14 +467,17 @@ fn run(
     match profile {
         Profile::Exact(profile) => {
             assert!(output_budget.is_none_or(|cap| profile.run.max_snapshot_bytes <= cap));
+            assert!(keyframe_budget.is_none_or(|cap| profile.run.max_keyframe_bytes <= cap));
             report(profile, observed, ticks, layout)
         }
         Profile::Summary(run, timing) => {
             assert!(output_budget.is_none_or(|cap| run.max_snapshot_bytes <= cap));
+            assert!(keyframe_budget.is_none_or(|cap| run.max_keyframe_bytes <= cap));
             report_summary(run, &timing, &observed, ticks, layout)
         }
         Profile::Phases(run, timing) => {
             assert!(output_budget.is_none_or(|cap| run.max_snapshot_bytes <= cap));
+            assert!(keyframe_budget.is_none_or(|cap| run.max_keyframe_bytes <= cap));
             report_summary(run, &timing.timing, &observed, ticks, layout);
             assert_eq!(timing.overruns, run.overruns);
             for (name, histogram) in [
@@ -538,6 +547,23 @@ fn main() {
     } else {
         None
     };
+    let keyframe_budget = if third.as_deref().is_some_and(|v| v == "--keyframe-budget") {
+        let bytes = args
+            .next()
+            .expect("keyframe budget bytes")
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            Host::default().with_keyframe_budget(bytes).is_ok(),
+            "invalid keyframe budget"
+        );
+        third = args.next();
+        Some(bytes)
+    } else {
+        None
+    };
     let fixed_input = third.as_deref().is_some_and(|v| v == "--fixed-input");
     if fixed_input {
         third = args.next();
@@ -561,12 +587,28 @@ fn main() {
     if let Some(root) = &root {
         assert!(root.is_dir(), "existing private checkpoint root required");
     }
-    println!("paced original fixture; one concurrent local consumer, no network; budget={:?}, output_budget={output_budget:?}, fixed_input={fixed_input}, checkpoints={}, phase_summary={phase_summary}", policy.map(ReplicationPolicy::delta_bytes), root.is_some());
+    println!("paced original fixture; one concurrent local consumer, no network; budget={:?}, output_budget={output_budget:?}, keyframe_budget={keyframe_budget:?}, fixed_input={fixed_input}, checkpoints={}, phase_summary={phase_summary}", policy.map(ReplicationPolicy::delta_bytes), root.is_some());
     let mode = ProfileMode {
         summary,
         phase_summary,
         fixed_input,
     };
-    run(false, ticks, policy, root.as_deref(), mode, output_budget);
-    run(true, ticks, policy, root.as_deref(), mode, output_budget);
+    run(
+        false,
+        ticks,
+        policy,
+        root.as_deref(),
+        mode,
+        output_budget,
+        keyframe_budget,
+    );
+    run(
+        true,
+        ticks,
+        policy,
+        root.as_deref(),
+        mode,
+        output_budget,
+        keyframe_budget,
+    );
 }

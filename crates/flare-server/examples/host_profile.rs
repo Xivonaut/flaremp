@@ -23,11 +23,16 @@ fn profile(
     ticks: usize,
     policy: Option<ReplicationPolicy>,
     output_budget: Option<usize>,
+    keyframe_budget: Option<usize>,
 ) {
     let mut host = policy.map_or_else(Host::default, Host::with_replication_policy);
     if let Some(bytes) = output_budget {
         host = host.with_output_budget(bytes).unwrap();
     }
+    if let Some(bytes) = keyframe_budget {
+        host = host.with_keyframe_budget(bytes).unwrap();
+    }
+    let limited = output_budget.is_some() || keyframe_budget.is_some();
     let mut clients = Vec::with_capacity(MAX_PLAYERS);
     for i in 0..MAX_PLAYERS {
         let id = i as u64 + 1;
@@ -62,11 +67,12 @@ fn profile(
     let mut max_delta = 0usize;
     let mut max_full = 0usize;
     let mut deferred = 0usize;
+    let mut keyframe_deferred = 0usize;
     let mut peak_tick_bytes = 0usize;
     let mut peak_tick_keyframe_bytes = 0usize;
     let mut latest = vec![0usize; clients.len()];
     let mut max_gap = 0usize;
-    let mut views = output_budget.map(|_| {
+    let mut views = limited.then(|| {
         (0..clients.len())
             .map(|_| ClientView::default())
             .collect::<Vec<_>>()
@@ -93,20 +99,25 @@ fn profile(
         ]) {
             samples.push(duration.as_micros());
         }
-        assert_eq!(report.sent + report.budget_deferred, clients.len());
+        assert_eq!(
+            report.sent + report.budget_deferred + report.keyframe_deferred,
+            clients.len()
+        );
         assert_eq!(report.rejected, 0);
         backpressure += report.backpressure;
         deferred += report.budget_deferred;
+        keyframe_deferred += report.keyframe_deferred;
         peak_tick_bytes = peak_tick_bytes.max(report.snapshot_bytes);
         peak_tick_keyframe_bytes = peak_tick_keyframe_bytes.max(report.keyframe_bytes);
         assert!(output_budget.is_none_or(|cap| report.snapshot_bytes <= cap));
+        assert!(keyframe_budget.is_none_or(|cap| report.keyframe_bytes <= cap));
         let mut tick_bytes = 0;
         let mut tick_keyframe_bytes = 0;
         let mut received = 0;
         for (i, client) in clients.iter().enumerate() {
             let bytes = match client.try_receive_frame() {
                 Ok(bytes) => bytes,
-                Err(FrameError::Empty) if output_budget.is_some() => continue,
+                Err(FrameError::Empty) if limited => continue,
                 Err(e) => panic!("unexpected receive: {e:?}"),
             };
             received += 1;
@@ -152,13 +163,13 @@ fn profile(
     let downstream_total: usize = downstream.iter().sum();
     println!("encoded_frame_bytes upstream_total={} downstream_total={} upstream_per_client_min={} upstream_per_client_max={} downstream_per_client_min={} downstream_per_client_max={}", upstream_total, downstream_total, upstream.iter().min().unwrap(), upstream.iter().max().unwrap(), downstream.iter().min().unwrap(), downstream.iter().max().unwrap());
     println!("frame_limits max_delta={max_delta} max_full={max_full}");
-    if output_budget.is_some() {
+    if limited {
         if ticks >= MAX_PLAYERS {
             assert!(latest.iter().all(|&t| t > 0));
             assert!(max_gap <= MAX_PLAYERS);
             assert!(ticks - latest.iter().min().unwrap() < MAX_PLAYERS);
         }
-        println!("aggregate_output_budget deferred={deferred} peak_tick_bytes={peak_tick_bytes} peak_tick_keyframe_bytes={peak_tick_keyframe_bytes} clients_with_view={} max_delivery_gap_ticks={max_gap} max_final_age_ticks={}", latest.iter().filter(|&&t| t > 0).count(), ticks - latest.iter().min().unwrap());
+        println!("aggregate_output_budget deferred={deferred} keyframe_deferred={keyframe_deferred} peak_tick_bytes={peak_tick_bytes} peak_tick_keyframe_bytes={peak_tick_keyframe_bytes} clients_with_view={} max_delivery_gap_ticks={max_gap} max_final_age_ticks={}", latest.iter().filter(|&&t| t > 0).count(), ticks - latest.iter().min().unwrap());
     }
     for (name, mut samples) in ["commands", "simulation", "spatial_index", "replication"]
         .into_iter()
@@ -188,7 +199,10 @@ fn main() {
     let output_budget = std::env::args()
         .nth(3)
         .map(|v| v.parse().expect("aggregate byte budget integer"));
-    assert!(std::env::args().nth(4).is_none());
+    let keyframe_budget = std::env::args()
+        .nth(4)
+        .map(|v| v.parse().expect("keyframe byte budget integer"));
+    assert!(std::env::args().nth(5).is_none());
     println!(
         "in-process host tick profile; frame encode/decode and consumer work outside tick measurement; encoded bytes exclude any transport; no wire or pacing"
     );
@@ -196,7 +210,7 @@ fn main() {
         "delta_budget={:?}",
         policy.map(ReplicationPolicy::delta_bytes)
     );
-    println!("aggregate_output_budget={output_budget:?}");
-    profile(false, ticks, policy, output_budget);
-    profile(true, ticks, policy, output_budget);
+    println!("aggregate_output_budget={output_budget:?} keyframe_budget={keyframe_budget:?}");
+    profile(false, ticks, policy, output_budget, keyframe_budget);
+    profile(true, ticks, policy, output_budget, keyframe_budget);
 }

@@ -280,6 +280,107 @@ fn movement_telemetry_distinguishes_accepted_commands_from_applied_latest_input(
 }
 
 #[test]
+fn separate_keyframe_cap_rotates_bootstrap_but_does_not_block_established_deltas() {
+    use flare_sync::MAX_FULL_FRAME_BYTES;
+    for policy in [None, Some(ReplicationPolicy::default())] {
+        let mut host = policy
+            .map_or_else(Host::default, Host::with_replication_policy)
+            .with_output_budget(65_536)
+            .unwrap()
+            .with_keyframe_budget(MAX_FULL_FRAME_BYTES)
+            .unwrap();
+        let clients: Vec<_> = (1..=3).map(|id| admit(&mut host, id)).collect();
+        for _ in 0..MAX_VISIBLE - 3 {
+            host.spawn_fixture_object(0, Vec3::default()).unwrap();
+        }
+        let mut views: Vec<_> = (0..3).map(|_| ClientView::default()).collect();
+        for tick in 1..=3 {
+            if tick == 2 {
+                clients[1].try_submit(Command::Acknowledge(1)).unwrap();
+            }
+            let report = host.tick_once().unwrap();
+            assert_eq!(report.sent, tick as usize);
+            assert_eq!(report.keyframe_deferred, 3 - tick as usize);
+            assert_eq!(report.budget_deferred, 0);
+            assert_eq!(report.keyframe_bytes, MAX_FULL_FRAME_BYTES);
+            assert_eq!(report.rejected, usize::from(tick == 2));
+            for (i, client) in clients.iter().enumerate() {
+                if i < tick as usize {
+                    let snapshot = client.try_receive().unwrap();
+                    assert_eq!(snapshot.baseline.is_none(), i + 1 == tick as usize);
+                    assert!(views[i].apply(&snapshot));
+                    client
+                        .try_submit(Command::Acknowledge(snapshot.tick))
+                        .unwrap();
+                } else {
+                    assert_eq!(client.try_receive(), Err(TryRecvError::Empty));
+                }
+            }
+        }
+        let report = host.tick_once().unwrap();
+        assert_eq!(
+            (report.sent, report.keyframe_bytes, report.keyframe_deferred),
+            (3, 0, 0)
+        );
+    }
+}
+
+#[test]
+fn keyframe_cap_is_validated_and_full_recovery_after_resync_remains_fair() {
+    use flare_server::MAX_KEYFRAME_BUDGET;
+    use flare_sync::MAX_FULL_FRAME_BYTES;
+    for bytes in [
+        0,
+        MAX_FULL_FRAME_BYTES - 1,
+        MAX_KEYFRAME_BUDGET + 1,
+        usize::MAX,
+    ] {
+        assert!(matches!(
+            Host::default().with_keyframe_budget(bytes),
+            Err(HostError::InvalidKeyframeBudget)
+        ));
+    }
+    assert!(Host::default()
+        .with_keyframe_budget(MAX_KEYFRAME_BUDGET)
+        .is_ok());
+    let mut active = Host::default();
+    let _endpoint = admit(&mut active, 9);
+    assert!(matches!(
+        active.with_keyframe_budget(MAX_FULL_FRAME_BYTES),
+        Err(HostError::InvalidKeyframeBudget)
+    ));
+    let mut host = Host::default()
+        .with_keyframe_budget(MAX_FULL_FRAME_BYTES)
+        .unwrap();
+    let clients: Vec<_> = (1..=2).map(|id| admit(&mut host, id)).collect();
+    for _ in 0..MAX_VISIBLE - 2 {
+        host.spawn_fixture_object(0, Vec3::default()).unwrap();
+    }
+    for _ in 0..2 {
+        host.tick_once().unwrap();
+        for client in &clients {
+            if let Ok(s) = client.try_receive() {
+                client.try_submit(Command::Acknowledge(s.tick)).unwrap();
+            }
+        }
+    }
+    for client in &clients {
+        client.try_submit(Command::Resync).unwrap();
+    }
+    let first = host.tick_once().unwrap();
+    assert_eq!((first.sent, first.keyframe_deferred), (1, 1));
+    let fresh = clients[0].try_receive().unwrap();
+    assert!(fresh.baseline.is_none());
+    clients[0]
+        .try_submit(Command::Acknowledge(fresh.tick))
+        .unwrap();
+    let next = host.tick_once().unwrap();
+    assert_eq!((next.sent, next.keyframe_deferred), (2, 0));
+    assert!(clients[1].try_receive().unwrap().baseline.is_none());
+    assert!(clients[0].try_receive().unwrap().baseline.is_some());
+}
+
+#[test]
 fn profiled_tick_preserves_unprofiled_reports_and_snapshots() {
     let mut normal = Host::default();
     let mut profiled = Host::default();

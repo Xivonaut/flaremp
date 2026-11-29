@@ -870,3 +870,31 @@ Rebuilt final `paced_profile 300 <eager|1024> --output-budget <cap> --fixed-inpu
 Whole-process CPU ms/peak RSS KiB: adaptive 64 3,109.656/165,872; adaptive 256 6,154.245/173,688; adaptive max 6,717.295/175,548; eager 64 18,562.793/175,548. This is single shared-host observation, not a CPU/RSS speedup claim. All clustered adaptive variants offered 38,272–38,400 movements even though output service differed greatly; actual applied counts 35,349–36,024. All observed work P99 values below 25 ms this run, but adaptive 256 clustered had two deadlines missed; peak work 35.687 ms. Max-cap dense nine pressure skips and 232 full frames. Repeated earlier shared-host measurements remain variable, so no stable capacity/soak or network acceptance. New fixed scheduler must not be interpreted as exact per-host-tick delivery; elapsed scheduling can cross host step boundaries. Total/keyframe bytes exclude real wire overhead.
 
 Fresh Linux Rust 1.85.1/Node 24.22.3 verification after freeing reproducible older target output directories: 200 Rust and 184 strict Node tests passed, zero failures/skips; format, Clippy, all-target check, release build and 27 native/19 Node smoke commands passed. No source or prior GitHub changes removed.
+
+### Independent complete-frame cap (2026-11-29, local Linux x86_64)
+
+Fresh release-profile observations on the shared development host, 128 original synthetic players, 10,000 entities, 300 ticks per layout, aggregate cap 262,144 bytes. `host_profile -- 300 <eager|1024> 262144 <keyframe cap>` with immediate consumption, ACK and delivery-linked movement. The 1,643,136-byte cap is non-limiting relative to the aggregate cap. CPU and peak RSS from child `getrusage` cover both layouts, including external-to-tick encoding and application. Tick metrics exclude that work.
+
+| Policy / cap bytes | Distributed P50/P95/P99 ms | Clustered P50/P95/P99 ms | Clustered total/full peak bytes | Clustered aggregate/full deferrals | Max service gap ticks | CPU ms / RSS KiB |
+|---|---:|---:|---:|---:|---:|---:|
+| Eager / 1,643,136 | 0.834/3.776/5.311 | 6.058/8.088/12.612 | 256740/256740 | 671/0 | 7 | 4725.926/171760 |
+| Eager / 64,185 | 0.674/0.902/1.212 | 5.878/7.472/8.866 | 219615/64185 | 0/1575 | 26 | 3823.021/171628 |
+| Eager / 128,370 | 0.867/3.150/5.241 | 9.061/14.124/17.898 | 246135/128370 | 14/756 | 13 | 6359.273/171332 |
+| Adaptive / 1,643,136 | 0.890/2.883/3.645 | 14.559/35.462/43.094 | 256740/256740 | 648/0 | 7 | 10354.030/173420 |
+| Adaptive / 64,185 | 0.832/1.629/5.488 | 9.349/11.928/25.175 | 183017/64185 | 0/1575 | 26 | 5298.612/173512 |
+| Adaptive / 128,370 | 2.618/7.163/16.874 | 16.092/41.620/55.931 | 237416/128370 | 0/756 | 13 | 12249.538/173152 |
+
+All six samples: all 128 views at tick 300, 128 full frames per layout, zero queue pressure. Distributed downstream 2,418,275 bytes in every sample and full peak 35,986, no deferrals. Dense downstream eager 53,529,926/52,415,744/53,402,563 and adaptive 39,612,952/38,709,844/39,513,439 bytes in table order. Both byte caps held independently. The cap changes delivery-linked offered movement, and host scheduling varies; do not infer a speedup.
+
+Paced `paced_profile -- 300 1024 --output-budget 262144 --keyframe-budget <cap> --fixed-input` (one concurrent local consumer):
+
+| Cap / layout | Tick work P50/P95/P99 ms | Tick-start to applied view P50/P95/P99 ms | Overruns | Sent/full deferrals | Enqueued bytes | Peak total/full bytes | First/gap/final age ticks |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 64,185 distributed | 0.951/3.876/13.704 | 1.445/4.009/18.931 | 1 | 38400/0 | 2359800 | 35986/35986 | 1/1/1 |
+| 64,185 clustered | 11.795/23.883/32.231 | 7.253/18.954/26.416 | 3 | 36807/1593 | 37856999 | 178176/64185 | 26/2/0 |
+| 128,370 distributed | 1.416/3.416/6.972 | 1.859/3.968/9.314 | 0 | 38400/0 | 2358450 | 35986/35986 | 1/1/1 |
+| 128,370 clustered | 8.649/20.930/31.941 | 6.709/22.694/38.683 | 2 | 37644/756 | 38703197 | 236620/128370 | 13/1/1 |
+
+Dense offered/accepted/applied movements 38,144/38,144/36,736 and 38,144/38,144/36,699; 256 missed slots coalesced in each dense run. All 128 clients observed a view; 133/136 observed dense full frames, zero missing/stale baseline, queue pressure or aggregate deferrals. CPU ms/peak RSS KiB for both layouts 7698.055/173248 and 7858.931/174420. Enqueued/observed differences at shutdown: 128/0 and 12/9 frames (distributed/clustered). Both dense paced runs miss P99 <25 ms, and the smaller cap delays first views to tick 26 instead of 13. The cap constrains encoded local payload, not actual wire throughput or latency. Dedicated hardware, controlled repetitions, real transport and soak remain unverified.
+
+Fresh local verification: 205 Rust and 184 strict Node tests passed, zero failures/skips; format, Clippy, all-target check, release build and 29 native/19 Node smoke commands passed.

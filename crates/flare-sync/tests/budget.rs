@@ -5,6 +5,92 @@ use flare_sync::{
 };
 
 #[test]
+fn keyframe_deferral_does_not_bind_or_consume_tick_and_deltas_need_no_keyframe_bytes() {
+    use flare_sync::KeyframeDeferred;
+    for policy in [None, Some(ReplicationPolicy::default())] {
+        let mut world = World::default();
+        let session = join(&mut world, 1, 0.0);
+        let mut replica = policy.map_or_else(ClientReplica::default, ClientReplica::with_policy);
+        let index = SpatialIndex::build(&world);
+        assert_eq!(
+            replica.snapshot_with_keyframe_budget(&index, session, 61),
+            Err(KeyframeDeferred)
+        );
+        assert!(!replica.acknowledge(0));
+        let first = replica
+            .snapshot_with_keyframe_budget(&index, session, 62)
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.encoded_bytes(), 62);
+        assert!(replica.acknowledge(first.tick));
+        world.step();
+        let delta = replica
+            .snapshot_with_keyframe_budget(&SpatialIndex::build(&world), session, 0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(delta.baseline, Some(first.tick));
+        assert!(replica.acknowledge(delta.tick));
+    }
+}
+
+#[test]
+fn mandatory_fallback_deferral_preserves_previous_ack_and_exact_retry() {
+    use flare_sync::KeyframeDeferred;
+    let mut world = World::default();
+    let observer = join(&mut world, 1, 0.0);
+    let objects: Vec<_> = (0..8)
+        .map(|_| world.spawn_object(0, Vec3::default()).unwrap())
+        .collect();
+    let policy = ReplicationPolicy::new(62).unwrap();
+    let mut reference = ClientReplica::with_policy(policy);
+    let mut deferred = ClientReplica::with_policy(policy);
+    let index = SpatialIndex::build(&world);
+    let initial = reference.snapshot(&index, observer).unwrap();
+    assert_eq!(deferred.snapshot(&index, observer).unwrap(), initial);
+    assert!(reference.acknowledge(initial.tick));
+    assert!(deferred.acknowledge(initial.tick));
+    // Prior outstanding frame remains ACKable even after a failed full admission.
+    world.step();
+    let prior = reference
+        .snapshot(&SpatialIndex::build(&world), observer)
+        .unwrap();
+    assert_eq!(
+        deferred
+            .snapshot(&SpatialIndex::build(&world), observer)
+            .unwrap(),
+        prior
+    );
+    for object in objects {
+        world.despawn_non_player(object).unwrap();
+    }
+    world.step();
+    let index = SpatialIndex::build(&world);
+    assert_eq!(
+        deferred.snapshot_with_keyframe_budget(&index, observer, 0),
+        Err(KeyframeDeferred)
+    );
+    assert!(!deferred.acknowledge(world.tick()));
+    assert!(reference.acknowledge(prior.tick));
+    assert!(deferred.acknowledge(prior.tick));
+    let expected = reference.snapshot(&index, observer).unwrap();
+    assert_eq!(expected.baseline, None);
+    assert_eq!(
+        deferred
+            .snapshot_with_keyframe_budget(&index, observer, 62)
+            .unwrap()
+            .unwrap(),
+        expected
+    );
+    assert!(reference.acknowledge(expected.tick));
+    assert!(deferred.acknowledge(expected.tick));
+    world.step();
+    assert_eq!(
+        deferred.snapshot(&SpatialIndex::build(&world), observer),
+        reference.snapshot(&SpatialIndex::build(&world), observer)
+    );
+}
+
+#[test]
 fn encoded_ceiling_reflects_baseline_expiry_cardinality_and_policy() {
     use flare_sync::{MAX_DELTA_FRAME_BYTES, MAX_VISIBLE, REMOVE_BYTES};
     for policy in [

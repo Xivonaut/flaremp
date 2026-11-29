@@ -28,6 +28,10 @@ pub struct Snapshot {
     pub removes: Vec<EntityId>,
 }
 
+/// Full-frame admission was deferred before any replica state changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyframeDeferred;
+
 impl Snapshot {
     pub fn encoded_bytes(&self) -> usize {
         SNAPSHOT_FRAME_OVERHEAD
@@ -345,19 +349,41 @@ impl ClientReplica {
     }
 
     pub fn snapshot(&mut self, index: &SpatialIndex<'_>, session: SessionId) -> Option<Snapshot> {
+        self.snapshot_with_keyframe_budget(index, session, MAX_FULL_FRAME_BYTES)
+            .expect("one complete frame always fits")
+    }
+
+    /// Generate a snapshot only if a required full frame fits the separate
+    /// keyframe allowance. A deferral retains ACK, history, membership and age.
+    /// Ordinary deltas do not consume this allowance.
+    pub fn snapshot_with_keyframe_budget(
+        &mut self,
+        index: &SpatialIndex<'_>,
+        session: SessionId,
+        keyframe_bytes: usize,
+    ) -> Result<Option<Snapshot>, KeyframeDeferred> {
         let world = index.world;
-        let player = world.session(session)?;
+        let Some(player) = world.session(session) else {
+            return Ok(None);
+        };
         if !player.connected {
-            return None;
+            return Ok(None);
         }
-        let observer = world.entities().get(&player.entity)?;
+        let Some(observer) = world.entities().get(&player.entity) else {
+            return Ok(None);
+        };
         let tick = world.tick();
         if self.session.is_some_and(|bound| bound != session) {
-            return None;
+            return Ok(None);
         }
-        self.session = Some(session);
         if self.last_sent.is_some_and(|last| last >= tick) {
-            return None;
+            return Ok(None);
+        }
+        // The own entity must be present in every complete view.
+        if self.usable_baseline(tick).is_none()
+            && keyframe_bytes < SNAPSHOT_FRAME_OVERHEAD + UPSERT_BYTES
+        {
+            return Err(KeyframeDeferred);
         }
         // The latest advertised view is always the newest outstanding state,
         // or the confirmed state when its ACK consumed the last outstanding entry.
@@ -367,8 +393,11 @@ impl ClientReplica {
             latest.is_some_and(|(_, state)| state.get(id).is_some())
         });
         let (current, force_full) = if let Some(policy) = self.policy {
-            self.schedule_state(current, observer, tick, policy)
+            self.schedule_state(current, observer, tick, policy, keyframe_bytes)?
         } else {
+            if self.usable_baseline(tick).is_none() && full_size(&current) > keyframe_bytes {
+                return Err(KeyframeDeferred);
+            }
             (current, false)
         };
         let usable_baseline = self.usable_baseline(tick);
@@ -386,17 +415,18 @@ impl ClientReplica {
                 (None, current.values().copied().collect(), Vec::new())
             };
         self.sent.push_back((tick, current));
+        self.session = Some(session);
         self.last_sent = Some(tick);
         while self.sent.len() > HISTORY {
             self.sent.pop_front();
         }
-        Some(Snapshot {
+        Ok(Some(Snapshot {
             tick,
             baseline,
             last_input: player.last_applied_input,
             upserts,
             removes,
-        })
+        }))
     }
 
     pub fn reset(&mut self) {
@@ -421,24 +451,18 @@ impl ClientReplica {
         observer: &Entity,
         tick: u64,
         policy: ReplicationPolicy,
-    ) -> (State, bool) {
-        // Sorted iteration narrows the per-replica metadata without repeated tree lookups.
-        {
-            let mut relevant = current.keys().peekable();
-            self.selected_at.retain(|id, _| {
-                while relevant.peek().is_some_and(|key| *key < id) {
-                    relevant.next();
-                }
-                relevant.peek().is_some_and(|key| *key == id)
-            });
-        }
+        keyframe_bytes: usize,
+    ) -> Result<(State, bool), KeyframeDeferred> {
         let Some((base_tick, base)) = self
             .acknowledged
             .as_ref()
             .filter(|(base_tick, _)| tick.saturating_sub(*base_tick) < HISTORY as u64)
         else {
+            if full_size(&current) > keyframe_bytes {
+                return Err(KeyframeDeferred);
+            }
             self.selected_at = current.keys().map(|id| (*id, tick)).collect();
-            return (current, true);
+            return Ok((current, true));
         };
         // Keep changes already advertised in newer, unconfirmed snapshots. Omitting them
         // from a later delta against the older confirmed baseline would roll back the view.
@@ -457,14 +481,26 @@ impl ClientReplica {
             });
         }
         staged.insert(observer.id, *observer);
-        self.selected_at.insert(observer.id, tick);
         let bytes = delta_size(base, &staged);
         if bytes > policy.delta_bytes {
             // Mandatory removals or carried state cannot fit. A full current keyframe clears
             // stale entries and remains within the independently bounded full-frame cap.
+            if full_size(&current) > keyframe_bytes {
+                return Err(KeyframeDeferred);
+            }
             self.selected_at = current.keys().map(|id| (*id, tick)).collect();
-            return (current, true);
+            return Ok((current, true));
         }
+        // Required full-frame admission has been decided; only now mutate age
+        // metadata. An earlier deferral cannot consume a candidate's age.
+        let mut relevant = current.keys().peekable();
+        self.selected_at.retain(|id, _| {
+            while relevant.peek().is_some_and(|key| *key < id) {
+                relevant.next();
+            }
+            relevant.peek().is_some_and(|key| *key == id)
+        });
+        self.selected_at.insert(observer.id, tick);
         schedule_candidates(
             &mut staged,
             &current,
@@ -477,8 +513,12 @@ impl ClientReplica {
                 limit: policy.delta_bytes,
             },
         );
-        (staged, false)
+        Ok((staged, false))
     }
+}
+
+fn full_size(state: &State) -> usize {
+    SNAPSHOT_FRAME_OVERHEAD + state.0.len() * UPSERT_BYTES
 }
 
 struct Candidate<'a> {
@@ -643,6 +683,60 @@ mod adaptive_selection_tests {
             dimension: 0,
             position: Vec3::new(x, 0.0, 0.0),
         }
+    }
+
+    #[test]
+    fn deferred_mandatory_keyframe_leaves_every_replica_field_unchanged() {
+        use flare_core::{AccountId, CharacterId, ConnectionId};
+        let mut world = World::default();
+        let session = world
+            .join(
+                AccountId(1),
+                ConnectionId(1),
+                CharacterId(1),
+                0,
+                Vec3::default(),
+            )
+            .unwrap();
+        let objects: Vec<_> = (0..8)
+            .map(|_| world.spawn_object(0, Vec3::default()).unwrap())
+            .collect();
+        let mut replica = ClientReplica::with_policy(ReplicationPolicy::new(62).unwrap());
+        let first = replica
+            .snapshot(&SpatialIndex::build(&world), session)
+            .unwrap();
+        assert!(replica.acknowledge(first.tick));
+        world.step();
+        replica
+            .snapshot(&SpatialIndex::build(&world), session)
+            .unwrap();
+        for id in objects {
+            world.despawn_non_player(id).unwrap();
+        }
+        world.step();
+        let before = (
+            replica.session,
+            replica.last_sent,
+            replica.sent.clone(),
+            replica.acknowledged.clone(),
+            replica.policy,
+            replica.selected_at.clone(),
+        );
+        assert_eq!(
+            replica.snapshot_with_keyframe_budget(&SpatialIndex::build(&world), session, 0),
+            Err(KeyframeDeferred)
+        );
+        assert_eq!(
+            (
+                replica.session,
+                replica.last_sent,
+                replica.sent.clone(),
+                replica.acknowledged.clone(),
+                replica.policy,
+                replica.selected_at.clone()
+            ),
+            before
+        );
     }
 
     #[test]
