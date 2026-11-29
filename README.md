@@ -91,6 +91,8 @@ For the bounded offline spatial-correction precursor, use `--correct-checkpoint 
 
 Alternatively add `--bundle correction-001.flc` instead of `--output` to publish self-contained evidence (both source captures, selected IDs and exact candidate). `--inspect-correction correction-001.flc` replays and verifies the entire correction; `--extract-correction correction-001.flc --output corrected.flw` verifies before publishing a new manual candidate. This is internal consistency evidence, not authenticated audit or live recovery.
 
+Use `--start-history correction-001.flc --output history-001.flh` and `--append-history history-001.flh --bundle correction-002.flc --output history-002.flh` for up to 16 offline corrections with exact parent-state continuity. `--inspect-history` replays the entire chain; `--extract-history FILE.flh --revision N --output NEW_FILE` creates a manual checkpoint for a verified local ordinal, not a live rollback. See [checkpoint operations](docs/checkpoints.md).
+
 Opt in to bounded periodic background checkpoints with an existing private directory:
 
 ```sh

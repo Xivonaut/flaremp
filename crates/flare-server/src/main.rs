@@ -1,6 +1,9 @@
 use flare_server::checkpoint::{
     compare_revisions,
     correction::{extract_bundle, prepare_bundle, publish_bundle, read_bundle},
+    history::{
+        extract_history, publish_history, read_history, CorrectionHistory, MAX_HISTORY_REVISIONS,
+    },
     inspect_revisions, prepare_correction, publish_correction, read_latest_revision, read_revision,
     write_revision, PeriodicCheckpoints, RevisionStatus, MAX_PERIODIC_REVISIONS,
 };
@@ -23,9 +26,25 @@ fn print_correction_receipt(
     }
 }
 
+fn print_history(mode: &str, history: &CorrectionHistory, bytes: usize) {
+    let revisions = history.summaries();
+    println!("correction_history mode={mode} root_revision=0 latest_revision={} corrections={} tick={} high_water={} published_bytes={bytes} (local ordinals; provenance unverified)",revisions.len(),revisions.len(),revisions[0].current_tick,revisions[0].high_water);
+    for revision in revisions {
+        println!(
+            "revision={} parent={} current_tick={} historical_tick={} high_water={} corrected={}",
+            revision.revision,
+            revision.parent,
+            revision.current_tick,
+            revision.historical_tick,
+            revision.high_water,
+            revision.corrected
+        );
+    }
+}
+
 fn main() -> Result<(), String> {
     const USAGE: &str =
-        "usage: flare-server [--ticks 1..=108000] [--restore FILE | --restore-latest DIR] [--checkpoint NEW_FILE] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]] | flare-server --inspect-checkpoints DIR | flare-server --compare-checkpoints BEFORE --against AFTER [--entity ID] | flare-server --correct-checkpoint CURRENT --from HISTORICAL --entity ID [--entity ID ...] [--output NEW_FILE | --bundle NEW.flc] | flare-server --inspect-correction FILE.flc | flare-server --extract-correction FILE.flc --output NEW_FILE | flare-server --check-config FILE --resource-dir DIR | flare-server --fixture-config FILE --resource-dir DIR [--program-dir TRUSTED_DIR] [--ticks 1..=108000]";
+        "usage: flare-server [--ticks 1..=108000] [--restore FILE | --restore-latest DIR] [--checkpoint NEW_FILE] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]] | flare-server --inspect-checkpoints DIR | flare-server --compare-checkpoints BEFORE --against AFTER [--entity ID] | flare-server --correct-checkpoint CURRENT --from HISTORICAL --entity ID [--entity ID ...] [--output NEW_FILE | --bundle NEW.flc] | flare-server --inspect-correction FILE.flc | flare-server --extract-correction FILE.flc --output NEW_FILE | flare-server --start-history FIRST.flc --output NEW.flh | flare-server --append-history CURRENT.flh --bundle NEXT.flc --output NEW.flh | flare-server --inspect-history FILE.flh | flare-server --extract-history FILE.flh --revision N --output NEW_FILE | flare-server --check-config FILE --resource-dir DIR | flare-server --fixture-config FILE --resource-dir DIR [--program-dir TRUSTED_DIR] [--ticks 1..=108000]";
     let mut args = std::env::args_os().skip(1);
     let mut ticks = None;
     let mut restore = None;
@@ -40,6 +59,11 @@ fn main() -> Result<(), String> {
     let mut bundle_output = None;
     let mut inspect_bundle = None;
     let mut extract_correction = None;
+    let mut history_start = None;
+    let mut history_append = None;
+    let mut history_inspect = None;
+    let mut history_extract = None;
+    let mut history_revision = None;
     let mut checkpoint = None;
     let mut directory = None;
     let mut every = None;
@@ -91,6 +115,29 @@ fn main() -> Result<(), String> {
             Some("--extract-correction") if extract_correction.is_none() => {
                 extract_correction = Some(PathBuf::from(value))
             }
+            Some("--start-history") if history_start.is_none() => {
+                history_start = Some(PathBuf::from(value))
+            }
+            Some("--append-history") if history_append.is_none() => {
+                history_append = Some(PathBuf::from(value))
+            }
+            Some("--inspect-history") if history_inspect.is_none() => {
+                history_inspect = Some(PathBuf::from(value))
+            }
+            Some("--extract-history") if history_extract.is_none() => {
+                history_extract = Some(PathBuf::from(value))
+            }
+            Some("--revision") if history_revision.is_none() => {
+                let revision = value
+                    .to_str()
+                    .ok_or(USAGE)?
+                    .parse::<usize>()
+                    .map_err(|_| "invalid revision")?;
+                if revision > MAX_HISTORY_REVISIONS {
+                    return Err("invalid revision".into());
+                }
+                history_revision = Some(revision);
+            }
             Some("--entity") if selected.len() < flare_core::MAX_CORRECTION_ENTITIES => {
                 let id = value
                     .to_str()
@@ -138,6 +185,83 @@ fn main() -> Result<(), String> {
             }
             _ => return Err(USAGE.into()),
         }
+    }
+    if history_start.is_some()
+        || history_append.is_some()
+        || history_inspect.is_some()
+        || history_extract.is_some()
+        || history_revision.is_some()
+    {
+        if ticks.is_some()
+            || restore.is_some()
+            || restore_latest.is_some()
+            || inspect_checkpoints.is_some()
+            || compare_before.is_some()
+            || compare_after.is_some()
+            || !selected.is_empty()
+            || correct_current.is_some()
+            || correct_historical.is_some()
+            || inspect_bundle.is_some()
+            || extract_correction.is_some()
+            || checkpoint.is_some()
+            || directory.is_some()
+            || every.is_some()
+            || limit.is_some()
+            || check_config.is_some()
+            || fixture_config.is_some()
+            || resource_dir.is_some()
+            || program_dir.is_some()
+        {
+            return Err(USAGE.into());
+        }
+        match (
+            history_start,
+            history_append,
+            history_inspect,
+            history_extract,
+            history_revision,
+            bundle_output,
+            correct_output,
+        ) {
+            (Some(first), None, None, None, None, None, Some(output)) => {
+                let first = read_bundle(&first)
+                    .map_err(|e| format!("correction bundle rejected: {e:?}"))?;
+                let history = CorrectionHistory::start(&first);
+                let bytes = publish_history(&output, &history).map_err(|e| {
+                    format!("history publication failed (inspect output before retry): {e:?}")
+                })?;
+                print_history("started", &history, bytes);
+            }
+            (None, Some(path), None, None, None, Some(next), Some(output)) => {
+                let mut history =
+                    read_history(&path).map_err(|e| format!("history rejected: {e:?}"))?;
+                let next =
+                    read_bundle(&next).map_err(|e| format!("correction bundle rejected: {e:?}"))?;
+                history
+                    .append(&next)
+                    .map_err(|e| format!("history append rejected: {e:?}"))?;
+                let bytes = publish_history(&output, &history).map_err(|e| {
+                    format!("history publication failed (inspect output before retry): {e:?}")
+                })?;
+                print_history("appended", &history, bytes);
+            }
+            (None, None, Some(path), None, None, None, None) => {
+                let history =
+                    read_history(&path).map_err(|e| format!("history rejected: {e:?}"))?;
+                print_history("verified", &history, 0);
+            }
+            (None, None, None, Some(path), Some(revision), None, Some(output)) => {
+                let history =
+                    read_history(&path).map_err(|e| format!("history rejected: {e:?}"))?;
+                let bytes = extract_history(&output, &history, revision).map_err(|e| {
+                    format!("history extraction failed (inspect output before retry): {e:?}")
+                })?;
+                print_history("extracted", &history, bytes);
+                println!("extracted_revision={revision}");
+            }
+            _ => return Err(USAGE.into()),
+        }
+        return Ok(());
     }
     if inspect_bundle.is_some() || extract_correction.is_some() {
         if ticks.is_some()

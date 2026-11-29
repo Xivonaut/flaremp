@@ -1,5 +1,6 @@
 //! Trusted local file persistence for original world fixtures. No tick-loop file I/O.
 pub mod correction;
+pub mod history;
 use crate::HostError;
 use flare_core::{
     CheckpointCapture, CheckpointDiff, CheckpointError, CorrectionError, CorrectionPlan, EntityId,

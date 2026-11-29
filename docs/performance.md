@@ -996,3 +996,14 @@ Both runs produce exactly 128 modified, 9,871 unchanged records, no additions/re
 | 2 | 4.332/6.256/6.636 | 2.214/3.017/6.704 | 6.835/8.120/9.574 | 1760.038/8468 |
 
 Both runs (100 samples each) preserve exact source bytes and canonical reencoding; exactly 128 modified, 9,872 unchanged, no additions/removals relative to current. Process CPU/RSS includes fixture creation and post-timing checks. Offline read/verify/extract file path separately tested, including pending/collision and damaged envelope; these are not live tick, actual durability/power-loss or database measurements. Fresh Linux verification: 225 Rust, 184 strict Node, 32 native/19 Node smoke commands, formatting, Clippy, all-target check and release passed, zero failures/skips.
+
+### Maximum-size ordered correction history (2026-11-29, local Linux x86_64)
+
+`cargo run --locked --release -p flare-server --example correction_history_profile -- 10` builds one 16-entry local correction history for each process, each bundle with three 10,000-record captures and 128 selected dynamic entities. Two historical positions from ordinary validated movement alternate across the offline corrections (no added simulation ticks); every next current exactly matches the previous candidate. Full envelope 15,858,380 bytes. Each sample encodes, fully replays/validates all entries, and independently checks exact canonical bytes, root/tip and current-to-tip diff. No filesystem I/O in measured phases.
+
+| Repeat | Build chain ms | Encode P50/P95/P99 ms | Full replay P50/P95/P99 ms | Process CPU ms / peak RSS KiB |
+|---|---:|---:|---:|---:|
+| 1 | 156.716 | 2.373/11.808/11.808 | 175.434/222.180/222.180 | 2300.133/70736 |
+| 2 | 160.848 | 2.869/10.961/10.961 | 200.192/234.905/234.905 | 2502.006/70740 |
+
+Each repeat has 10 samples; nearest-rank P95/P99 are the maximum observation at this sample count. All 16 ordinals preserve current simulation tick 2 and 128 corrections per entry. Tip versus root exactly 128 modified and 9,872 unchanged records, no additions/removals. Whole-process CPU/RSS covers construction and post-timing checks; memory includes retained history and during replay both original and decoded copies. This offline profile neither measures live tick cost nor validates database durability, authenticated history or deployment. Fresh Linux verification: 229 Rust, 184 strict Node, 33 native/19 Node smoke commands, formatting, Clippy, all-target check and release passed, zero failures/skips.

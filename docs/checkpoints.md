@@ -85,6 +85,23 @@ Binary layout: ASCII `FLCOR001` (8 bytes), selected count and historical/current
 
 This is a durable, self-contained *consistency* artifact, not a signed or authenticated audit log, global revision identity, proof of shared lineage or proof of operator approval. An actor who replaces all evidence with another internally consistent bundle can fabricate a different history. Retain independently trusted originals and restrict filesystem access; use external authentication/pins for trust, not the format itself. Filesystem crash/power-loss guarantees, actor identity, revision chaining, retention and database transactions remain open.
 
+## Ordered offline correction history (FLH v1)
+
+Several verified spatial corrections may now be collected as one immutable history. The first bundle's exact current capture becomes local revision `0`; each ordered bundle contributes one subsequent ordinal. An append requires the next bundle's exact current FLW bytes to equal the prior candidate, not merely the same tick, IDs or CRC. Stale/disconnected states and over-limit appends are rejected without modifying a history or publishing a result.
+
+```sh
+cargo run --locked -p flare-server -- --start-history correction-001.flc --output history-001.flh
+cargo run --locked -p flare-server -- --append-history history-001.flh --bundle correction-002.flc --output history-002.flh
+cargo run --locked -p flare-server -- --inspect-history history-002.flh
+cargo run --locked -p flare-server -- --extract-history history-002.flh --revision 1 --output reviewed.flw
+```
+
+Each successful append publishes a **new** `.flh` file through the existing exclusive staging and no-replace hard-link store; earlier artifacts and sources remain intact. No directory scan, global head pointer or automatic cleanup. Inspect replays every embedded FLC and validates exact continuity before printing the bounded local parent/ordinal summaries. Extraction accepts revision 0 through the tip only after full-sequence verification, and publishes a new explicit manual FLW (not a canonical periodic name or `.flh`/`.flc`); actual restore remains separate. A corrupt later revision prevents even root extraction. Interrupted `.flh.pending` files and direct symlinks are rejected, not removed. Keep trusted sources and manage the history of immutable files explicitly.
+
+Binary layout: ASCII `FLHIS001` (8 bytes), u32 little-endian count (1–16), then each complete canonical FLC v1 body prefixed by its u32 little-endian byte length. Ordinals derive from the exact order (parent n−1 for revision n); no embedded paths or unbounded records. Total length at most 15,858,380 bytes, no trailing data. Each FLC gets full independent replay validation. The current tick and allocation marker remain unchanged throughout this **offline spatial** chain, since correction does not simulate a new tick.
+
+Local ordinals are not globally unique revision IDs. Returning to identical bytes at a different ordinal is permitted for compensating corrections; no anti-replay or stale-head proof beyond exact state continuity. A fully consistent alternative history can still be fabricated or selected by an operator. This is not authenticated lineage, role authorization, automatic undo, transactional database persistence, power-loss validation or a global latest-revision service. Prioritize independently authenticated source/head identity and durable audit before a live editor or mesh migration.
+
 ## Binary layout
 
 All integer and IEEE-754 floats are little-endian. The fixed 28-byte header is ASCII `FLWCP001` (8 bytes), simulation tick (u64), allocation high-water mark (u64), and non-player entity count (u32). The tick must be at most half the u64 range. Up to 10,000 canonical 33-byte entity records follow:

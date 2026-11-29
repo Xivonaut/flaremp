@@ -40,6 +40,12 @@ impl Drop for TempDir {
             "evidence.flc",
             "evidence.flc.pending",
             "bad.flc",
+            "next.flc",
+            "history-1.flh",
+            "history-1.flh.pending",
+            "history-2.flh",
+            "history-2.flh.pending",
+            "bad.flh",
             "tick-00000000000000000001.flw",
             "tick-00000000000000000001.flw.pending",
             "tick-00000000000000000002.flw",
@@ -64,6 +70,206 @@ impl Drop for TempDir {
 
 fn revision_path(dir: &TempDir, tick: u64) -> PathBuf {
     dir.0.join(format!("tick-{tick:020}.flw"))
+}
+
+#[test]
+fn cli_history_append_is_exact_and_publishes_new_artifact_only() {
+    use flare_server::checkpoint::{
+        correction::{publish_bundle, CorrectionBundle},
+        history::read_history,
+    };
+    let dir = TempDir::new();
+    let first_path = dir.0.join("evidence.flc");
+    let next_path = dir.0.join("next.flc");
+    let stale_path = dir.0.join("bad.flc");
+    let first_history = dir.0.join("history-1.flh");
+    let next_history = dir.0.join("history-2.flh");
+    let pending = dir.0.join("history-2.flh.pending");
+    let root_output = dir.0.join("first");
+    let tip_output = dir.0.join("second");
+    let mut world = World::default();
+    let a = world
+        .spawn_dynamic(EntityKind::Npc, 0, Vec3::default())
+        .unwrap();
+    let b = world
+        .spawn_dynamic(EntityKind::Vehicle, 0, Vec3::default())
+        .unwrap();
+    let old = world.capture_checkpoint();
+    let session = world
+        .join(
+            AccountId(1),
+            ConnectionId(1),
+            CharacterId(1),
+            0,
+            Vec3::default(),
+        )
+        .unwrap();
+    for id in [a, b] {
+        let lease = world
+            .assign_owner(id, world.ownership(id).unwrap().generation, session, 30)
+            .unwrap();
+        world
+            .move_owned_input(
+                session,
+                OwnedInput {
+                    entity: id,
+                    generation: lease.generation,
+                    input: Input {
+                        sequence: 1,
+                        x: 1.0,
+                        y: 0.0,
+                    },
+                },
+            )
+            .unwrap();
+    }
+    world.step();
+    let base = world.capture_checkpoint();
+    let first = CorrectionBundle::from_sources(base.clone(), old.clone(), &[a]).unwrap();
+    let next = CorrectionBundle::from_sources(first.plan().candidate().encode(), old.clone(), &[b])
+        .unwrap();
+    let stale = CorrectionBundle::from_sources(base.clone(), old, &[b]).unwrap();
+    for (path, bundle) in [
+        (&first_path, &first),
+        (&next_path, &next),
+        (&stale_path, &stale),
+    ] {
+        publish_bundle(path, bundle).unwrap();
+    }
+    let bin = env!("CARGO_BIN_EXE_flare-server");
+    let start = || {
+        let mut cmd = Command::new(bin);
+        cmd.arg("--start-history")
+            .arg(&first_path)
+            .arg("--output")
+            .arg(&first_history);
+        cmd
+    };
+    let result = start().output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8(result.stdout)
+        .unwrap()
+        .contains("root_revision=0 latest_revision=1"));
+    let original = fs::read(&first_history).unwrap();
+    assert!(!start().output().unwrap().status.success());
+    assert_eq!(fs::read(&first_history).unwrap(), original);
+    let append = |bundle: &std::path::Path| {
+        let mut cmd = Command::new(bin);
+        cmd.arg("--append-history")
+            .arg(&first_history)
+            .arg("--bundle")
+            .arg(bundle)
+            .arg("--output")
+            .arg(&next_history);
+        cmd
+    };
+    assert!(!append(&stale_path).output().unwrap().status.success());
+    assert!(!next_history.exists());
+    fs::write(&pending, b"interrupted history").unwrap();
+    assert!(read_history(&pending).is_err());
+    assert!(!append(&next_path).output().unwrap().status.success());
+    assert_eq!(fs::read(&pending).unwrap(), b"interrupted history");
+    fs::remove_file(&pending).unwrap();
+    let result = append(&next_path).output().unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert!(String::from_utf8(result.stdout)
+        .unwrap()
+        .contains("revision=2 parent=1"));
+    assert_eq!(fs::read(&first_history).unwrap(), original);
+    let new = fs::read(&next_history).unwrap();
+    assert!(!append(&next_path).output().unwrap().status.success());
+    assert_eq!(fs::read(&next_history).unwrap(), new);
+    let inspect = Command::new(bin)
+        .arg("--inspect-history")
+        .arg(&next_history)
+        .output()
+        .unwrap();
+    assert!(inspect.status.success());
+    assert!(String::from_utf8(inspect.stdout)
+        .unwrap()
+        .contains("mode=verified root_revision=0 latest_revision=2"));
+    assert!(!Command::new(bin)
+        .arg("--inspect-history")
+        .arg(&next_history)
+        .arg("--output")
+        .arg(&root_output)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(!root_output.exists());
+    for (id, path, expected) in [
+        (0, &root_output, base),
+        (2, &tip_output, next.plan().candidate().encode()),
+    ] {
+        let result = Command::new(bin)
+            .arg("--extract-history")
+            .arg(&next_history)
+            .arg("--revision")
+            .arg(id.to_string())
+            .arg("--output")
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(read_revision(path).unwrap(), expected);
+    }
+    let reopened = read_history(&next_history).unwrap();
+    assert_eq!(
+        reopened.checkpoint_at(1).unwrap(),
+        first.plan().candidate().encode()
+    );
+    assert!(!Command::new(bin)
+        .arg("--extract-history")
+        .arg(&next_history)
+        .args(["--revision", "3", "--output"])
+        .arg(dir.0.join("third"))
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(!dir.0.join("third").exists());
+    assert!(!Command::new(bin)
+        .arg("--extract-history")
+        .arg(&next_history)
+        .args(["--revision", "2", "--output"])
+        .arg(revision_path(&dir, 1))
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(!revision_path(&dir, 1).exists());
+    let bad = dir.0.join("bad.flh");
+    assert!(!Command::new(bin)
+        .arg("--extract-history")
+        .arg(&next_history)
+        .args(["--revision", "2", "--output"])
+        .arg(&bad)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(!bad.exists());
+    let mut tampered = new;
+    *tampered.last_mut().unwrap() ^= 1;
+    fs::write(&bad, tampered).unwrap();
+    let result = Command::new(bin)
+        .arg("--inspect-history")
+        .arg(&bad)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    assert!(!Command::new(bin)
+        .arg("--extract-history")
+        .arg(&bad)
+        .args(["--revision", "0", "--output"])
+        .arg(dir.0.join("third"))
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert!(!dir.0.join("third").exists());
 }
 
 #[test]
