@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 mod checkpoint;
 pub use checkpoint::{
     CheckpointCapture, CheckpointChange, CheckpointDiff, CheckpointEntity, CheckpointError,
-    MAX_CHECKPOINT_BYTES,
+    CorrectionError, CorrectionPlan, CorrectionReceipt, SpatialCorrection, MAX_CHECKPOINT_BYTES,
+    MAX_CORRECTION_ENTITIES,
 };
 
 pub const TICK_HZ: u32 = 30;

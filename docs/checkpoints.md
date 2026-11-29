@@ -54,6 +54,21 @@ Both files must independently pass the same v1 decoder before any output. The de
 
 IDs are comparable only within a known logical history; the diff does not prove lineage, authenticate either snapshot or establish causality between ticks. The before/after order is explicit even if ticks or high-water marks regress. Comparing raw saved generations matters because actual restore intentionally advances/fences them. The comparison is a read-only inspection precursor to targeted compensating corrections; no automatic patch, live world injection, ID revival, generation rollback, role authorization, durable audit or database transaction is implemented.
 
+## Prepare a targeted offline spatial correction
+
+For a stopped, independently understood common history, choose the current checkpoint and a strictly older historical checkpoint. Preview selected existing non-player IDs first:
+
+```sh
+cargo run --locked -p flare-server -- --correct-checkpoint current.flw --from historical.flw --entity 42 --entity 73
+cargo run --locked -p flare-server -- --correct-checkpoint current.flw --from historical.flw --entity 42 --entity 73 --output corrected.flw
+```
+
+The first command is read-only. The second independently revalidates both sources and the same selection, then publishes a single new immutable candidate via the existing no-replace file store. The current simulation tick and allocation high-water remain unchanged; this is an offline alternative at that tick, not a simulated step. A canonical periodic `tick-<20 digits>.flw` output name is rejected, as is a `.pending` destination; choose a new manual filename. The candidate is not automatically selected by `--restore-latest`. Keep both source files, review the candidate with `--compare-checkpoints`, and explicitly restore it into a fresh offline history only after confirming it is intended. Do not start the old authority concurrently.
+
+All-or-nothing validation requires a nonempty selection of at most 128 distinct nonzero IDs, present in both captures with the same kind, historical tick strictly older and historical high-water no greater than current. The source generation for a selected dynamic record cannot be greater than the current generation. Only position (exact bits) and dimension are copied; no-op selections fail. All selected records must pass before a candidate is produced. All other current records, membership, kinds, raw generations and allocation marker are preserved byte-for-byte. No entity resurrection, deletion, ID reuse, ownership rollback, player restoration or live operation. Actual restoration still fences dynamic generations and excludes live sessions.
+
+Both modes print a bounded sorted receipt with historical/current ticks, allocation markers, and each selected entity's historical, before and after records. Retain it with the two independent source files and candidate if reviewing an offline change. The receipt is derived from an immutable plan, not a durable authenticated audit record. Preview is not an approval pin; publication rereads and revalidates sources, and source files must remain unchanged and trusted. A publication failure after a final hard link may leave a valid candidate; inspect before retrying. No automatic correction, durable revision lineage, role-based editor, undo transaction or database integration is claimed.
+
 ## Binary layout
 
 All integer and IEEE-754 floats are little-endian. The fixed 28-byte header is ASCII `FLWCP001` (8 bytes), simulation tick (u64), allocation high-water mark (u64), and non-player entity count (u32). The tick must be at most half the u64 range. Up to 10,000 canonical 33-byte entity records follow:

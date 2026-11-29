@@ -974,3 +974,14 @@ The existing `checkpoint_profile` now validates two maximum-size captures (330,0
 `recovery_profile 120` repeats using the shared decode-only validation path: write+sync 642.203/568.843 ms, inspect 291.466/285.975 ms, latest select+restore 6.011/5.978 ms; all 120 maximum-size files validated, 39,603,840 published bytes, pending count 1, exact restored tick 120 and 10,000 entities. Child CPU 950.142/870.763 ms, peak RSS 8,448 KiB in each independent process. These are shared-host observations, not a controlled filesystem speedup comparison or production recovery guarantee. No inference about 30 Hz in-tick correction (none is implemented), authentication, power-loss or database performance.
 
 Fresh local Linux verification: 217 Rust and 184 strict Node tests, zero failed/skipped; format, Clippy, all-target check, release build, 31 native and 19 Node smoke commands passed.
+
+### Selected offline spatial correction (2026-11-29, local Linux x86_64)
+
+The existing release `checkpoint_profile` includes a maximum-size selection (128) in an original world of 10,000 total entities, including one local synthetic player; 9,999 non-player saved records. One authorized local session moves 129 dynamic entities through the existing validated movement path, then the offline candidate corrects 128 while preserving the additional moved entity and all other records. Each sample independently prepares the candidate/receipt, encodes and fully revalidates the result, and verifies exact current-to-candidate diff. Two 100-sample repetitions, no file I/O in either measured phase.
+
+| Repeat | Preparation P50/P95/P99 ms | Encode + validate P50/P95/P99 ms | Whole profile CPU ms / peak RSS KiB |
+|---|---:|---:|---:|
+| 1 | 0.021/0.039/1.773 | 3.987/4.487/13.747 | 1642.980/8448 |
+| 2 | 0.021/0.025/0.052 | 4.026/4.979/6.166 | 1711.115/8448 |
+
+Both runs produce exactly 128 modified, 9,871 unchanged records, no additions/removals, unchanged current tick/high-water and sorted bounded receipts. Full 10,000 saved-entity capacity is additionally tested directly. Whole profile includes the earlier 100 full checkpoint capture/restore and 100 disjoint comparison samples, not correction-only CPU/RSS. Separate actual-run disjoint comparison P99 1.605/1.228 ms, decode-pair P99 6.868/5.020 ms. These measurements are offline and do not establish live-tick correction cost, durable audit or transactional database performance. Fresh Linux verification: 221 Rust, 184 strict Node, 31 native and 19 Node smoke commands, formatting, Clippy, all-target check and release build passed, zero failures/skips.

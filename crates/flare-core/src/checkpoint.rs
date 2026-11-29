@@ -6,6 +6,7 @@ const HEADER: usize = 28;
 const RECORD: usize = 33;
 const CHECKSUM: usize = 4;
 pub const MAX_CHECKPOINT_BYTES: usize = HEADER + MAX_ENTITIES * RECORD + CHECKSUM;
+pub const MAX_CORRECTION_ENTITIES: usize = 128;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CheckpointError {
@@ -86,6 +87,51 @@ pub struct CheckpointDiff {
     pub changes: Vec<CheckpointChange>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CorrectionError {
+    InvalidSelection,
+    Duplicate(EntityId),
+    HistoryOrder,
+    MissingCurrent(EntityId),
+    MissingHistorical(EntityId),
+    KindMismatch(EntityId),
+    GenerationRegression(EntityId),
+    Unchanged(EntityId),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpatialCorrection {
+    pub historical: CheckpointEntity,
+    pub before: CheckpointEntity,
+    pub after: CheckpointEntity,
+}
+
+/// Read-only receipt of the candidate transformation, not authenticated audit.
+#[derive(Debug)]
+pub struct CorrectionReceipt {
+    pub historical_tick: u64,
+    pub current_tick: u64,
+    pub historical_high_water: u64,
+    pub current_high_water: u64,
+    pub changes: Vec<SpatialCorrection>,
+}
+
+#[derive(Debug)]
+pub struct CorrectionPlan {
+    candidate: CheckpointCapture,
+    receipt: CorrectionReceipt,
+}
+
+impl CorrectionPlan {
+    pub fn candidate(&self) -> &CheckpointCapture {
+        &self.candidate
+    }
+
+    pub fn receipt(&self) -> &CorrectionReceipt {
+        &self.receipt
+    }
+}
+
 fn saved_equal(a: CheckpointEntity, b: CheckpointEntity) -> bool {
     let position_bits = |p: Vec3| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
     a.entity.id == b.entity.id
@@ -108,6 +154,88 @@ impl CheckpointCapture {
         self.entities
             .iter()
             .map(|&(entity, generation)| CheckpointEntity { entity, generation })
+    }
+
+    /// Prepare an offline spatial-only correction from a trusted older capture.
+    /// Validate the entire selection before producing a new immutable candidate.
+    /// Preserve the current tick, high-water, membership, kinds and generations;
+    /// this never reconstructs a live authority or proves same-history lineage.
+    pub fn prepare_spatial_correction(
+        &self,
+        historical: &Self,
+        selected: &[EntityId],
+    ) -> Result<CorrectionPlan, CorrectionError> {
+        if selected.is_empty()
+            || selected.len() > MAX_CORRECTION_ENTITIES
+            || selected.iter().any(|id| id.0 == 0)
+        {
+            return Err(CorrectionError::InvalidSelection);
+        }
+        if historical.tick >= self.tick || historical.next_id > self.next_id {
+            return Err(CorrectionError::HistoryOrder);
+        }
+        let mut ids = selected.to_vec();
+        ids.sort_unstable();
+        if let Some(pair) = ids.windows(2).find(|pair| pair[0] == pair[1]) {
+            return Err(CorrectionError::Duplicate(pair[0]));
+        }
+        let mut changes = Vec::with_capacity(ids.len());
+        let mut indices = Vec::with_capacity(ids.len());
+        for id in ids {
+            let current_index = self
+                .entities
+                .binary_search_by_key(&id, |(e, _)| e.id)
+                .map_err(|_| CorrectionError::MissingCurrent(id))?;
+            let historical_index = historical
+                .entities
+                .binary_search_by_key(&id, |(e, _)| e.id)
+                .map_err(|_| CorrectionError::MissingHistorical(id))?;
+            let (entity, generation) = self.entities[current_index];
+            let before = CheckpointEntity { entity, generation };
+            let (entity, generation) = historical.entities[historical_index];
+            let historical_record = CheckpointEntity { entity, generation };
+            if before.entity.kind != historical_record.entity.kind {
+                return Err(CorrectionError::KindMismatch(id));
+            }
+            if historical_record.generation > before.generation {
+                return Err(CorrectionError::GenerationRegression(id));
+            }
+            let after = CheckpointEntity {
+                entity: Entity {
+                    dimension: historical_record.entity.dimension,
+                    position: historical_record.entity.position,
+                    ..before.entity
+                },
+                generation: before.generation,
+            };
+            if before == after {
+                return Err(CorrectionError::Unchanged(id));
+            }
+            indices.push(current_index);
+            changes.push(SpatialCorrection {
+                historical: historical_record,
+                before,
+                after,
+            });
+        }
+        let mut entities = self.entities.clone();
+        for (index, change) in indices.into_iter().zip(&changes) {
+            entities[index] = (change.after.entity, change.after.generation);
+        }
+        Ok(CorrectionPlan {
+            candidate: Self {
+                tick: self.tick,
+                next_id: self.next_id,
+                entities,
+            },
+            receipt: CorrectionReceipt {
+                historical_tick: historical.tick,
+                current_tick: self.tick,
+                historical_high_water: historical.next_id,
+                current_high_water: self.next_id,
+                changes,
+            },
+        })
     }
 
     /// Compare two validated saved states without creating/restoring live worlds.
@@ -504,5 +632,199 @@ mod tests {
             diff.changes[MAX_ENTITIES],
             CheckpointChange::Added(_)
         ));
+    }
+
+    #[test]
+    fn spatial_correction_preserves_current_tick_membership_and_generations() {
+        let mut world = World::default();
+        let a = world
+            .spawn_dynamic(EntityKind::Npc, 1, Vec3::new(1.0, 2.0, 3.0))
+            .unwrap();
+        let b = world.spawn_object(2, Vec3::new(-0.0, 4.0, 5.0)).unwrap();
+        let c = world.spawn_object(3, Vec3::default()).unwrap();
+        let removed = world.spawn_object(0, Vec3::default()).unwrap();
+        let historical = world.checkpoint_capture();
+        world.entities.get_mut(&a).unwrap().position.x = 9.0;
+        world.entities.get_mut(&a).unwrap().dimension = 5;
+        world.leases.get_mut(&a).unwrap().lease.generation = OwnershipGeneration(7);
+        world.entities.get_mut(&b).unwrap().position.x = 0.0;
+        world.entities.get_mut(&c).unwrap().position.y = 42.0;
+        world.despawn_non_player(removed).unwrap();
+        let added = world.spawn_object(7, Vec3::default()).unwrap();
+        world.step();
+        let current = world.checkpoint_capture();
+        let before_bytes = current.encode();
+        let historical_bytes = historical.encode();
+        let plan = current
+            .prepare_spatial_correction(&historical, &[b, a])
+            .unwrap();
+        let receipt = &plan.receipt;
+        assert_eq!(
+            (
+                receipt.historical_tick,
+                receipt.current_tick,
+                receipt.historical_high_water,
+                receipt.current_high_water
+            ),
+            (0, 1, removed.0, added.0)
+        );
+        assert_eq!(
+            receipt
+                .changes
+                .iter()
+                .map(|c| c.before.entity.id)
+                .collect::<Vec<_>>(),
+            [a, b]
+        );
+        assert_eq!(
+            (
+                receipt.changes[0].historical.generation,
+                receipt.changes[0].before.generation,
+                receipt.changes[0].after.generation
+            ),
+            (1, 7, 7)
+        );
+        let corrected = CheckpointCapture::decode(&plan.candidate.encode()).unwrap();
+        assert_eq!(
+            (corrected.tick(), corrected.high_water()),
+            (current.tick(), current.high_water())
+        );
+        let diff = current.compare(&corrected);
+        assert_eq!(
+            (diff.added, diff.removed, diff.modified, diff.unchanged),
+            (0, 0, 2, 2)
+        );
+        assert_eq!(
+            diff.changes.iter().map(|c| c.id()).collect::<Vec<_>>(),
+            [a, b]
+        );
+        let restored = World::restore_checkpoint(&corrected.encode()).unwrap();
+        assert_eq!(restored.entities()[&a].dimension, 1);
+        assert_eq!(restored.entities()[&a].position, Vec3::new(1.0, 2.0, 3.0));
+        assert_eq!(
+            restored.entities()[&b].position.x.to_bits(),
+            (-0.0f32).to_bits()
+        );
+        assert_eq!(restored.entities()[&c].position.y, 42.0);
+        assert!(restored.entities().contains_key(&added));
+        assert!(!restored.entities().contains_key(&removed));
+        assert_eq!(
+            restored.ownership(a).unwrap().generation,
+            OwnershipGeneration(8)
+        );
+        assert_eq!(restored.ownership(a).unwrap().owner, None);
+        assert_eq!(current.encode(), before_bytes);
+        assert_eq!(historical.encode(), historical_bytes);
+    }
+
+    #[test]
+    fn spatial_correction_rejects_whole_invalid_selection_and_inconsistent_history() {
+        let mut world = World::default();
+        let changed = world
+            .spawn_dynamic(EntityKind::Npc, 0, Vec3::default())
+            .unwrap();
+        let unchanged = world.spawn_object(0, Vec3::default()).unwrap();
+        let deleted = world.spawn_object(0, Vec3::default()).unwrap();
+        let historical = world.checkpoint_capture();
+        world.entities.get_mut(&changed).unwrap().position.x = 1.0;
+        world.despawn_non_player(deleted).unwrap();
+        let added = world.spawn_object(0, Vec3::default()).unwrap();
+        world.step();
+        let current = world.checkpoint_capture();
+        let bytes = current.encode();
+        for (ids, error) in [
+            (vec![], CorrectionError::InvalidSelection),
+            (vec![EntityId(0)], CorrectionError::InvalidSelection),
+            (
+                vec![changed; MAX_CORRECTION_ENTITIES + 1],
+                CorrectionError::InvalidSelection,
+            ),
+            (vec![changed, changed], CorrectionError::Duplicate(changed)),
+            (
+                vec![changed, unchanged],
+                CorrectionError::Unchanged(unchanged),
+            ),
+            (
+                vec![changed, deleted],
+                CorrectionError::MissingCurrent(deleted),
+            ),
+            (
+                vec![changed, added],
+                CorrectionError::MissingHistorical(added),
+            ),
+        ] {
+            assert_eq!(
+                current
+                    .prepare_spatial_correction(&historical, &ids)
+                    .unwrap_err(),
+                error
+            );
+        }
+        assert_eq!(
+            current
+                .prepare_spatial_correction(&current, &[changed])
+                .unwrap_err(),
+            CorrectionError::HistoryOrder
+        );
+        assert_eq!(
+            historical
+                .prepare_spatial_correction(&current, &[changed])
+                .unwrap_err(),
+            CorrectionError::HistoryOrder
+        );
+        let mut older = historical.encode();
+        replace(&mut older, 16, &(current.high_water() + 1).to_le_bytes());
+        assert_eq!(
+            current
+                .prepare_spatial_correction(&CheckpointCapture::decode(&older).unwrap(), &[changed])
+                .unwrap_err(),
+            CorrectionError::HistoryOrder
+        );
+        let mut older = historical.encode();
+        replace(&mut older, HEADER + 8, &[2]);
+        assert_eq!(
+            current
+                .prepare_spatial_correction(&CheckpointCapture::decode(&older).unwrap(), &[changed])
+                .unwrap_err(),
+            CorrectionError::KindMismatch(changed)
+        );
+        let mut older = historical.encode();
+        replace(&mut older, HEADER + 25, &2u64.to_le_bytes());
+        assert_eq!(
+            current
+                .prepare_spatial_correction(&CheckpointCapture::decode(&older).unwrap(), &[changed])
+                .unwrap_err(),
+            CorrectionError::GenerationRegression(changed)
+        );
+        assert_eq!(current.encode(), bytes);
+    }
+
+    #[test]
+    fn full_capacity_correction_changes_only_maximum_explicit_selection() {
+        let mut world = World::default();
+        for _ in 0..MAX_ENTITIES {
+            world.spawn_object(0, Vec3::default()).unwrap();
+        }
+        let historical = world.checkpoint_capture();
+        for entity in world.entities.values_mut() {
+            entity.position.x = 1.0;
+        }
+        world.step();
+        let current = world.checkpoint_capture();
+        let ids: Vec<_> = current
+            .entities()
+            .step_by(7)
+            .take(MAX_CORRECTION_ENTITIES)
+            .map(|r| r.entity.id)
+            .collect();
+        let plan = current
+            .prepare_spatial_correction(&historical, &ids)
+            .unwrap();
+        let candidate = CheckpointCapture::decode(&plan.candidate.encode()).unwrap();
+        let diff = current.compare(&candidate);
+        assert_eq!(diff.modified, MAX_CORRECTION_ENTITIES);
+        assert_eq!(diff.unchanged, MAX_ENTITIES - MAX_CORRECTION_ENTITIES);
+        assert_eq!(diff.changes.iter().map(|c| c.id()).collect::<Vec<_>>(), ids);
+        assert_eq!(candidate.encode().len(), MAX_CHECKPOINT_BYTES);
     }
 }

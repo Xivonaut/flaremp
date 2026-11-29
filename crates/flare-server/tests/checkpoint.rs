@@ -64,6 +64,151 @@ fn revision_path(dir: &TempDir, tick: u64) -> PathBuf {
 }
 
 #[test]
+fn cli_spatial_correction_previews_and_publishes_only_selected_offline_state() {
+    let dir = TempDir::new();
+    let historical_path = dir.0.join("first");
+    let current_path = dir.0.join("second");
+    let output_path = dir.0.join("third");
+    let mut world = World::default();
+    let selected = world
+        .spawn_dynamic(EntityKind::Npc, 0, Vec3::default())
+        .unwrap();
+    let unrelated = world
+        .spawn_dynamic(EntityKind::Vehicle, 0, Vec3::new(1.0, 0.0, 0.0))
+        .unwrap();
+    let unchanged = world.spawn_object(0, Vec3::default()).unwrap();
+    let historical = world.capture_checkpoint();
+    write_revision(&historical_path, &historical).unwrap();
+    let session = world
+        .join(
+            AccountId(1),
+            ConnectionId(1),
+            CharacterId(1),
+            0,
+            Vec3::default(),
+        )
+        .unwrap();
+    for id in [selected, unrelated] {
+        let lease = world
+            .assign_owner(id, world.ownership(id).unwrap().generation, session, 30)
+            .unwrap();
+        world
+            .move_owned_input(
+                session,
+                OwnedInput {
+                    entity: id,
+                    generation: lease.generation,
+                    input: Input {
+                        sequence: 1,
+                        x: 1.0,
+                        y: 0.0,
+                    },
+                },
+            )
+            .unwrap();
+    }
+    world.step();
+    let added = world.spawn_object(3, Vec3::default()).unwrap();
+    let current = world.capture_checkpoint();
+    write_revision(&current_path, &current).unwrap();
+    let bin = env!("CARGO_BIN_EXE_flare-server");
+    let command = || {
+        let mut cmd = Command::new(bin);
+        cmd.arg("--correct-checkpoint")
+            .arg(&current_path)
+            .arg("--from")
+            .arg(&historical_path)
+            .arg("--entity")
+            .arg(selected.0.to_string());
+        cmd
+    };
+    let preview = command().output().unwrap();
+    assert!(preview.status.success(), "{preview:?}");
+    let stdout = String::from_utf8(preview.stdout).unwrap();
+    assert!(stdout.contains("mode=preview historical_tick=0 current_tick=1"));
+    assert!(stdout.contains("corrected=1 published_bytes=0"));
+    assert!(!output_path.exists());
+    let failed = command()
+        .arg("--entity")
+        .arg(unchanged.0.to_string())
+        .arg("--output")
+        .arg(&output_path)
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    assert!(failed.stdout.is_empty());
+    assert!(!output_path.exists());
+    let failed = command()
+        .arg("--output")
+        .arg(revision_path(&dir, 1))
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    assert!(!revision_path(&dir, 1).exists());
+    let failed = command()
+        .arg("--output")
+        .arg(&current_path)
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    assert_eq!(fs::read(&current_path).unwrap(), current);
+    assert!(!command()
+        .args(["--ticks", "1"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let published = command()
+        .arg("--output")
+        .arg(&output_path)
+        .output()
+        .unwrap();
+    assert!(published.status.success(), "{published:?}");
+    assert!(String::from_utf8(published.stdout)
+        .unwrap()
+        .contains("mode=published"));
+    let result = read_revision(&output_path).unwrap();
+    let corrected = CheckpointCapture::decode(&result).unwrap();
+    let current_capture = CheckpointCapture::decode(&current).unwrap();
+    let diff = current_capture.compare(&corrected);
+    assert_eq!(
+        (diff.added, diff.removed, diff.modified, diff.unchanged),
+        (0, 0, 1, 3)
+    );
+    assert_eq!(diff.changes[0].id(), selected);
+    assert_eq!(corrected.tick(), current_capture.tick());
+    assert_eq!(corrected.high_water(), current_capture.high_water());
+    let restored = Host::from_checkpoint(&result).unwrap();
+    assert_eq!(
+        restored.world().entities()[&selected].position,
+        Vec3::default()
+    );
+    assert_eq!(
+        restored.world().entities()[&unrelated],
+        world.entities()[&unrelated]
+    );
+    assert_eq!(
+        restored.world().entities()[&added],
+        world.entities()[&added]
+    );
+    assert!(restored.world().session(session).is_none());
+    assert!(
+        restored.world().ownership(selected).unwrap().generation
+            > world.ownership(selected).unwrap().generation
+    );
+    assert!(!command()
+        .arg("--output")
+        .arg(&output_path)
+        .output()
+        .unwrap()
+        .status
+        .success());
+    assert_eq!(fs::read(&output_path).unwrap(), result);
+    assert_eq!(fs::read(&current_path).unwrap(), current);
+    assert_eq!(fs::read(&historical_path).unwrap(), historical);
+}
+
+#[test]
 fn cli_comparison_is_read_only_bounded_and_supports_targeted_lookup() {
     let dir = TempDir::new();
     let before_path = dir.0.join("first");

@@ -87,6 +87,8 @@ After an interrupted periodic save, inspect a stopped, trusted history with `car
 
 For revision comparison, run `cargo run --locked -p flare-server -- --compare-checkpoints world-001.flw --against world-002.flw` (optional `--entity ID`). It reports exact saved non-player entity changes and both tick/allocation markers without starting a host or changing files. This does not prove shared lineage or perform targeted corrections.
 
+For the bounded offline spatial-correction precursor, use `--correct-checkpoint current.flw --from historical.flw --entity 42` to preview, then add `--output corrected.flw` to publish a new manual candidate. Only selected existing entities' position/dimension change; current tick, allocation marker, membership and generations remain intact. No live edit, implicit restore or durable audit. See [checkpoint operations](docs/checkpoints.md).
+
 Opt in to bounded periodic background checkpoints with an existing private directory:
 
 ```sh

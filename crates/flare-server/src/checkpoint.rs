@@ -1,6 +1,9 @@
 //! Trusted local file persistence for original world fixtures. No tick-loop file I/O.
 use crate::HostError;
-use flare_core::{CheckpointCapture, CheckpointDiff, CheckpointError, World, MAX_CHECKPOINT_BYTES};
+use flare_core::{
+    CheckpointCapture, CheckpointDiff, CheckpointError, CorrectionError, CorrectionPlan, EntityId,
+    World, MAX_CHECKPOINT_BYTES,
+};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -65,6 +68,47 @@ pub fn compare_revisions(before: &Path, after: &Path) -> Result<CheckpointDiff, 
     let (_, before) = read_validated_revision(before)?;
     let (_, after) = read_validated_revision(after)?;
     Ok(before.compare(&after))
+}
+
+#[derive(Debug)]
+pub enum CorrectionStoreError {
+    Store(StoreError),
+    Invalid(CorrectionError),
+    CanonicalOutputName,
+}
+
+/// Prepare from two explicit validated files. No changes to either file or any
+/// world; the operator must independently establish the offline shared history.
+pub fn prepare_correction(
+    current: &Path,
+    historical: &Path,
+    selected: &[EntityId],
+) -> Result<CorrectionPlan, CorrectionStoreError> {
+    let (_, current) = read_validated_revision(current).map_err(CorrectionStoreError::Store)?;
+    let (_, historical) =
+        read_validated_revision(historical).map_err(CorrectionStoreError::Store)?;
+    current
+        .prepare_spatial_correction(&historical, selected)
+        .map_err(CorrectionStoreError::Invalid)
+}
+
+/// A correction preserves simulation tick; publish only a new explicit manual
+/// filename, never a canonical periodic name that could disguise a branch.
+pub fn publish_correction(
+    path: &Path,
+    plan: &CorrectionPlan,
+) -> Result<usize, CorrectionStoreError> {
+    if path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(canonical_tick)
+        .is_some()
+    {
+        return Err(CorrectionStoreError::CanonicalOutputName);
+    }
+    let bytes = plan.candidate().encode();
+    write_revision(path, &bytes).map_err(CorrectionStoreError::Store)?;
+    Ok(bytes.len())
 }
 
 #[derive(Debug)]

@@ -1,4 +1,7 @@
-use flare_core::{CheckpointCapture, EntityKind, Vec3, World, MAX_CHECKPOINT_BYTES, MAX_ENTITIES};
+use flare_core::{
+    AccountId, CharacterId, CheckpointCapture, ConnectionId, EntityKind, Input, OwnedInput, Vec3,
+    World, MAX_CHECKPOINT_BYTES, MAX_CORRECTION_ENTITIES, MAX_ENTITIES,
+};
 use std::time::Instant;
 
 fn report(label: &str, mut samples: Vec<u128>) {
@@ -82,4 +85,93 @@ fn main() {
     println!("offline revision comparison: before_entities={MAX_ENTITIES} after_entities={MAX_ENTITIES} changes={} samples=100",2*MAX_ENTITIES);
     report("decode_pair", decodes);
     report("compare", comparisons);
+
+    let mut world = World::default();
+    let movers: Vec<_> = (0..=MAX_CORRECTION_ENTITIES)
+        .map(|_| {
+            world
+                .spawn_dynamic(EntityKind::Npc, 0, Vec3::default())
+                .unwrap()
+        })
+        .collect();
+    for _ in movers.len()..MAX_ENTITIES - 1 {
+        world.spawn_object(0, Vec3::default()).unwrap();
+    }
+    let session = world
+        .join(
+            AccountId(1),
+            ConnectionId(1),
+            CharacterId(1),
+            0,
+            Vec3::default(),
+        )
+        .unwrap();
+    let historical = world.checkpoint_capture();
+    for &entity in &movers {
+        let lease = world
+            .assign_owner(
+                entity,
+                world.ownership(entity).unwrap().generation,
+                session,
+                30,
+            )
+            .unwrap();
+        world
+            .move_owned_input(
+                session,
+                OwnedInput {
+                    entity,
+                    generation: lease.generation,
+                    input: Input {
+                        sequence: 1,
+                        x: 1.0,
+                        y: 0.0,
+                    },
+                },
+            )
+            .unwrap();
+    }
+    world.step();
+    let current = world.checkpoint_capture();
+    let selected = &movers[..MAX_CORRECTION_ENTITIES];
+    let mut prepares = Vec::with_capacity(100);
+    let mut validations = Vec::with_capacity(100);
+    for _ in 0..100 {
+        let start = Instant::now();
+        let plan = current
+            .prepare_spatial_correction(&historical, selected)
+            .unwrap();
+        prepares.push(start.elapsed().as_micros());
+        let start = Instant::now();
+        let candidate = CheckpointCapture::decode(&plan.candidate().encode()).unwrap();
+        validations.push(start.elapsed().as_micros());
+        assert_eq!(plan.receipt().changes.len(), MAX_CORRECTION_ENTITIES);
+        assert_eq!(
+            (candidate.tick(), candidate.high_water()),
+            (current.tick(), current.high_water())
+        );
+        let diff = current.compare(&candidate);
+        assert_eq!(
+            (diff.added, diff.removed, diff.modified, diff.unchanged),
+            (
+                0,
+                0,
+                MAX_CORRECTION_ENTITIES,
+                MAX_ENTITIES - 1 - MAX_CORRECTION_ENTITIES
+            )
+        );
+        assert!(diff
+            .changes
+            .iter()
+            .zip(selected)
+            .all(|(change, id)| change.id() == *id));
+    }
+    println!(
+        "offline spatial correction: saved_entities={} selected={} moved={} samples=100",
+        MAX_ENTITIES - 1,
+        MAX_CORRECTION_ENTITIES,
+        movers.len()
+    );
+    report("correction_prepare", prepares);
+    report("correction_encode_validate", validations);
 }
