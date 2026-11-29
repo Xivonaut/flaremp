@@ -149,7 +149,7 @@ pub struct ClientReplica {
     selected_at: BTreeMap<EntityId, u64>,
 }
 
-// Three contiguous buffers instead of a tree and one Vec allocation per cell.
+// Contiguous buffers instead of a tree and one Vec allocation per cell.
 // Each entry carries its cell key only to build the sorted index; ranges are
 // immutable and borrow the same authoritative world for the entire tick.
 struct SpatialEntry<'world> {
@@ -160,6 +160,13 @@ struct SpatialEntry<'world> {
 struct SpatialCell {
     y: i32,
     entries: std::ops::Range<usize>,
+    blocks: std::ops::Range<usize>,
+}
+
+struct SpatialBlock {
+    key: (i32, i32, i32),
+    entries: std::ops::Range<usize>,
+    coincident: std::ops::Range<usize>,
 }
 
 struct SpatialRow {
@@ -172,6 +179,21 @@ pub struct SpatialIndex<'world> {
     entries: Vec<SpatialEntry<'world>>,
     cells: Vec<SpatialCell>,
     rows: Vec<SpatialRow>,
+    // Only oversized coarse cells are subdivided into occupied unit cubes.
+    blocks: Vec<SpatialBlock>,
+    // Only runs larger than the visibility cap are indexed here. Each run
+    // has identical coordinate bits and ascending entity IDs.
+    coincident: Vec<std::ops::Range<usize>>,
+}
+
+fn position_key(entity: &Entity) -> (u32, u32, u32) {
+    let p = entity.position;
+    (p.x.to_bits(), p.y.to_bits(), p.z.to_bits())
+}
+
+fn block_key(entity: &Entity) -> (i32, i32, i32) {
+    let p = entity.position;
+    (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32)
 }
 
 fn cell(entity: &Entity) -> (u32, i32, i32) {
@@ -183,8 +205,12 @@ fn cell(entity: &Entity) -> (u32, i32, i32) {
 }
 
 fn axis_gap(position: f32, index: i32) -> f32 {
-    let min = index as f32 * CELL_SIZE;
-    let max = min + CELL_SIZE;
+    axis_gap_at(position, index, CELL_SIZE)
+}
+
+fn axis_gap_at(position: f32, index: i32, size: f32) -> f32 {
+    let min = index as f32 * size;
+    let max = min + size;
     if position < min {
         min - position
     } else if position > max {
@@ -229,23 +255,66 @@ impl<'world> SpatialIndex<'world> {
                 });
             }
             if new_row || cells.last().is_none_or(|cell| cell.y != y) {
-                cells.push(SpatialCell { y, entries: i..i });
+                cells.push(SpatialCell {
+                    y,
+                    entries: i..i,
+                    blocks: 0..0,
+                });
                 rows.last_mut().expect("row exists").cells.end = cells.len();
             }
             cells.last_mut().expect("cell exists").entries.end = i + 1;
+        }
+        let mut coincident = Vec::new();
+        let mut blocks: Vec<SpatialBlock> = Vec::new();
+        for cell in &mut cells {
+            let start = blocks.len();
+            if cell.entries.len() > MAX_VISIBLE {
+                // Only oversized cells can contain a run worth shortening.
+                // Keep the ordinary sparse traversal unchanged.
+                let chunk = &mut entries[cell.entries.clone()];
+                chunk.sort_unstable_by_key(|e| {
+                    (block_key(e.entity), position_key(e.entity), e.entity.id)
+                });
+                let mut first = 0;
+                while first < chunk.len() {
+                    let block = block_key(chunk[first].entity);
+                    let absolute = cell.entries.start + first;
+                    if blocks.len() == start || blocks.last().is_none_or(|b| b.key != block) {
+                        blocks.push(SpatialBlock {
+                            key: block,
+                            entries: absolute..absolute,
+                            coincident: coincident.len()..coincident.len(),
+                        });
+                    }
+                    let key = position_key(chunk[first].entity);
+                    let mut end = first + 1;
+                    while end < chunk.len() && position_key(chunk[end].entity) == key {
+                        end += 1;
+                    }
+                    if end - first > MAX_VISIBLE {
+                        coincident.push(cell.entries.start + first..cell.entries.start + end);
+                    }
+                    let block = blocks.last_mut().unwrap();
+                    block.entries.end = cell.entries.start + end;
+                    block.coincident.end = coincident.len();
+                    first = end;
+                }
+            }
+            cell.blocks = start..blocks.len();
         }
         Self {
             world,
             entries,
             cells,
             rows,
+            blocks,
+            coincident,
         }
     }
 
     fn relevant(&self, observer: &Entity, visible: impl Fn(&EntityId) -> bool) -> State {
         let (dimension, x, y) = cell(observer);
         let mut candidates = Vec::with_capacity(MAX_VISIBLE);
-        let enter_squared = ENTER_RADIUS * ENTER_RADIUS;
         let exit_squared = EXIT_RADIUS * EXIT_RADIUS;
         // Enumerate occupied rows/cells only. Their 2D lower bounds are conservative
         // for the original 3D distance, including negative coordinates and cell edges.
@@ -265,7 +334,7 @@ impl<'world> SpatialIndex<'world> {
                 let dy = axis_gap(observer.position.y, cell.y);
                 let lower = dx * dx + dy * dy;
                 if lower <= exit_squared {
-                    nearby.push((lower, &self.entries[cell.entries.clone()]));
+                    nearby.push((lower, cell));
                 }
             }
         }
@@ -278,31 +347,133 @@ impl<'world> SpatialIndex<'world> {
                 .then_with(|| a.1.id.cmp(&b.1.id))
         };
         let mut cutoff = exit_squared;
-        for (lower, entities) in nearby {
+        let mut near_blocks = Vec::new();
+        for (lower, cell) in nearby {
             // Strict comparison: equal-distance candidates may win the stable ID tie.
             if lower > cutoff {
                 break;
             }
-            for entry in entities {
-                let entity = entry.entity;
-                let distance = observer.position.distance_squared(entity.position);
-                if distance <= cutoff
-                    && (distance <= enter_squared
-                        || (distance <= exit_squared && visible(&entity.id)))
-                {
-                    candidates.push((distance, entity));
+            if cell.blocks.is_empty() {
+                append_candidates(
+                    &self.entries[cell.entries.clone()],
+                    observer,
+                    cutoff,
+                    &visible,
+                    &mut candidates,
+                );
+                if candidates.len() >= MAX_VISIBLE {
+                    let (_, worst, _) =
+                        candidates.select_nth_unstable_by(MAX_VISIBLE - 1, priority);
+                    cutoff = worst.0;
+                    candidates.truncate(MAX_VISIBLE);
+                }
+                continue;
+            }
+            near_blocks.clear();
+            for block in &self.blocks[cell.blocks.clone()] {
+                let (x, y, z) = block.key;
+                let p = observer.position;
+                let dx = axis_gap_at(p.x, x, 1.0);
+                let dy = axis_gap_at(p.y, y, 1.0);
+                let dz = axis_gap_at(p.z, z, 1.0);
+                let lower = dx * dx + dy * dy + dz * dz;
+                if lower <= cutoff {
+                    near_blocks.push((lower, block));
                 }
             }
-            if candidates.len() >= MAX_VISIBLE {
-                let (_, worst, _) = candidates.select_nth_unstable_by(MAX_VISIBLE - 1, priority);
-                cutoff = worst.0;
-                candidates.truncate(MAX_VISIBLE);
+            near_blocks.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            for &(lower, block) in &near_blocks {
+                if lower > cutoff {
+                    break;
+                }
+                self.append_block(block, observer, cutoff, &visible, &mut candidates);
+                if candidates.len() >= MAX_VISIBLE {
+                    let (_, worst, _) =
+                        candidates.select_nth_unstable_by(MAX_VISIBLE - 1, priority);
+                    cutoff = worst.0;
+                    candidates.truncate(MAX_VISIBLE);
+                }
             }
         }
         candidates
             .into_iter()
             .map(|(_, entity)| (entity.id, *entity))
             .collect()
+    }
+
+    fn append_block(
+        &self,
+        block: &SpatialBlock,
+        observer: &Entity,
+        cutoff: f32,
+        visible: &impl Fn(&EntityId) -> bool,
+        candidates: &mut Vec<(f32, &'world Entity)>,
+    ) {
+        let enter_squared = ENTER_RADIUS * ENTER_RADIUS;
+        let exit_squared = EXIT_RADIUS * EXIT_RADIUS;
+        let mut cursor = block.entries.start;
+        for run in &self.coincident[block.coincident.clone()] {
+            // Ordinary entries between runs keep their original exact test.
+            append_candidates(
+                &self.entries[cursor..run.start],
+                observer,
+                cutoff,
+                visible,
+                candidates,
+            );
+            let first = self.entries[run.start].entity;
+            let distance = observer.position.distance_squared(first.position);
+            if distance <= cutoff && distance <= enter_squared {
+                // All records in this run have the same exact distance and
+                // are eligible independently of hysteresis. No ID after
+                // the first cap can outrank them, except the own entity.
+                let prefix = &self.entries[run.start..run.start + MAX_VISIBLE];
+                candidates.extend(prefix.iter().map(|e| (distance, e.entity)));
+                if position_key(observer) == position_key(first)
+                    && observer.id > prefix.last().unwrap().entity.id
+                {
+                    let suffix = &self.entries[run.start + MAX_VISIBLE..run.end];
+                    if let Ok(i) = suffix.binary_search_by_key(&observer.id, |e| e.entity.id) {
+                        candidates.push((distance, suffix[i].entity));
+                    }
+                }
+            } else if distance <= cutoff && distance <= exit_squared {
+                // Hysteresis is client-specific; never shorten this run.
+                candidates.extend(
+                    self.entries[run.clone()]
+                        .iter()
+                        .filter(|e| visible(&e.entity.id))
+                        .map(|e| (distance, e.entity)),
+                );
+            }
+            cursor = run.end;
+        }
+        append_candidates(
+            &self.entries[cursor..block.entries.end],
+            observer,
+            cutoff,
+            visible,
+            candidates,
+        );
+    }
+}
+
+fn append_candidates<'world>(
+    entries: &[SpatialEntry<'world>],
+    observer: &Entity,
+    cutoff: f32,
+    visible: &impl Fn(&EntityId) -> bool,
+    candidates: &mut Vec<(f32, &'world Entity)>,
+) {
+    for entry in entries {
+        let entity = entry.entity;
+        let distance = observer.position.distance_squared(entity.position);
+        if distance <= cutoff
+            && (distance <= ENTER_RADIUS * ENTER_RADIUS
+                || (distance <= EXIT_RADIUS * EXIT_RADIUS && visible(&entity.id)))
+        {
+            candidates.push((distance, entity));
+        }
     }
 }
 
@@ -1247,7 +1418,13 @@ mod spatial_tests {
     fn flat_index_ranges_are_exact_disjoint_and_bounded_for_sparse_capacity() {
         let empty = World::default();
         let index = SpatialIndex::build(&empty);
-        assert!(index.entries.is_empty() && index.cells.is_empty() && index.rows.is_empty());
+        assert!(
+            index.entries.is_empty()
+                && index.cells.is_empty()
+                && index.rows.is_empty()
+                && index.blocks.is_empty()
+                && index.coincident.is_empty()
+        );
         let mut world = World::default();
         let observer = join(&mut world, 1, 0, Vec3::default());
         for i in 1..MAX_ENTITIES {
@@ -1260,6 +1437,7 @@ mod spatial_tests {
         let index = SpatialIndex::build(&world);
         assert_eq!(index.entries.len(), MAX_ENTITIES);
         assert_eq!(index.cells.len(), MAX_ENTITIES);
+        assert!(index.blocks.is_empty() && index.coincident.is_empty());
         assert!(index.rows.len() <= index.cells.len());
         assert!(index.rows.windows(2).all(|r| r[0].key < r[1].key));
         let mut next_cell = 0;
@@ -1312,12 +1490,137 @@ mod spatial_tests {
         assert_eq!(index.rows.len(), 4);
         assert_eq!(index.cells.len(), 4);
         assert!(index.cells.iter().all(|cell| cell.entries.len() == 601));
+        assert_eq!(index.coincident.len(), 4);
         for s in sessions {
             let observer = world.entities()[&world.session(s).unwrap().entity];
             let actual = index.relevant(&observer, |_| false);
             assert_eq!(actual, reference(&world, observer, &BTreeSet::new()));
             assert_eq!(actual.len(), MAX_VISIBLE);
             assert!(actual.values().all(|e| e.dimension == observer.dimension));
+        }
+    }
+
+    #[test]
+    fn coincident_prefix_is_exact_for_late_own_id_mixed_runs_and_signed_zero() {
+        let mut world = World::default();
+        // Two distinct coordinate-bit runs in one cell, including signed zero.
+        for position in [
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(-0.0, 0.0, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+        ] {
+            for _ in 0..700 {
+                world.spawn_object(0, position).unwrap();
+            }
+        }
+        for i in 0..700 {
+            world
+                .spawn_object(0, Vec3::new(1.0 + i as f32 / 1000.0, 1.0, 0.0))
+                .unwrap();
+        }
+        let session = join(&mut world, 1, 0, Vec3::default());
+        let observer = world.entities()[&world.session(session).unwrap().entity];
+        let index = SpatialIndex::build(&world);
+        assert_eq!(index.coincident.len(), 3);
+        assert!(index.coincident.iter().all(|range| range.len() >= 700));
+        let actual = index.relevant(&observer, |_| false);
+        assert_eq!(actual, reference(&world, observer, &BTreeSet::new()));
+        assert!(actual.contains_key(&observer.id));
+    }
+
+    #[test]
+    fn coincident_hysteresis_band_checks_late_members_individually() {
+        let mut world = World::default();
+        let session = join(&mut world, 1, 0, Vec3::default());
+        let mut visible = BTreeSet::new();
+        for i in 0..1400 {
+            let id = world
+                .spawn_object(0, Vec3::new(0.0, 0.0, EXIT_RADIUS))
+                .unwrap();
+            if i >= 800 && i % 2 == 0 {
+                visible.insert(id);
+            }
+        }
+        for _ in 0..700 {
+            world
+                .spawn_object(1, Vec3::new(0.0, 0.0, EXIT_RADIUS))
+                .unwrap();
+        }
+        let observer = world.entities()[&world.session(session).unwrap().entity];
+        let index = SpatialIndex::build(&world);
+        let actual = index.relevant(&observer, |id| visible.contains(id));
+        assert_eq!(actual, reference(&world, observer, &visible));
+        assert_eq!(actual.len(), visible.len() + 1);
+        assert_eq!(index.relevant(&observer, |_| false).len(), 1);
+    }
+
+    #[test]
+    fn oversized_cells_subdivide_without_changing_3d_oracle_under_motion() {
+        let mut world = World::default();
+        let mut sessions = Vec::new();
+        for (i, (dimension, p)) in [
+            (0, Vec3::new(-1.0, -0.000_001, -1.0)),
+            (0, Vec3::new(0.0, 0.0, 1.0)),
+            (0, Vec3::new(-15.999_999, -16.0, 0.0)),
+            (1, Vec3::new(0.0, 0.0, 1.0)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            sessions.push((
+                join(&mut world, i as u64 + 1, dimension, p),
+                BTreeSet::new(),
+            ));
+        }
+        for i in sessions.len()..MAX_ENTITIES {
+            let dimension = (i % 3 == 0) as u32;
+            let sign = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let p = Vec3::new(
+                sign * ((i % 100) as f32 / 10.0),
+                sign * (((i / 100) % 100) as f32 / 10.0),
+                (i % 31) as f32 / 10.0 - 1.5,
+            );
+            world.spawn_object(dimension, p).unwrap();
+        }
+        for tick in 1..=5 {
+            for (session, _) in &sessions {
+                world
+                    .move_input(
+                        *session,
+                        Input {
+                            sequence: tick,
+                            x: 1.0,
+                            y: -0.5,
+                        },
+                    )
+                    .unwrap();
+            }
+            world.step();
+            let index = SpatialIndex::build(&world);
+            assert!(index.blocks.len() > 100 && index.blocks.len() <= MAX_ENTITIES);
+            let mut next = 0;
+            for cell in &index.cells {
+                assert_eq!(cell.blocks.start, next);
+                if !cell.blocks.is_empty() {
+                    let mut entry = cell.entries.start;
+                    for block in &index.blocks[cell.blocks.clone()] {
+                        assert_eq!(block.entries.start, entry);
+                        assert!(index.entries[block.entries.clone()]
+                            .iter()
+                            .all(|e| block_key(e.entity) == block.key));
+                        entry = block.entries.end;
+                    }
+                    assert_eq!(entry, cell.entries.end);
+                }
+                next = cell.blocks.end;
+            }
+            assert_eq!(next, index.blocks.len());
+            for (session, visible) in &mut sessions {
+                let observer = world.entities()[&world.session(*session).unwrap().entity];
+                let actual = index.relevant(&observer, |id| visible.contains(id));
+                assert_eq!(actual, reference(&world, observer, visible));
+                *visible = actual.keys().copied().collect();
+            }
         }
     }
 

@@ -33,16 +33,19 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let ticks = args.next().map_or(120, |v| v.parse::<usize>().unwrap());
     assert!((1..=600).contains(&ticks) && args.next().is_none());
-    for clustered in [false, true] {
+    for layout in ["distributed", "clustered", "clustered_spread"] {
+        let clustered = layout != "distributed";
         let root = std::env::temp_dir().join(format!(
-            "flare-runtime-profile-{}-{clustered}",
+            "flare-runtime-profile-{}-{layout}",
             std::process::id()
         ));
         fs::create_dir(&root).expect("exclusive fixture directory");
         let dir = TempDir(root);
         let (mut owner, ticket) = LocalAuthority::new(1, 1).unwrap();
         for i in 0..MAX_ENTITIES - MAX_PLAYERS {
-            let position = if clustered {
+            let position = if layout == "clustered_spread" {
+                Vec3::new((i % 100) as f32 / 10.0, (i / 100) as f32 / 10.0, 0.0)
+            } else if clustered {
                 Vec3::default()
             } else {
                 Vec3 {
@@ -127,7 +130,7 @@ fn main() {
             }
         }
         assert_eq!(runtime.world().unwrap().entities().len(), MAX_ENTITIES);
-        println!("layout={} ticks={ticks} players={MAX_PLAYERS} entities={MAX_ENTITIES} verified_frames={} estimated_payload_bytes={encoded_bytes}", if clustered { "clustered" } else { "distributed" }, ticks * MAX_PLAYERS);
+        println!("layout={layout} ticks={ticks} players={MAX_PLAYERS} entities={MAX_ENTITIES} verified_frames={} estimated_payload_bytes={encoded_bytes}", ticks * MAX_PLAYERS);
         report("tick", tick_samples);
         report("refresh", refresh_samples);
         runtime.close();

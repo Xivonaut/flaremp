@@ -1058,3 +1058,30 @@ Both runs retain 128 immutable 104-byte records (13,312 content bytes), no rollo
 | 2 clustered | 16.611/22.993/31.620 | 0.056/0.270/0.270 |
 
 Every repeat verified 15,360 frames per layout; estimated encoded payload 2,004,070 distributed and 66,424,832 clustered bytes, not actual bandwidth. Dense P99 misses 25 ms in both repeats. No transport, latency impairment, real-time pacing, process memory or comparison against a matched ungated control was measured; this does not establish gate overhead or distributed authority performance.
+
+### Exact dense-cell refinement (2026-11-29, Linux x86_64)
+
+Same unpaced `registered_runtime_profile -- 120`, extended *before measuring baseline* with `clustered_spread`: 9,872 objects on a distinct 0.1-unit grid within a 10-unit square, 128 players at origin with alternating sequenced movement. `clustered` retains coincident objects at origin. Baseline is the previous index at `528618f` plus the same profiling change; final index uses occupied unit blocks and coincident prefixes (ADR-115). Two baseline and three final release executable repetitions on the shared Linux host, Rust 1.85.1, not isolated hardware. Every sample includes simulation, index and replication but excludes explicit registry refresh and client view/ACK submission as before.
+
+| Version / repeat | Distributed P50/P95/P99 ms | Coincident P50/P95/P99 ms | Dense spread P50/P95/P99 ms |
+|---|---:|---:|---:|
+| Before 1 | 2.159/5.690/6.693 | 16.096/21.489/25.493 | 12.745/15.436/20.104 |
+| Before 2 | 1.888/2.562/3.285 | 15.528/18.538/24.257 | 12.853/14.844/21.943 |
+| After 1 | 2.036/3.517/5.682 | 5.783/8.754/11.745 | 9.354/10.484/11.593 |
+| After 2 | 1.825/2.315/2.629 | 4.447/5.833/7.551 | 6.290/7.156/8.230 |
+| After 3 | 2.151/4.309/6.476 | 4.664/7.116/7.704 | 7.539/9.876/16.594 |
+
+All five measured runs verified 15,360 frames per layout, exactly 2,004,070 / 66,424,832 / 55,473,024 estimated encoded payload bytes (distributed/coincident/spread). Three final runs had all measured P99 values below 25 ms; coincident median tick time improved substantially, spread less consistently. An experimental prefix-only change was also measured and rejected for the spread case (P99 30.643/31.700 ms); refinement into occupied unit blocks addresses distinct crowded positions. The final profile does not assert all layouts (especially large vertical distributions), real wire bandwidth, process memory, packet loss/latency or sustained 30 Hz deadline stability. No change to replication caps or policy. Independent full-scan oracle tests assert exact selected state, not just matching aggregate payload counts.
+
+Additional paced local concurrent-consumer runs on the same host (reported CPU: Intel Xeon Platinum 8573C): `paced_profile 300 eager --fixed-input --oscillating --phases` and `paced_profile 300 1024 --fixed-input --oscillating --phases`. Histogram percentiles are upper bin bounds, not exact samples. One 300-tick window per original distributed/coincident layout; no aggregate output cap or checkpoints. RSS is the whole child process peak over both sequential layouts (`getrusage(RUSAGE_CHILDREN)` in a fresh measurement process), not per-layout memory or long-term growth.
+
+| Policy/layout | Work P50/P95/P99 upper bounds ms | Overruns | Host backpressure | Observed encoded downstream bytes | Observed last tick range |
+|---|---:|---:|---:|---:|---:|
+| Eager distributed | 1.0/10.5/22.1 | 4 | 0 | 2,321,464 | 299–299 |
+| Eager coincident | 6.2/9.7/20.7 | 2 | 170 | 48,292,056 | 299–300 |
+| Adaptive distributed | 1.0/3.1/11.0 | 0 | 0 | 2,346,725 | 300–300 |
+| Adaptive coincident | 8.9/13.4/31.7 | 2 | 0 | 38,615,912 | 300–300 |
+
+All 128 clients in each layout had valid views, zero missing/stale views. Eager whole-child RSS 172,772 KiB; adaptive 173,460 KiB. Adaptive dense replication phase P99 upper bound 31.3 ms, versus spatial-index 1.0 ms; further optimization should target replication/staging, not assume the index alone solves paced stability. Phase clocks include descheduling. No real wire/packet-loss/latency impairment or memory-growth assertion; summary intentionally retains no per-frame latency observations.
+
+Separate `paced_profile 300 1024 --fixed-input --oscillating` run without summary retained bounded per-frame local observations. Distributed work P50/P95/P99 0.909/3.042/5.062 ms; coincident 12.104/16.726/25.872 ms. Tick-start-to-applied-view P50/P95/P99 1.454/3.448/7.174 ms (38,274 samples) and 7.634/19.071/33.539 ms (38,390 samples). Mean cadence 29.835/29.537 Hz, 1/3 overruns, zero host/ingress backpressure, zero missing/stale views; all clients ended at tick 299 or 300. Local encoded downstream measured 2,391,388/37,858,981 bytes over 10.023/10.132 seconds (aggregate 1.91/29.89 Mbit/s); upstream 1,533,952/1,532,736 bytes (1.22/1.21 Mbit/s). Whole-child peak RSS 174,344 KiB including both layouts and retained observations. These are in-process encoded fixture throughput and application delay, not actual wire bandwidth/network latency. Adaptive dense P99 fails again; no full infrastructure acceptance.

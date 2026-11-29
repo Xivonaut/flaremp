@@ -140,6 +140,8 @@ Candidate accounting reuses the prior state from the sorted diff and computes ea
 
 The exact fine-cell spatial index uses contiguous sorted entity entries and disjoint row/cell ranges rather than allocating a separate vector per cell. Binary-search range selection and conservative cell pruning preserve visibility, dimensions, hysteresis and the 512-entity priority cap. The local host profile reports P50/P95/P99 for command processing, simulation, index construction and replication individually; ordinary ticks do not sample those phase clocks.
 
+Oversized cells now refine into occupied one-unit 3D blocks, using exact conservative bounds. Large runs of bit-identical coordinates can retain only the best ID prefix inside the unconditional entry radius (plus the controlled entity); the hysteresis band still tests individual membership. Three local 128-player/10,000-entity layouts (distributed, co-located, dense spread) are profiled in `registered_runtime_profile`; see [measured evidence](docs/performance.md). Production timing/transport acceptance remains open.
+
 Server replica states now use one ID-sorted entity buffer per retained snapshot instead of a tree. Baseline copies and diff scans are contiguous; the client view retains its map API. Reference-map tests cover capacity, changes/removals/insertions and adaptive selection. Local paired capacity profiles show reduced dense replication median and process CPU; stable P99 acceptance remains open.
 
 Hysteresis now reads the newest advertised replica state (outstanding snapshot or, after its ACK, the confirmed state), eliminating a redundant per-tick visibility tree. Delayed ACKs, capacity eviction, baseline expiry and resync retain their original membership semantics.
