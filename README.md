@@ -103,6 +103,8 @@ The independent local Rust authority coordinator models cold source quiescence a
 
 Explicit FAH parking persists one quiesced local transfer with its independent operator pin and exclusive canonical-directory claim on reopening; recovered state still requires commit/abort, not automatic startup. Run `cargo run --locked --release -p flare-server --example authority_recovery_profile -- 10`. See [parked recovery](docs/mesh.md#explicit-parked-handover-recovery-fah-v1).
 
+The optional internal Node Ed25519/SHA-256 approval binds exact FAH bytes and one decision before the native exact-byte claim. The strict integration example is synthetic and finite, not production authorization. See [signed recovery approval](docs/mesh.md#optional-signed-exact-recovery-approval).
+
 Opt in to bounded periodic background checkpoints with an existing private directory:
 
 ```sh

@@ -1,7 +1,8 @@
 //! Explicit recovery of a parked local handover. Trusted directory and separate
 //! operator pin; no global lease, authentication, or automatic activation.
 use super::{
-    AuthorityError, AuthorityIdentity, HandoverIdentity, HandoverTicket, LocalAuthority, Phase,
+    AuthorityError, AuthorityIdentity, AuthorityStatus, AuthorityTicket, HandoverIdentity,
+    HandoverTicket, LocalAuthority, Phase,
 };
 use crate::checkpoint::{publish_bytes, StoreError};
 use flare_core::{CheckpointCapture, CheckpointError, MAX_CHECKPOINT_BYTES};
@@ -33,6 +34,7 @@ pub enum RecoveryError {
     InvalidFormat,
     InvalidPin,
     PinMismatch,
+    ExactRecordMismatch,
     AlreadyPublished,
     AlreadyClaimed,
     PublicationPending,
@@ -184,7 +186,10 @@ fn claim_status(claim: &Path) -> Result<ParkedStatus, RecoveryError> {
     }
 }
 
-fn read_record(root: &Path, expected: RecoveryPin) -> Result<(Vec<u8>, PathBuf), RecoveryError> {
+fn read_record_bytes(
+    root: &Path,
+    expected: RecoveryPin,
+) -> Result<(Vec<u8>, PathBuf), RecoveryError> {
     directory(root)?;
     let (path, claim) = names(root, expected)?;
     if !fs::symlink_metadata(&path)?.is_file() {
@@ -198,7 +203,43 @@ fn read_record(root: &Path, expected: RecoveryPin) -> Result<(Vec<u8>, PathBuf),
     File::open(path)?
         .take(MAX_PARKED_BYTES as u64 + 1)
         .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_PARKED_BYTES {
+        return Err(RecoveryError::InvalidFormat);
+    }
+    Ok((bytes, claim))
+}
+
+fn read_record(root: &Path, expected: RecoveryPin) -> Result<(Vec<u8>, PathBuf), RecoveryError> {
+    let (bytes, claim) = read_record_bytes(root, expected)?;
     Ok((decode(&bytes, expected)?, claim))
+}
+
+/// A decision supplied only by a trusted caller after independent approval.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecoveryDecision {
+    Commit,
+    Abort,
+}
+
+/// Claimed but still quiesced; exposes no other activation choice.
+/// This is not an authentication credential: the caller must verify the approval.
+pub struct ExactRecovery {
+    owner: LocalAuthority,
+    ticket: HandoverTicket,
+    decision: RecoveryDecision,
+}
+
+impl ExactRecovery {
+    pub fn status(&self) -> AuthorityStatus {
+        self.owner.status()
+    }
+    pub fn finish(mut self) -> Result<(LocalAuthority, AuthorityTicket), AuthorityError> {
+        let active = match self.decision {
+            RecoveryDecision::Commit => self.owner.commit(&self.ticket)?,
+            RecoveryDecision::Abort => self.owner.abort(&self.ticket)?,
+        };
+        Ok((self.owner, active))
+    }
 }
 
 /// Inspect only the explicitly pinned path. A consumed record remains readable
@@ -276,14 +317,48 @@ impl LocalAuthority {
         expected: RecoveryPin,
     ) -> Result<(Self, HandoverTicket), RecoveryError> {
         let (checkpoint, claim) = read_record(root, expected)?;
-        match claim_status(&claim)? {
+        Self::claim_recovered(expected, checkpoint, &claim)
+    }
+
+    /// Bind the native claim to the exact separately verified bytes, not a
+    /// second pathname read by the external verifier. Native semantics still
+    /// validate the identical capture; mismatches do not claim or activate.
+    /// Cryptographic verification is the trusted caller's responsibility.
+    pub fn recover_parked_exact(
+        root: &Path,
+        expected: RecoveryPin,
+        approved_record: &[u8],
+        decision: RecoveryDecision,
+    ) -> Result<ExactRecovery, RecoveryError> {
+        if !(HEADER + 32..=MAX_PARKED_BYTES).contains(&approved_record.len()) {
+            return Err(RecoveryError::InvalidFormat);
+        }
+        let (bytes, claim) = read_record_bytes(root, expected)?;
+        if bytes != approved_record {
+            return Err(RecoveryError::ExactRecordMismatch);
+        }
+        let checkpoint = decode(&bytes, expected)?;
+        let (owner, ticket) = Self::claim_recovered(expected, checkpoint, &claim)?;
+        Ok(ExactRecovery {
+            owner,
+            ticket,
+            decision,
+        })
+    }
+
+    fn claim_recovered(
+        expected: RecoveryPin,
+        checkpoint: Vec<u8>,
+        claim: &Path,
+    ) -> Result<(Self, HandoverTicket), RecoveryError> {
+        match claim_status(claim)? {
             ParkedStatus::Claimed => return Err(RecoveryError::AlreadyClaimed),
             ParkedStatus::ClaimPending => return Err(RecoveryError::ClaimPending),
             ParkedStatus::Available => (),
         }
         // Store a fixed marker, never overwrite or delete it. The publication
         // primitive also rejects a pending sibling or a concurrent claimant.
-        publish_bytes(&claim, b"FLARE-LOCAL-HANDOVER-CLAIM/1\n").map_err(RecoveryError::Store)?;
+        publish_bytes(claim, b"FLARE-LOCAL-HANDOVER-CLAIM/1\n").map_err(RecoveryError::Store)?;
         let scope = Arc::new(());
         let identity = expected.handover;
         let ticket = HandoverTicket {

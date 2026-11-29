@@ -20,7 +20,7 @@ jobs:
       - name: Node environment
         run: node --version
       - name: Local TypeScript authoring and asset fixture tests
-        run: node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/assets.test.ts sdk/fixture/voice-routing.test.ts sdk/fixture/history-approval.test.ts
+        run: node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/assets.test.ts sdk/fixture/voice-routing.test.ts sdk/fixture/history-approval.test.ts sdk/fixture/authority-approval.test.ts
       - name: Original asset cache profile smoke test
         run: node examples/asset-fixture/profile.ts
       - name: Original signed fixture profile smoke test
@@ -69,11 +69,13 @@ jobs:
             binary: target/release/flare-sim
             server_binary: target/release/flare-server
             client_binary: target/release/flare-client-fixture
+            authority_fixture: target/release/examples/authority_approval_fixture
           - os: windows-latest
             artifact: windows-x86_64
             binary: target/release/flare-sim.exe
             server_binary: target/release/flare-server.exe
             client_binary: target/release/flare-client-fixture.exe
+            authority_fixture: target/release/examples/authority_approval_fixture.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -114,6 +116,13 @@ jobs:
           cargo +1.85.1 check --locked --workspace --all-targets
       - name: Build native workspace
         run: cargo +stable build --locked --release --workspace
+      - name: Build native test-only authority approval fixture
+        run: cargo +stable build --locked --release -p flare-server --example authority_approval_fixture
+      - name: Signed local handover approval and native exact-byte claim
+        env:
+          FLARE_AUTHORITY_FIXTURE_BIN: ${{ matrix.authority_fixture }}
+          FLARE_REQUIRE_AUTHORITY_NATIVE: '1'
+        run: node --test sdk/fixture/authority-approval.test.ts
       - name: Fixture integrity, verified-stage activation and offline history transfer
         env:
           FLARE_SERVER_FIXTURE_BIN: ${{ matrix.server_binary }}

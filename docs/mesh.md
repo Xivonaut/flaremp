@@ -23,11 +23,35 @@ The canonical record name is `handover-<world:20 decimal digits>-<next_epoch:20 
 
 `authority::recovery::inspect_parked(directory, pin)` validates the selected record without claiming it and reports `Available`, `ClaimPending` or `Claimed`. `LocalAuthority::recover_parked(directory, pin)` validates before exclusively publishing a fixed sibling `.claimed` marker. It then returns a **quiesced** owner with a fresh in-process scope and handover ticket. The operator explicitly decides commit or abort; both preserve the reserved epoch and native generation fencing. No old in-process tickets are accepted. Claim files (including interrupted `.claimed.pending`) are never removed by the runtime; any existing claim or pending marker blocks automatic retry. An interruption after claim can permanently prevent recovery of that record; this deliberate fail-closed policy requires a future authenticated recovery procedure, not marker deletion. The file and marker use the existing flushed no-replace hard-link publication; Linux also syncs the containing directory. Windows directory durability and crash/power-loss behavior are not established. Use trusted unchanged parent directories and keep independently retained evidence. The marker is only one-time within one canonical local directory, not a distributed lease; copying to another root or creating a raw Host is outside enforcement.
 
+### Optional signed exact-recovery approval
+
+The internal Node `sdk/fixture/authority-approval.ts` verifies an independently retained FAH SHA-256, exact length, world/source/old epoch/destination/next epoch/tick and explicit `commit` or `abort` against a separately trusted Ed25519 public key and `offline-authority-recovery-approver` grant for the same world/source/destination. IDs and epochs are exact BigInt uint64 values, not floating-point numbers. `encodeAuthorityRecoveryApproval(pin, approver)` returns canonical ASCII LF-terminated lines for external signing:
+
+```text
+FLARE-OFFLINE-AUTHORITY-RECOVERY/1
+<world>
+<source-instance>
+<old-epoch>
+<destination-instance>
+<next-epoch>
+<captured-tick>
+<record-byte-length>
+<fah-sha256>
+<commit-or-abort>
+<approver>
+```
+
+The approval statement binds the entire FAH (not merely its CRC). `readApprovedAuthorityRecovery(root, signature, pin, grant)` reads only the canonical bounded record and returns a detached verified copy plus its native checkpoint length/CRC and approved decision; it makes no claim. Pass those exact captured bytes and independent native pin to `LocalAuthority::recover_parked_exact`, with the checked decision from the trusted verifier. Native rereads the canonical file once, requires byte-for-byte equality, decodes those same owned bytes with full native validation, and publishes the existing exclusive claim before yielding `ExactRecovery`. The returned wrapper remains quiesced and exposes only `finish()` with the selected decision. A changed file or malformed checkpoint cannot consume a claim. The Rust method does **not** verify Ed25519 itself; it relies on the trusted caller and independent expected pin. Do not reconstruct trust from the file, accept a mutable captured buffer after unverified modification, or treat an old approved epoch as fresh.
+
+`authority-approval-fixture.ts` exercises this boundary only with the fixed original test labels and either one or 10,000 records, passing verified bytes via bounded stdin to the separately selected trusted native example. It checks the expected outcome and closes the resulting in-memory synthetic host immediately. No production CLI, native mandatory signature policy, private-key storage, automatic retry or server startup is added. The existing raw recovery API remains available for trusted local fixtures. Global freshness, authenticated instance identity, durable consumption outside the directory and power-loss semantics remain pending.
+
 ## Verification
 
 `cargo test --locked -p flare-server --test authority` runs original tests for quiescence, queued input and old snapshot rejection, exact non-player and generation behavior, abort and stale/foreign tokens, plus 128 clients/10,000 total entities (distributed and clustered worlds, four dimensions). Unit tests additionally cover epoch exhaustion and invalid retained checkpoint failure. `cargo run --locked --release -p flare-server --example authority_profile -- 20` runs bounded repeated local transitions at full capacity, measuring separate prepare, commit, re-admission and first-tick wall times and exact encoded payload sizes; CI runs three samples per layout. It verifies retained records and all fresh views with no hardware timing threshold. See [performance evidence](performance.md).
 
 `cargo test --locked -p flare-server --test authority_recovery` checks recovery from a dropped parked owner, no old scope/session, wrong pin/corrupt/pending/collision/symlink outcomes, full 10,000-record capacity and concurrent claims from two threads and two owned subprocesses sharing one canonical directory. Unit tests include all truncated envelope lengths and injected publication failure before/after link. `cargo run --locked --release -p flare-server --example authority_recovery_profile -- 10` measures maximum-size original parked record publication/claim/activation; CI runs three samples. No power-loss or global authority assertion is made.
+
+For the strict signed fixture, build `cargo build --locked --release -p flare-server --example authority_approval_fixture`, then run `node --test sdk/fixture/authority-approval.test.ts` with `FLARE_REQUIRE_AUTHORITY_NATIVE=1` and `FLARE_AUTHORITY_FIXTURE_BIN` set to the freshly built example. Both native matrix jobs build/select it explicitly. The original fixtures test a world ID beyond JavaScript's safe integer range, both decisions, exact maximum FAH, wrong signature/identity, signed corrupt checkpoint rejection, after-verification file change and one-time claim. The independent Node matrix runs byte/signature tests without the native binary. No new native artifacts are publicly released.
 
 ## Remaining production boundary
 

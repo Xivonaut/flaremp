@@ -1,6 +1,9 @@
 use flare_core::{AccountId, CharacterId, ConnectionId, EntityKind, Vec3, World, MAX_ENTITIES};
 use flare_server::authority::{
-    recovery::{inspect_parked, ParkedStatus, RecoveryError, RecoveryPin, MAX_PARKED_BYTES},
+    recovery::{
+        inspect_parked, ParkedStatus, RecoveryDecision, RecoveryError, RecoveryPin,
+        MAX_PARKED_BYTES,
+    },
     AuthorityError, AuthorityIdentity, AuthorityStatus, HandoverIdentity, LocalAuthority,
 };
 use std::sync::mpsc::TryRecvError;
@@ -350,6 +353,48 @@ fn maximum_checkpoint_parks_and_recovers_exact_full_capacity() {
     let (mut recovered, fresh) = LocalAuthority::recover_parked(&dir.0, pin).unwrap();
     let active = recovered.commit(&fresh).unwrap();
     assert_eq!(recovered.world(&active).unwrap().entities(), &original);
+}
+
+#[test]
+fn exact_record_claim_preserves_independent_bytes_and_only_the_selected_decision() {
+    let dir = TempDir::new();
+    let (mut source, ticket) = LocalAuthority::new(8, 10).unwrap();
+    let object = source.spawn_object(&ticket, 0, Vec3::default()).unwrap();
+    let prepared = source.prepare(&ticket, 20).unwrap();
+    let pin = source.park(&prepared, &dir.0).unwrap();
+    let path = dir.artifact(pin, "fah");
+    let approved = fs::read(&path).unwrap();
+    let mut changed = approved.clone();
+    *changed.last_mut().unwrap() ^= 1;
+    assert!(matches!(
+        LocalAuthority::recover_parked_exact(&dir.0, pin, &changed, RecoveryDecision::Abort),
+        Err(RecoveryError::ExactRecordMismatch)
+    ));
+    assert_eq!(
+        inspect_parked(&dir.0, pin).unwrap(),
+        ParkedStatus::Available
+    );
+    assert!(matches!(
+        LocalAuthority::recover_parked_exact(&dir.0, pin, &[], RecoveryDecision::Commit),
+        Err(RecoveryError::InvalidFormat)
+    ));
+    let claimed =
+        LocalAuthority::recover_parked_exact(&dir.0, pin, &approved, RecoveryDecision::Abort)
+            .unwrap();
+    assert_eq!(claimed.status(), AuthorityStatus::Quiesced(pin.handover));
+    let (owner, active) = claimed.finish().unwrap();
+    assert_eq!(active.identity().instance, 10);
+    assert_eq!(active.identity().epoch, 2);
+    assert!(owner
+        .world(&active)
+        .unwrap()
+        .entities()
+        .contains_key(&object));
+    assert_eq!(fs::read(&path).unwrap(), approved);
+    assert!(matches!(
+        LocalAuthority::recover_parked_exact(&dir.0, pin, &approved, RecoveryDecision::Commit),
+        Err(RecoveryError::AlreadyClaimed)
+    ));
 }
 
 #[cfg(unix)]

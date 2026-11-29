@@ -14,7 +14,7 @@ Do not merge on either job alone. The native job sets `FLARE_REQUIRE_NATIVE=1` a
 From the repository root, Node 24:
 
 ```sh
-node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/assets.test.ts sdk/fixture/voice-routing.test.ts sdk/fixture/history-approval.test.ts
+node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/assets.test.ts sdk/fixture/voice-routing.test.ts sdk/fixture/history-approval.test.ts sdk/fixture/authority-approval.test.ts
 node examples/voice-fixture/profile.ts
 node examples/asset-fixture/profile.ts
 node examples/sdk-fixture/signed-profile.ts
@@ -106,6 +106,8 @@ The existing strict history test file also exercises the offline transfer workfl
 The native authority coordinator tests require exact local ticket/phase/scope and check old endpoint closure/queued input discard, dynamic generation fences, distinct new sessions and complete first views, fresh epoch on abort, foreign/stale/duplicate tickets, invalid destination and exhaustion, failed retained capture and 128/10,000 distributed/clustered handovers. New smoke `cargo +stable run --locked --release -p flare-server --example authority_profile -- 3` runs both layouts and repeated active/quiesced transitions with retained non-player parity and all fresh views. It imposes no timing threshold and does not claim global no-dual-authority or network reconnect acceptance.
 
 The parked handover tests validate entire bounded independent-pin records and claim behavior, including injected publication failure before/after link, exact restored state and stale scope rejection, pending and consumed markers, wrong pin/corrupt input, same-directory competing threads and two independently spawned owned test binaries. The latter proves only one canonical local claim, not distributed fencing. New smoke `cargo +stable run --locked --release -p flare-server --example authority_recovery_profile -- 3` publishes and claims three maximum 330,092-byte original records, verifies all 10,000 non-player records and retained files, and cleans only its own temporary fixture. No timing threshold or power-loss guarantee.
+
+The signed exact recovery fixture uses `cargo +stable build --locked --release -p flare-server --example authority_approval_fixture`, then runs `node --test sdk/fixture/authority-approval.test.ts` with `FLARE_REQUIRE_AUTHORITY_NATIVE=1` and matrix-specific `FLARE_AUTHORITY_FIXTURE_BIN`. The native test-only example generates original one/10,000-record FAH and receives captured approved bytes via bounded stdin; both commit/abort selected outcomes, SHA-256/Ed25519 and BigInt pin, after-verification file change and full native corrupt-check rejection before claim, repeated consumption rejection. Rust integration additionally covers exact claim/selected decision directly. No production signature enforcement, global lease or timing threshold is asserted.
 
 ## CI diagnosis and acceptance
 
