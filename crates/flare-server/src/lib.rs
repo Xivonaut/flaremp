@@ -13,7 +13,7 @@ use flare_core::{
 pub use flare_protocol::ClientMessage as Command;
 use flare_protocol::{decode_client, encode_snapshot, CodecError};
 use flare_sync::{
-    ClientReplica, KeyframeDeferred, ReplicationPolicy, Snapshot, SpatialIndex,
+    ClientReplica, KeyframeDeferred, ReplicaPhases, ReplicationPolicy, Snapshot, SpatialIndex,
     MAX_DELTA_FRAME_BYTES, MAX_FULL_FRAME_BYTES,
 };
 use std::collections::BTreeMap;
@@ -204,6 +204,22 @@ pub struct TickPhases {
     pub simulation: Duration,
     pub spatial_index: Duration,
     pub replication: Duration,
+    pub replica: ReplicaPhases,
+    pub enqueue: Duration,
+}
+
+impl TickPhases {
+    /// Replication work not covered by the subphase clocks (including reservations).
+    pub fn replication_other(&self) -> Duration {
+        self.replication.saturating_sub(
+            self.replica
+                .relevance
+                .saturating_add(self.replica.staging)
+                .saturating_add(self.replica.selection)
+                .saturating_add(self.replica.frame)
+                .saturating_add(self.enqueue),
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -655,6 +671,8 @@ impl Host {
         let mut remaining_keyframes = self.keyframe_budget.unwrap_or(MAX_KEYFRAME_BUDGET);
         let limited = self.output_budget.is_some();
         let mut first_deferred = None;
+        let mut replica = ReplicaPhases::default();
+        let mut enqueue = Duration::ZERO;
         let mut replicate = |session: SessionId, peer: &mut Peer| {
             if !peer.open.load(Ordering::Acquire) {
                 disconnected.push(session);
@@ -677,11 +695,18 @@ impl Host {
                 first_deferred.get_or_insert(session);
                 return;
             }
-            let snapshot = match peer.replica.snapshot_with_query_budget(
-                &mut query,
-                session,
-                remaining_keyframes,
-            ) {
+            let result = if PROFILE {
+                peer.replica.snapshot_with_query_budget_profiled(
+                    &mut query,
+                    session,
+                    remaining_keyframes,
+                    &mut replica,
+                )
+            } else {
+                peer.replica
+                    .snapshot_with_query_budget(&mut query, session, remaining_keyframes)
+            };
+            let snapshot = match result {
                 Ok(snapshot) => snapshot.expect("one replica per active peer per tick"),
                 Err(KeyframeDeferred) => {
                     peer.snapshot_slots.release();
@@ -690,6 +715,7 @@ impl Host {
                     return;
                 }
             };
+            let enqueue_start = PROFILE.then(Instant::now);
             let bytes = snapshot.encoded_bytes();
             let full = snapshot.baseline.is_none();
             debug_assert!(bytes <= ceiling);
@@ -713,6 +739,9 @@ impl Host {
                     peer.snapshot_slots.release();
                     disconnected.push(session);
                 }
+            }
+            if let Some(start) = enqueue_start {
+                enqueue = enqueue.saturating_add(start.elapsed());
             }
         };
         if let Some(cursor) = self.output_cursor {
@@ -742,6 +771,8 @@ impl Host {
                 simulation,
                 spatial_index,
                 replication,
+                replica,
+                enqueue,
             },
         ))
     }

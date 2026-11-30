@@ -658,6 +658,12 @@ fn run(
                 ("simulation", &timing.simulation),
                 ("spatial_index", &timing.spatial_index),
                 ("replication", &timing.replication),
+                ("replication_relevance", &timing.replication_relevance),
+                ("replication_staging", &timing.replication_staging),
+                ("replication_selection", &timing.replication_selection),
+                ("replication_frame", &timing.replication_frame),
+                ("replication_enqueue", &timing.replication_enqueue),
+                ("replication_other", &timing.replication_other),
                 ("unattributed", &timing.unattributed),
             ] {
                 assert_eq!(histogram.count(), run.ticks);
@@ -685,6 +691,7 @@ fn run(
                 println!("slow_tick tick={} work_us={} start_lateness_us={} overrun={} commands_us={} simulation_us={} spatial_index_us={} replication_us={} unattributed_us={}",
                     sample.tick,sample.work.as_micros(),sample.start_lateness.as_micros(),sample.overrun,
                     sample.phases.commands.as_micros(),sample.phases.simulation.as_micros(),sample.phases.spatial_index.as_micros(),sample.phases.replication.as_micros(),sample.unattributed.as_micros());
+                println!("slow_replication tick={} relevance_us={} staging_us={} selection_us={} frame_us={} enqueue_us={} other_us={}", sample.tick, sample.phases.replica.relevance.as_micros(), sample.phases.replica.staging.as_micros(), sample.phases.replica.selection.as_micros(), sample.phases.replica.frame.as_micros(), sample.phases.enqueue.as_micros(), sample.phases.replication_other().as_micros());
             }
         }
         Profile::Population(_) => unreachable!("population evidence already handled"),

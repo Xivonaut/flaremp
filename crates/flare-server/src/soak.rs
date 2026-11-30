@@ -488,6 +488,12 @@ pub struct PhaseTimingSummary {
     pub simulation: Histogram,
     pub spatial_index: Histogram,
     pub replication: Histogram,
+    pub replication_relevance: Histogram,
+    pub replication_staging: Histogram,
+    pub replication_selection: Histogram,
+    pub replication_frame: Histogram,
+    pub replication_enqueue: Histogram,
+    pub replication_other: Histogram,
     pub unattributed: Histogram,
     pub target_misses: u64,
     pub overruns: u64,
@@ -509,6 +515,12 @@ impl PhaseTimingSummary {
         self.simulation.record(phases.simulation);
         self.spatial_index.record(phases.spatial_index);
         self.replication.record(phases.replication);
+        self.replication_relevance.record(phases.replica.relevance);
+        self.replication_staging.record(phases.replica.staging);
+        self.replication_selection.record(phases.replica.selection);
+        self.replication_frame.record(phases.replica.frame);
+        self.replication_enqueue.record(phases.enqueue);
+        self.replication_other.record(phases.replication_other());
         self.unattributed.record(unattributed);
         if timing.work >= TICK_WORK_TARGET {
             self.target_misses = self.target_misses.saturating_add(1);

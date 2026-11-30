@@ -65,6 +65,13 @@ fn phase_summary_keeps_exact_threshold_counts_and_bounded_slowest_samples() {
         simulation: Duration::from_millis(2),
         spatial_index: Duration::from_millis(3),
         replication: Duration::from_millis(4),
+        replica: flare_sync::ReplicaPhases {
+            relevance: Duration::from_millis(1),
+            staging: Duration::from_millis(1),
+            selection: Duration::from_micros(500),
+            frame: Duration::from_micros(500),
+        },
+        enqueue: Duration::from_micros(500),
     };
     for tick in 1..=20 {
         summary.record(
@@ -117,6 +124,15 @@ fn phase_summary_keeps_exact_threshold_counts_and_bounded_slowest_samples() {
     assert_eq!(summary.timing.work.count(), 22);
     assert_eq!(summary.unattributed.count(), 22);
     assert_eq!(
+        summary.replication_other.max(),
+        Some(Duration::from_micros(500))
+    );
+    assert_eq!(summary.replication_relevance.count(), 22);
+    assert_eq!(
+        summary.replication_selection.max(),
+        Some(Duration::from_micros(500))
+    );
+    assert_eq!(
         summary.unattributed.percentile(1),
         Some(Bound::AtMost(Duration::ZERO))
     );
@@ -131,7 +147,8 @@ fn phase_summary_keeps_exact_threshold_counts_and_bounded_slowest_samples() {
     assert_eq!(worst[0].unattributed, Duration::from_millis(24));
     assert_eq!(worst[1].phases, phases);
     assert!(worst[1].overrun);
-    assert!(std::mem::size_of::<PhaseTimingSummary>() < 64 * 1024);
+    // Six additional fixed histograms; independent of tick/peer count.
+    assert!(std::mem::size_of::<PhaseTimingSummary>() < 128 * 1024);
 }
 
 #[test]
@@ -155,6 +172,12 @@ fn phase_summary_paces_real_host_and_obeys_limits() {
         &summary.simulation,
         &summary.spatial_index,
         &summary.replication,
+        &summary.replication_relevance,
+        &summary.replication_staging,
+        &summary.replication_selection,
+        &summary.replication_frame,
+        &summary.replication_enqueue,
+        &summary.replication_other,
         &summary.unattributed,
     ] {
         assert_eq!(histogram.count(), run.ticks);

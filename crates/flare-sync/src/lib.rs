@@ -2,6 +2,7 @@ use flare_core::{Entity, EntityId, EntityKind, SessionId, World};
 #[cfg(test)]
 use std::collections::BTreeSet;
 use std::collections::{BTreeMap, VecDeque};
+use std::time::{Duration, Instant};
 use std::{borrow::Cow, sync::OnceLock};
 
 const ENTER_RADIUS: f32 = 180.0;
@@ -40,6 +41,24 @@ pub struct Snapshot {
 /// Full-frame admission was deferred before any replica state changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeyframeDeferred;
+
+/// Opt-in wall-clock attribution, accumulated across sequential replica calls.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReplicaPhases {
+    pub relevance: Duration,
+    pub staging: Duration,
+    pub selection: Duration,
+    pub frame: Duration,
+}
+
+fn phase_mark<const PROFILE: bool>(start: &mut Option<Instant>, total: &mut Duration) {
+    if PROFILE {
+        let now = Instant::now();
+        if let Some(previous) = start.replace(now) {
+            *total = total.saturating_add(now.duration_since(previous));
+        }
+    }
+}
 
 impl Snapshot {
     pub fn encoded_bytes(&self) -> usize {
@@ -703,6 +722,32 @@ impl ClientReplica {
         session: SessionId,
         keyframe_bytes: usize,
     ) -> Result<Option<Snapshot>, KeyframeDeferred> {
+        self.snapshot_with_query_budget_inner::<false>(
+            query,
+            session,
+            keyframe_bytes,
+            &mut ReplicaPhases::default(),
+        )
+    }
+
+    /// Same snapshot transaction, with opt-in elapsed-phase accumulation.
+    pub fn snapshot_with_query_budget_profiled(
+        &mut self,
+        query: &mut SpatialQuery<'_, '_>,
+        session: SessionId,
+        keyframe_bytes: usize,
+        phases: &mut ReplicaPhases,
+    ) -> Result<Option<Snapshot>, KeyframeDeferred> {
+        self.snapshot_with_query_budget_inner::<true>(query, session, keyframe_bytes, phases)
+    }
+
+    fn snapshot_with_query_budget_inner<const PROFILE: bool>(
+        &mut self,
+        query: &mut SpatialQuery<'_, '_>,
+        session: SessionId,
+        keyframe_bytes: usize,
+        phases: &mut ReplicaPhases,
+    ) -> Result<Option<Snapshot>, KeyframeDeferred> {
         let world = query.index.world;
         let Some(player) = world.session(session) else {
             return Ok(None);
@@ -730,17 +775,19 @@ impl ClientReplica {
         // or the confirmed state when its ACK consumed the last outstanding entry.
         // Resync clears both. Do not use the older delta baseline for hysteresis.
         let latest = self.sent.back().or(self.acknowledged.as_ref());
+        let mut start = PROFILE.then(Instant::now);
         let current = query.relevant(observer, |id| {
             latest.is_some_and(|(_, state)| state.get(id).is_some())
         });
+        phase_mark::<PROFILE>(&mut start, &mut phases.relevance);
         let (current, force_full) = if let Some(policy) = self.policy {
-            self.schedule_state(
+            self.schedule_state::<PROFILE>(
                 current,
-                observer,
-                tick,
+                (observer, tick),
                 policy,
                 keyframe_bytes,
                 &mut query.scratch.adaptive,
+                phases,
             )?
         } else {
             if self.usable_baseline(tick).is_none() && full_size(&current) > keyframe_bytes {
@@ -748,6 +795,7 @@ impl ClientReplica {
             }
             (current, false)
         };
+        let mut start = PROFILE.then(Instant::now);
         let usable_baseline = self.usable_baseline(tick);
         let (baseline, upserts, removes) =
             if let Some((base_tick, base)) = usable_baseline.filter(|_| !force_full) {
@@ -768,6 +816,7 @@ impl ClientReplica {
         while self.sent.len() > HISTORY {
             self.sent.pop_front();
         }
+        phase_mark::<PROFILE>(&mut start, &mut phases.frame);
         Ok(Some(Snapshot {
             tick,
             baseline,
@@ -793,24 +842,28 @@ impl ClientReplica {
         self.selected_at.clear();
     }
 
-    fn schedule_state(
+    fn schedule_state<const PROFILE: bool>(
         &mut self,
         current: State,
-        observer: &Entity,
-        tick: u64,
+        observer_tick: (&Entity, u64),
         policy: ReplicationPolicy,
         keyframe_bytes: usize,
         scratch: &mut Vec<Candidate>,
+        phases: &mut ReplicaPhases,
     ) -> Result<(State, bool), KeyframeDeferred> {
+        let (observer, tick) = observer_tick;
+        let mut start = PROFILE.then(Instant::now);
         let Some((base_tick, base)) = self
             .acknowledged
             .as_ref()
             .filter(|(base_tick, _)| tick.saturating_sub(*base_tick) < HISTORY as u64)
         else {
             if full_size(&current) > keyframe_bytes {
+                phase_mark::<PROFILE>(&mut start, &mut phases.staging);
                 return Err(KeyframeDeferred);
             }
             self.selected_at.replace_with(&current, tick);
+            phase_mark::<PROFILE>(&mut start, &mut phases.staging);
             return Ok((current, true));
         };
         // Keep changes already advertised in newer, unconfirmed snapshots. Omitting them
@@ -836,11 +889,14 @@ impl ClientReplica {
             // stale entries and remains within the independently bounded full-frame cap.
             scratch.clear();
             if full_size(&current) > keyframe_bytes {
+                phase_mark::<PROFILE>(&mut start, &mut phases.staging);
                 return Err(KeyframeDeferred);
             }
             self.selected_at.replace_with(&current, tick);
+            phase_mark::<PROFILE>(&mut start, &mut phases.staging);
             return Ok((current, true));
         }
+        phase_mark::<PROFILE>(&mut start, &mut phases.staging);
         // Required full-frame admission has been decided; only now mutate age
         // metadata. An earlier deferral cannot consume a candidate's age.
         self.selected_at.retain_relevant(&current);
@@ -873,6 +929,7 @@ impl ClientReplica {
                 positive,
             );
         }
+        phase_mark::<PROFILE>(&mut start, &mut phases.selection);
         Ok((staged, false))
     }
 }
@@ -2719,8 +2776,13 @@ mod spatial_tests {
                 } else {
                     MAX_FULL_FRAME_BYTES
                 };
-                let actual =
-                    shared[i].snapshot_with_query_budget(&mut query, sessions[i], allowance);
+                let mut phases = ReplicaPhases::default();
+                let actual = shared[i].snapshot_with_query_budget_profiled(
+                    &mut query,
+                    sessions[i],
+                    allowance,
+                    &mut phases,
+                );
                 let expected =
                     independent[i].snapshot_with_keyframe_budget(&index, sessions[i], allowance);
                 assert_eq!(actual, expected);
@@ -2728,12 +2790,17 @@ mod spatial_tests {
                     assert_eq!(actual, Err(KeyframeDeferred));
                 }
                 let actual = if actual == Err(KeyframeDeferred) {
+                    // Admission stops before selection/frame commit. Unlike
+                    // elapsed duration, zero for an unentered phase is exact.
+                    assert_eq!(phases.selection, Duration::ZERO);
+                    assert_eq!(phases.frame, Duration::ZERO);
                     assert!(!shared[i].acknowledge(tick));
                     assert!(!independent[i].acknowledge(tick));
-                    let retry = shared[i].snapshot_with_query_budget(
+                    let retry = shared[i].snapshot_with_query_budget_profiled(
                         &mut query,
                         sessions[i],
                         MAX_FULL_FRAME_BYTES,
+                        &mut phases,
                     );
                     assert_eq!(
                         retry,

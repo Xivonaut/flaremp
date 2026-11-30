@@ -390,7 +390,16 @@ fn profiled_tick_preserves_unprofiled_reports_and_snapshots() {
         a.try_submit(input(seq)).unwrap();
         b.try_submit(input(seq)).unwrap();
         let expected = normal.tick_once().unwrap();
-        let (actual, _phases) = profiled.tick_once_profiled().unwrap();
+        let (actual, phases) = profiled.tick_once_profiled().unwrap();
+        assert_eq!(
+            phases.replication,
+            phases.replica.relevance
+                + phases.replica.staging
+                + phases.replica.selection
+                + phases.replica.frame
+                + phases.enqueue
+                + phases.replication_other()
+        );
         assert_eq!(actual, expected);
         let first = a.try_receive().unwrap();
         let second = b.try_receive().unwrap();

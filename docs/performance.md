@@ -1548,3 +1548,25 @@ Two additional moving/population-persistence comparisons with `paced_profile -- 
 | Latest/final roster parity / fresh recovered full views | yes/128 → yes/128 | yes/128 → yes/128 |
 
 All four layouts in this repeat saw 128 full initial views, no missing/stale snapshots or host/ingress backpressure; exact same-tick client position coverage 0→15 distributed and 128→128 dense. Combined cumulative child peak RSS 76,992 KiB for both processes, not per-version memory. Both overall P99 values meet 25 ms but the after distributed 300-tick window fails and the after dense replication max was 100.050 ms (one histogram overflow); 57 dense local applied-view delays exceeded 100 ms. Differing input counts, local scheduler timing and system load prevent causal throughput comparison. Separate full-capacity virtual 5% loss/0–250 ms regression again converged 128/128 per layout, virtual accepted-view P99 133.333 ms, zero missing baseline/pressure. No physical network or stable 30 Hz/72-hour acceptance.
+
+### Replication subphase attribution (ADR-138, 2026-11-30)
+
+Linux x86_64 shared host, Rust 1.85.1 release; `paced_profile 600 1024 --fixed-input --oscillating --population-checkpoints --phases`, sequential distributed/clustered layouts, 128 players and 10,000 entities each. Per-tick elapsed sums across observers, not individual-observer percentiles. Bounds in ms, exact maxima; 600 samples each except view latency (76,672/76,790 matched, zero unmatched). Additional opt-in clocks change profiling overhead; no controlled before/after comparison.
+
+| Metric | Distributed P50/P95/P99 | Clustered P50/P95/P99 | Max distributed/clustered (ms) |
+|---|---:|---:|---:|
+| Tick work | 0.9 / 3.3 / 13.7 | 6.6 / 10.6 / 20.7 | 28.851 / 72.574 |
+| Replication | 0.3 / 0.6 / 1.8 | 6.1 / 9.5 / 16.8 | 13.383 / 68.663 |
+| Relevance | 0.2 / 0.4 / 1.3 | 3.8 / 5.6 / 7.6 | 11.148 / 17.437 |
+| Staging | 0.1 / 0.1 / 0.2 | 1.2 / 1.8 / 6.8 | 0.832 / 43.219 |
+| Selection | 0.1 / 0.1 / 0.1 | 0.7 / 1.1 / 2.7 | 0.171 / 4.496 |
+| Frame/history | 0.1 / 0.1 / 0.2 | 0.4 / 0.6 / 3.2 | 0.662 / 6.014 |
+| Enqueue | 0.1 / 0.1 / 0.1 | 0.1 / 0.1 / 0.2 | 0.164 / 0.305 |
+| Replication residual | 0.1 / 0.2 / 0.4 | 0.1 / 0.2 / 0.4 | 0.997 / 2.733 |
+| Local tick-start-to-applied-view | 1.4 / 4.2 / 16.2 | 4.3 / 8.5 / 15.6 | 29.643 / 73.085 |
+
+Both complete 300-tick windows per layout meet P99 target; worst window bounds 18.8/20.8 ms. Work ≥25 ms: 1/3; actual overruns: 0/2. Clustered slow tick 214: replication 68.663 ms, of which relevance 16.762, staging 43.219, selection 2.453, frame 3.287, enqueue 0.206 and residual 2.733 ms (rounded separately). Staging includes the fused candidate collection and mandatory admission, not just copying. These elapsed samples do not establish which CPU operation or system scheduling event caused the outlier.
+
+Both layouts: 128 full initial views, 0 missing/stale, 0 host/ingress backpressure; upstream encoded bytes 3,069,952/3,071,840, downstream 4,416,464/75,866,326, elapsed 19,967/20,101 ms. 76,800 offered and submitted each, 62,190/74,115 applied movement inputs. Each layout verified 20/20 checkpoints (6,598,640 bytes) and exact final roster, 128 fresh recovered views; exact same-tick observed client position samples 0/118. Whole child peak RSS 77,084 KiB across both layouts including consumer/worker, not a memory trend. These are local logical bytes and applied-view delays, not wire bandwidth or RTT. Stable sustained tick capacity and physical network acceptance remain open.
+
+Separate virtual impairment regression repeated convergence of 128/128 per layout with virtual accepted-view P99 133.333 ms at 5% periodic loss and 0–250 ms jitter, duplicates/reordering, zero missing baselines and queues overflowing. This is not the combined paced persistence test or a physical network measurement.
