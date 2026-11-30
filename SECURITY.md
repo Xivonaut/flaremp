@@ -4,6 +4,8 @@ The server is the authority. Clients are untrusted input sources. Never trust cl
 
 The spatial index packs only already validated authoritative coarse-cell coordinates into an internal order-preserving key. Its compile-time world-range guard and full 32-bit dimension preserve exact dimension separation, including negative coordinates and edge/subnormal values. No packed-key input is accepted from a client, no wire format or relevance policy changes, and no references outlive the immutable tick index.
 
+The adaptive confirmed-only path combines bounded staging and candidate collection in one ordered pass over trusted relevant state and the usable confirmed replica baseline. Candidate ages are read-only before mandatory full-frame admission, and rejected keyframes leave session/history/ages unchanged and clear temporary offsets. Unconfirmed snapshots still use the general carried-state, mixed-cost/refund path. No client authority, validation, ordering, fairness, byte limit, ACK or wire policy changes.
+
 The local host has no external network listener, authorization tokens, database or third-party code execution; identities are synthetic fixtures. Admission is a trusted in-process operation, and each returned endpoint is bound to one session with bounded command and snapshot queues. This is a development simulation, not a public server. An externally reachable deployment requires a vetted authenticated encrypted transport, per-session authorization, rate limits, robust shutdown and limits tested under load. Do not implement custom cryptography.
 
 Resources must use isolated runtimes with explicit capabilities, limits and audit logs. Do not execute arbitrary code in the tick loop. Sensitive persistent transactions require atomicity and idempotency.

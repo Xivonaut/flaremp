@@ -1515,3 +1515,36 @@ One additional sequential before/after moving test with the exact parent and reb
 All four layouts observed 128/128 clients, zero missing/stale views or queue backpressure, respectively 0/23 and 114/113 exact same-tick client position matches (coverage not inferred). Different wall-clock input application counts explain why this is not deterministic byte parity or a controlled timing improvement. Combined cumulative child peak RSS 76,992 KiB over both sequential processes, not per-version RSS or memory trend. The after dense tick 4 measured 85.430 ms in replication; earlier/new shared-host tails remain unstable, despite all overall and complete-window P99 bounds in this specific pair meeting 25 ms. No real network/production durability or sustained capacity acceptance.
 
 After the comparisons Clippy required explicit precedence parentheses on the packed key expression (no semantic change). Reran the complete tests/build and both 300-tick deterministic profiles on that final source. Exact aggregate signatures remained identical. Final-source index P50/P95/P99 µs: eager distributed 350/416/548, clustered 133/202/325; adaptive distributed 238/301/521, clustered 149/246/1,468. Tick P99 1.034/8.650 ms eager, 1.008/27.070 ms adaptive, dense adaptive maximum 69.844 ms; the final dense P99 misses the target. Separate full-capacity virtual 5% loss/0–250 ms jitter regression remained at 128/128 convergence per layout and virtual accepted-view P99 133.333 ms, zero baseline misses/pressure. These local results justify the compact index optimization only, not stable whole-system timing.
+
+## Fused confirmed-only staging comparison (ADR-137)
+
+2026-11-30, shared Linux x86_64, Rust 1.85.1 release. Preserved exact parent (`17c54b1`) release executable, alternated old/new and new/old order over four pairs of `host_profile -- 300 1024` (both 128/10,000 layouts per process). Median of four per-run percentile values, not pooled percentiles; original unpaced deterministic movement, immediate ACK, encoded consumer outside tick timing.
+
+| Metric | Distributed before→after (µs) | Clustered before→after (µs) |
+|---|---:|---:|
+| Tick P50 | 376 → 371 | 5,451.5 → 5,112.5 |
+| Tick P95 | 604.5 → 597 | 6,958.5 → 6,983.5 |
+| Tick P99 | 801.5 → 1,768 | 12,078 → 10,951.5 |
+| Replication P50 | 104 → 100.5 | 5,240 → 4,928.5 |
+| Replication P95 | 197 → 192.5 | 6,716 → 6,683.5 |
+| Replication P99 | 326.5 → 358.5 | 11,886.5 → 10,716 |
+
+Median dense replication P50 falls 5.9%; median whole-process CPU (both layouts incl. consumer) 1,958.673→1,894.968 ms, 3.3% lower, but one paired CPU result regressed. Maximum after dense wall-clock tick 99.614 ms; distributed tick P99 median regressed. One eager control pair (which does not use the changed path) measured dense replication P50 3,724→3,796 µs, P99 5,508→14,044 µs and total process CPU 1,404.622→1,567.039 ms, illustrating shared-host variation. No stable/causal speedup claim.
+
+Independent comparison of exact aggregate encoded/event signatures (including per-client min/max and frame maxima) passed for all ten process runs. Adaptive distributed 2,418,275 downstream bytes, 39,899 upserts, 0 removals; dense 40,252,819 bytes, 1,521,883 upserts, 98,118 removals. Eager control dense 54,347,719 bytes, 2,085,679 upserts, 98,118 removals; distributed identical to adaptive. Every layout 1,536,000 upstream bytes, 128 full frames and zero queue backpressure. Separate independent map/full-sort unit tests check the fused staged state, exact costs, choices/ages, signed-zero retention and atomic full-frame rejection; aggregate comparison alone is not individual-frame parity. No actual wire or sustained timing acceptance.
+
+Two additional moving/population-persistence comparisons with `paced_profile -- 600 1024 --fixed-input --oscillating --population-checkpoints --phases`, sequential before/after then after/before. The first pair completed successfully, but the captured console output for that pair was truncated; independently observed values: before distributed/dense work P99 bounds 3.5/10.3 ms and zero overruns; after dense 12.6 ms, max 72.713 ms and three overruns, after distributed max 27.096 ms and zero overruns (worst 300-tick P99 bound 17.7 ms). Confirmed dense 20/20 files verified in both and 128 fresh recovered views. Combined first-pair cumulative child peak RSS 77,140 KiB. No missing metrics are inferred; the reverse-order repeat below retains full selected evidence.
+
+| Metric (reverse-order pair) | Distributed before→after | Clustered before→after |
+|---|---:|---:|
+| Work P50/P95/P99 bounds (ms) | 0.9/3.5/13.8 → 0.8/4.2/16.0 | 6.4/9.0/13.6 → 6.1/9.2/17.7 |
+| Replication P50/P95/P99 bounds (ms) | 0.2/0.6/2.5 → 0.2/0.8/3.5 | 5.9/8.2/13.2 → 5.7/8.4/15.4 |
+| Work max (ms) / overruns | 29.917/0 → 48.327/1 | 74.702/2 → 130.902/1 |
+| Worst 300-tick work P99 bound (ms) | 17.0 → 27.0 | 21.3 → 20.4 |
+| Local applied-view P50/P95/P99 bounds (ms) | 1.4/4.1/16.9 → 1.4/5.0/19.7 | 4.3/8.3/12.8 → 4.3/8.2/15.3 |
+| Applied views / observed downstream bytes | 76,672/4,536,289 → 76,687/4,762,694 | 76,800/77,163,297 → 76,800/75,989,999 |
+| Submitted / applied movement inputs | 76,800/66,971 → 76,800/75,889 | 76,672/76,288 → 76,800/74,484 |
+| Checkpoints written/verified | 20/20 → 20/20 | 20/20 → 20/20 |
+| Latest/final roster parity / fresh recovered full views | yes/128 → yes/128 | yes/128 → yes/128 |
+
+All four layouts in this repeat saw 128 full initial views, no missing/stale snapshots or host/ingress backpressure; exact same-tick client position coverage 0→15 distributed and 128→128 dense. Combined cumulative child peak RSS 76,992 KiB for both processes, not per-version memory. Both overall P99 values meet 25 ms but the after distributed 300-tick window fails and the after dense replication max was 100.050 ms (one histogram overflow); 57 dense local applied-view delays exceeded 100 ms. Differing input counts, local scheduler timing and system load prevent causal throughput comparison. Separate full-capacity virtual 5% loss/0–250 ms regression again converged 128/128 per layout, virtual accepted-view P99 133.333 ms, zero missing baseline/pressure. No physical network or stable 30 Hz/72-hour acceptance.

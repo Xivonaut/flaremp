@@ -209,6 +209,8 @@ The profiles run 128 synthetic players and 10,000 total entities in distributed 
 
 The exact spatial index uses compact internal ordered cell keys (full dimension and two signed coarse axes) for contiguous range construction. All relevance, refinement, hysteresis and tie rules remain unchanged. [Measured old/new comparison](docs/performance.md#compact-spatial-cell-sorting-comparison-adr-136) distinguishes index work from total tick tails; a faster median index is not itself proof of stable capacity.
 
+For adaptive replication with an acknowledged baseline and no newer advertised state, confirmed-state staging and optional candidate discovery share one ordered scan. The existing general unconfirmed/refund path and transactional full-frame admission remain. [Measured old/new comparison](docs/performance.md#fused-confirmed-only-staging-comparison-adr-137) and independent reference tests document the local improvement and remaining timing variability.
+
 `flare-core` owns world state and simulation; `flare-sync` owns interest and replication; `flare-protocol` owns the original [versioned fixture frame schema](docs/protocol.md); `flare-server` owns local host scheduling and bounded channels; `flare-client` owns presentation-only prediction and interpolation; `flare-sim` is the standalone verification harness. The production network transport, authentication, visual client and scripting runtime are subsequent milestones. See [architecture](docs/architecture.md), [roadmap](ROADMAP.md) and [security](SECURITY.md).
 
 ## Development

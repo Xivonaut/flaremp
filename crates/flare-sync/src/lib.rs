@@ -829,11 +829,12 @@ impl ClientReplica {
             let bytes = delta_size(base, &staged);
             (staged, bytes)
         } else {
-            stage_confirmed(base, &current, observer)
+            stage_confirmed_candidates(base, &current, observer, tick, &self.selected_at, scratch)
         };
         if bytes > policy.delta_bytes {
             // Mandatory removals or carried state cannot fit. A full current keyframe clears
             // stale entries and remains within the independently bounded full-frame cap.
+            scratch.clear();
             if full_size(&current) > keyframe_bytes {
                 return Err(KeyframeDeferred);
             }
@@ -844,28 +845,40 @@ impl ClientReplica {
         // metadata. An earlier deferral cannot consume a candidate's age.
         self.selected_at.retain_relevant(&current);
         self.selected_at.mark(observer.id, tick);
-        schedule_candidates(
-            &mut staged,
-            &current,
-            unconfirmed.map(|_| base),
-            &mut self.selected_at,
-            SelectionRequest {
-                observer,
-                tick,
-                budget: CandidateBudget {
-                    used: bytes,
-                    limit: policy.delta_bytes,
-                },
+        let request = SelectionRequest {
+            observer,
+            tick,
+            budget: CandidateBudget {
+                used: bytes,
+                limit: policy.delta_bytes,
             },
-            scratch,
-        );
+        };
+        if unconfirmed.is_some() {
+            schedule_candidates(
+                &mut staged,
+                &current,
+                Some(base),
+                &mut self.selected_at,
+                request,
+                scratch,
+            );
+        } else {
+            let positive = scratch.len() * UPSERT_BYTES;
+            admit_candidates(
+                &mut staged,
+                &current,
+                &mut self.selected_at,
+                request,
+                scratch,
+                positive,
+            );
+        }
         Ok((staged, false))
     }
 }
 
-// With no newer advertised state, retain the intersection of the confirmed
-// view and current relevance. Only own state and removals are mandatory.
-// Derive their exact encoded cost during the same ordered intersection pass.
+// Independent previous two-pass reference for the confirmed-only path.
+#[cfg(test)]
 fn stage_confirmed(base: &State, current: &State, observer: &Entity) -> (State, usize) {
     let mut staged = base.clone();
     let mut relevant = current.keys().peekable();
@@ -889,6 +902,76 @@ fn stage_confirmed(base: &State, current: &State, observer: &Entity) -> (State, 
         bytes += UPSERT_BYTES;
     }
     (staged, bytes)
+}
+
+// With no newer advertised state, every eligible non-own change costs one
+// upsert. Construct the exact staged intersection and collect candidates
+// from the same ordered pass over the confirmed and relevant states. Ages
+// are read-only until the caller has decided mandatory keyframe admission.
+fn stage_confirmed_candidates(
+    base: &State,
+    current: &State,
+    observer: &Entity,
+    tick: u64,
+    selected_at: &SelectionAges,
+    candidates: &mut Vec<Candidate>,
+) -> (State, usize) {
+    let mut staged = Vec::with_capacity(current.0.len());
+    let mut bytes = SNAPSHOT_FRAME_OVERHEAD;
+    let mut old = base.0.as_slice();
+    let mut ages = selected_at.0.as_slice();
+    candidates.clear();
+    debug_assert!(current.get(&observer.id).is_some());
+    for (index, entity) in current.0.iter().enumerate() {
+        while old.first().is_some_and(|before| before.id < entity.id) {
+            bytes += REMOVE_BYTES;
+            old = &old[1..];
+        }
+        let prior = if old.first().is_some_and(|before| before.id == entity.id) {
+            let (before, tail) = old.split_first().unwrap();
+            old = tail;
+            Some(before)
+        } else {
+            None
+        };
+        if entity.id == observer.id {
+            // Preserve the exact previous bits when value equality holds
+            // (in particular signed zero), just as the previous staging path.
+            if let Some(before) = prior.filter(|before| *before == observer) {
+                staged.push(*before);
+            } else {
+                staged.push(*observer);
+                bytes += UPSERT_BYTES;
+            }
+            continue;
+        }
+        if let Some(before) = prior {
+            staged.push(*before);
+            if before == entity {
+                continue;
+            }
+        }
+        while ages.first().is_some_and(|(id, _)| *id < entity.id) {
+            ages = &ages[1..];
+        }
+        let age = ages
+            .first()
+            .filter(|(id, _)| *id == entity.id)
+            .map_or(u64::MAX, |(_, last)| tick.saturating_sub(*last));
+        let distance = observer.position.distance_squared(entity.position);
+        if prior.is_some() && age < update_interval(entity.kind, distance) {
+            continue;
+        }
+        candidates.push(Candidate {
+            age,
+            distance,
+            index: u16::try_from(index).expect("bounded visibility offset"),
+            cost: UPSERT_BYTES as i16,
+        });
+    }
+    bytes += old.len() * REMOVE_BYTES;
+    debug_assert!(staged.len() <= MAX_VISIBLE);
+    (State(staged), bytes)
 }
 
 fn full_size(state: &State) -> usize {
@@ -1039,7 +1122,6 @@ fn schedule_candidates(
         tick,
         budget,
     } = request;
-    let mut bytes = budget.used;
     candidates.clear();
     let mut positive = 0usize;
     // Both the diff and ages are ordered by ID. Advance the age cursor only
@@ -1087,6 +1169,30 @@ fn schedule_candidates(
             }
         },
     );
+    admit_candidates(
+        staged,
+        current,
+        selected_at,
+        SelectionRequest {
+            observer,
+            tick,
+            budget,
+        },
+        candidates,
+        positive,
+    );
+}
+
+fn admit_candidates(
+    staged: &mut State,
+    current: &State,
+    selected_at: &mut SelectionAges,
+    request: SelectionRequest<'_>,
+    candidates: &mut Vec<Candidate>,
+    positive: usize,
+) {
+    let SelectionRequest { tick, budget, .. } = request;
+    let mut bytes = budget.used;
     let remaining = budget.limit - bytes;
     if positive > remaining {
         // Uniform positive adjustments admit exactly the best k candidates;
@@ -1828,6 +1934,12 @@ mod adaptive_selection_tests {
                 seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 let mut e = entity(id, ((seed >> 8) % 180) as f32);
                 let r = seed >> 24;
+                e.kind = match r % 4 {
+                    0 => EntityKind::Object,
+                    1 => EntityKind::Npc,
+                    2 => EntityKind::Vehicle,
+                    _ => EntityKind::Player,
+                };
                 if r & 1 != 0 {
                     base.insert(e.id, e);
                 }
@@ -1894,8 +2006,128 @@ mod adaptive_selection_tests {
                 );
                 assert_eq!(actual, expected);
                 assert_eq!(actual_ages.to_map(), expected_ages);
+                let mut fused_ages = SelectionAges::from_map(&ages);
+                let mut scratch = Vec::new();
+                let (mut fused, fused_used) = stage_confirmed_candidates(
+                    &base_state,
+                    &current_state,
+                    &observer,
+                    tick,
+                    &fused_ages,
+                    &mut scratch,
+                );
+                assert_eq!(fused, staged);
+                assert_eq!(fused_used, used);
+                let positive = scratch.len() * UPSERT_BYTES;
+                admit_candidates(
+                    &mut fused,
+                    &current_state,
+                    &mut fused_ages,
+                    SelectionRequest {
+                        observer: &observer,
+                        tick,
+                        budget: CandidateBudget {
+                            used: fused_used,
+                            limit,
+                        },
+                    },
+                    &mut scratch,
+                    positive,
+                );
+                assert_eq!(fused, expected);
+                assert_eq!(fused_ages.to_map(), expected_ages);
+                assert!(scratch.is_empty());
             }
         }
+    }
+
+    #[test]
+    fn fused_confirmed_staging_preserves_equal_signed_zero_and_clears_candidate_offsets() {
+        let observer = entity(1, 0.0);
+        let old: State = [entity(1, -0.0), entity(2, -0.0), entity(3, 1.0)]
+            .into_iter()
+            .map(|e| (e.id, e))
+            .collect();
+        let current: State = [observer, entity(2, 0.0), entity(4, 1.0)]
+            .into_iter()
+            .map(|e| (e.id, e))
+            .collect();
+        let ages = SelectionAges(vec![(EntityId(1), 9), (EntityId(2), 9), (EntityId(3), 9)]);
+        let mut scratch = Vec::new();
+        let (staged, used) =
+            stage_confirmed_candidates(&old, &current, &observer, 10, &ages, &mut scratch);
+        assert_eq!(used, SNAPSHOT_FRAME_OVERHEAD + REMOVE_BYTES);
+        assert_eq!(staged.0.len(), 2);
+        assert_eq!(staged.0[0].position.x.to_bits(), (-0.0f32).to_bits());
+        assert_eq!(staged.0[1].position.x.to_bits(), (-0.0f32).to_bits());
+        assert_eq!(scratch.len(), 1);
+        assert_eq!(scratch[0].entity(&current).id, EntityId(4));
+        // A second collection on another relevant state never retains the
+        // preceding observer's state or candidate offsets.
+        let (staged, used) =
+            stage_confirmed_candidates(&old, &old, &old.0[0], 11, &ages, &mut scratch);
+        assert_eq!(staged, old);
+        assert_eq!(used, SNAPSHOT_FRAME_OVERHEAD);
+        assert!(scratch.is_empty());
+    }
+
+    #[test]
+    fn confirmed_only_keyframe_deferral_clears_scratch_without_replica_mutation() {
+        use flare_core::{AccountId, CharacterId, ConnectionId};
+        let mut world = World::default();
+        let session = world
+            .join(
+                AccountId(1),
+                ConnectionId(1),
+                CharacterId(1),
+                0,
+                Vec3::default(),
+            )
+            .unwrap();
+        let objects: Vec<_> = (0..8)
+            .map(|_| world.spawn_object(0, Vec3::default()).unwrap())
+            .collect();
+        let mut replica = ClientReplica::with_policy(ReplicationPolicy::new(62).unwrap());
+        let first = replica
+            .snapshot(&SpatialIndex::build(&world), session)
+            .unwrap();
+        assert!(replica.acknowledge(first.tick));
+        assert!(replica.sent.is_empty());
+        for id in objects {
+            world.despawn_non_player(id).unwrap();
+        }
+        world.spawn_object(0, Vec3::new(1.0, 0.0, 0.0)).unwrap();
+        world.step();
+        let before = (
+            replica.session,
+            replica.last_sent,
+            replica.sent.clone(),
+            replica.acknowledged.clone(),
+            replica.selected_at.clone(),
+        );
+        let index = SpatialIndex::build(&world);
+        let mut query = index.query();
+        assert_eq!(
+            replica.snapshot_with_query_budget(&mut query, session, 0),
+            Err(KeyframeDeferred)
+        );
+        assert!(query.scratch.adaptive.is_empty());
+        assert_eq!(
+            (
+                replica.session,
+                replica.last_sent,
+                replica.sent.clone(),
+                replica.acknowledged.clone(),
+                replica.selected_at.clone()
+            ),
+            before
+        );
+        let retry = replica
+            .snapshot_with_query_budget(&mut query, session, MAX_FULL_FRAME_BYTES)
+            .unwrap()
+            .unwrap();
+        assert_eq!(retry.baseline, None);
+        assert!(query.scratch.adaptive.is_empty());
     }
 }
 
