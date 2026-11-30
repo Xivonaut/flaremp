@@ -55,6 +55,8 @@
 .ownership-signal > div { transition:background .3s ease,border-color .3s ease }
 .ownership-signal[data-mode="local"] > div:nth-child(2) { border-color:#a9ffe7; background:#15393d }
 .ownership-signal[data-mode="fallback"] > div:nth-child(2) { border-color:#ffc1d2; background:#38263d }
+.ownership-signal[data-mode="fallback"] > div:last-child { border-color:#ffcba580; background:#261f32 }
+.ownership-signal[data-mode="fallback"] > div:last-child i { animation:none; border-style:dashed; box-shadow:none }
 .ownership-signal[data-mode="planned"] > div { border-color:#ffcba580; background:#261f32 }
 .ownership-signal[data-mode="planned"] i { animation:none; border-style:dashed; box-shadow:none }
 .pause-motion .ownership-signal > div { transition:none!important }
