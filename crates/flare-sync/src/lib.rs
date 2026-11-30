@@ -74,11 +74,11 @@ struct State(Vec<Entity>);
 impl State {
     // Selection has already established the exact relevant, unique set.
     // Canonicalize the smaller borrowed records before copying full entities.
-    fn from_selected(mut candidates: Vec<(f32, &Entity)>) -> Self {
+    fn from_selected(candidates: &mut [(f32, &Entity)]) -> Self {
         debug_assert!(candidates.len() <= MAX_VISIBLE);
         candidates.sort_unstable_by_key(|(_, entity)| entity.id);
         debug_assert!(candidates.windows(2).all(|w| w[0].1.id < w[1].1.id));
-        Self(candidates.into_iter().map(|(_, entity)| *entity).collect())
+        Self(candidates.iter().map(|(_, entity)| **entity).collect())
     }
 
     fn keys(&self) -> impl Iterator<Item = &EntityId> {
@@ -244,6 +244,28 @@ pub struct SpatialIndex<'world> {
     coincident: Vec<std::ops::Range<usize>>,
 }
 
+#[derive(Default)]
+struct QueryScratch<'index, 'world> {
+    candidates: Vec<(f32, &'world Entity)>,
+    nearby: Vec<(f32, &'index SpatialCell)>,
+    near_blocks: Vec<(f32, &'index SpatialBlock)>,
+}
+
+/// Reusable temporary buffers bound to one immutable tick index. The owned
+/// replica states never borrow these buffers; a world step requires dropping
+/// this index and its query first. No shared mutable cache or lock.
+pub struct SpatialQuery<'index, 'world> {
+    index: &'index SpatialIndex<'world>,
+    scratch: QueryScratch<'index, 'world>,
+}
+
+impl SpatialQuery<'_, '_> {
+    fn relevant(&mut self, observer: &Entity, visible: impl Fn(&EntityId) -> bool) -> State {
+        self.index
+            .relevant_with_scratch(observer, visible, &mut self.scratch)
+    }
+}
+
 fn position_key(entity: &Entity) -> (u32, u32, u32) {
     let p = entity.position;
     (p.x.to_bits(), p.y.to_bits(), p.z.to_bits())
@@ -370,13 +392,40 @@ impl<'world> SpatialIndex<'world> {
         }
     }
 
+    pub fn query(&self) -> SpatialQuery<'_, 'world> {
+        SpatialQuery {
+            index: self,
+            scratch: QueryScratch::default(),
+        }
+    }
+
+    #[cfg(test)]
     fn relevant(&self, observer: &Entity, visible: impl Fn(&EntityId) -> bool) -> State {
+        self.query().relevant(observer, visible)
+    }
+
+    fn relevant_with_scratch<'index>(
+        &'index self,
+        observer: &Entity,
+        visible: impl Fn(&EntityId) -> bool,
+        scratch: &mut QueryScratch<'index, 'world>,
+    ) -> State {
+        let QueryScratch {
+            candidates,
+            nearby,
+            near_blocks,
+        } = scratch;
+        // Never carry candidates or visibility decisions across observers.
+        // Only capacity survives. Each vector's logical length is bounded
+        // by the immutable index's unique world records (MAX_ENTITIES).
+        candidates.clear();
+        candidates.reserve(MAX_VISIBLE);
+        nearby.clear();
+        near_blocks.clear();
         let (dimension, x, y) = cell(observer);
-        let mut candidates = Vec::with_capacity(MAX_VISIBLE);
         let exit_squared = EXIT_RADIUS * EXIT_RADIUS;
         // Enumerate occupied rows/cells only. Their 2D lower bounds are conservative
         // for the original 3D distance, including negative coordinates and cell edges.
-        let mut nearby = Vec::new();
         let row_start = self
             .rows
             .partition_point(|row| row.key < (dimension, x - QUERY_SPAN));
@@ -406,8 +455,7 @@ impl<'world> SpatialIndex<'world> {
         };
         let mut cutoff = exit_squared;
         let mut cutoff_initialized = false;
-        let mut near_blocks = Vec::new();
-        for (lower, cell) in nearby {
+        for &(lower, cell) in nearby.iter() {
             // Strict comparison: equal-distance candidates may win the stable ID tie.
             if lower > cutoff {
                 break;
@@ -418,7 +466,7 @@ impl<'world> SpatialIndex<'world> {
                     observer,
                     cutoff,
                     &visible,
-                    &mut candidates,
+                    candidates,
                 );
                 // Once a valid cutoff exists, it remains a conservative
                 // upper bound until the next partition. Accumulate a bounded
@@ -447,11 +495,11 @@ impl<'world> SpatialIndex<'world> {
                 }
             }
             near_blocks.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-            for &(lower, block) in &near_blocks {
+            for &(lower, block) in near_blocks.iter() {
                 if lower > cutoff {
                     break;
                 }
-                self.append_block(block, observer, cutoff, &visible, &mut candidates);
+                self.append_block(block, observer, cutoff, &visible, candidates);
                 if (!cutoff_initialized && candidates.len() >= MAX_VISIBLE)
                     || candidates.len() >= 2 * MAX_VISIBLE
                 {
@@ -603,7 +651,18 @@ impl ClientReplica {
         session: SessionId,
         keyframe_bytes: usize,
     ) -> Result<Option<Snapshot>, KeyframeDeferred> {
-        let world = index.world;
+        self.snapshot_with_query_budget(&mut index.query(), session, keyframe_bytes)
+    }
+
+    /// Same transactional snapshot rules, using a tick-local query shared
+    /// sequentially by the single writer across active replicas.
+    pub fn snapshot_with_query_budget(
+        &mut self,
+        query: &mut SpatialQuery<'_, '_>,
+        session: SessionId,
+        keyframe_bytes: usize,
+    ) -> Result<Option<Snapshot>, KeyframeDeferred> {
+        let world = query.index.world;
         let Some(player) = world.session(session) else {
             return Ok(None);
         };
@@ -630,7 +689,7 @@ impl ClientReplica {
         // or the confirmed state when its ACK consumed the last outstanding entry.
         // Resync clears both. Do not use the older delta baseline for hysteresis.
         let latest = self.sent.back().or(self.acknowledged.as_ref());
-        let current = index.relevant(observer, |id| {
+        let current = query.relevant(observer, |id| {
             latest.is_some_and(|(_, state)| state.get(id).is_some())
         });
         let (current, force_full) = if let Some(policy) = self.policy {
@@ -1081,11 +1140,11 @@ mod adaptive_selection_tests {
                 .iter()
                 .map(|e| (e.position.x * e.position.x, e))
                 .collect();
-            check(State::from_selected(candidates.clone()));
+            check(State::from_selected(&mut candidates));
             candidates.reverse();
-            check(State::from_selected(candidates.clone()));
+            check(State::from_selected(&mut candidates));
             candidates.sort_unstable_by_key(|(_, e)| e.id.0.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-            check(State::from_selected(candidates));
+            check(State::from_selected(&mut candidates));
         }
     }
 
@@ -2013,6 +2072,155 @@ mod spatial_tests {
                 position,
             )
             .unwrap()
+    }
+
+    #[test]
+    fn shared_query_reuses_capacity_without_leaking_observer_membership() {
+        let mut world = World::default();
+        let sessions = [
+            join(&mut world, 1, 0, Vec3::default()),
+            join(&mut world, 2, 1, Vec3::default()),
+            join(&mut world, 3, 0, Vec3::new(185.0, 0.0, 0.0)),
+        ];
+        for i in 0..700 {
+            world
+                .spawn_object(0, Vec3::new((i % 8) as f32, (i % 9) as f32, 0.0))
+                .unwrap();
+        }
+        let band = world.spawn_object(0, Vec3::new(380.0, 0.0, 0.0)).unwrap();
+        let index = SpatialIndex::build(&world);
+        let mut query = index.query();
+        let visible = BTreeSet::from([band]);
+        let empty = BTreeSet::new();
+        let cases = [
+            (sessions[0], &empty),
+            (sessions[1], &empty),
+            (sessions[2], &visible),
+            (sessions[2], &empty),
+            (sessions[0], &empty),
+        ];
+        let capacities = |q: &SpatialQuery<'_, '_>| {
+            [
+                q.scratch.candidates.capacity(),
+                q.scratch.nearby.capacity(),
+                q.scratch.near_blocks.capacity(),
+            ]
+        };
+        let mut warm = None;
+        for _ in 0..3 {
+            for (session, membership) in cases {
+                let observer = world.entities()[&world.session(session).unwrap().entity];
+                let actual = query.relevant(&observer, |id| membership.contains(id));
+                assert_eq!(actual, reference(&world, observer, membership));
+                assert!(actual.values().all(|e| e.dimension == observer.dimension));
+                assert!(query.scratch.candidates.len() <= MAX_VISIBLE);
+                assert!(query.scratch.nearby.len() <= MAX_ENTITIES);
+                assert!(query.scratch.near_blocks.len() <= MAX_ENTITIES);
+                if session == sessions[1] {
+                    assert_eq!(actual.len(), 1);
+                }
+                if session == sessions[2] {
+                    assert_eq!(actual.contains_key(&band), membership.contains(&band));
+                }
+            }
+            let current = capacities(&query);
+            assert!(current.iter().all(|&n| n > 0));
+            if let Some(expected) = warm {
+                assert_eq!(current, expected);
+            }
+            warm = Some(current);
+        }
+    }
+
+    #[test]
+    fn shared_query_preserves_snapshot_and_admission_parity_across_ticks() {
+        let mut world = World::default();
+        let sessions = [
+            join(&mut world, 1, 0, Vec3::default()),
+            join(&mut world, 2, 1, Vec3::default()),
+            join(&mut world, 3, 0, Vec3::new(12.0, 0.0, 0.0)),
+        ];
+        for i in 0..700 {
+            world
+                .spawn_object(0, Vec3::new((i % 13) as f32, (i % 11) as f32, 0.0))
+                .unwrap();
+        }
+        let replicas = || {
+            [
+                ClientReplica::default(),
+                ClientReplica::with_policy(ReplicationPolicy::default()),
+                ClientReplica::with_policy(ReplicationPolicy::default()),
+            ]
+        };
+        let mut shared = replicas();
+        let mut independent = replicas();
+        for tick in 1..=40 {
+            for session in sessions {
+                world
+                    .move_input(
+                        session,
+                        Input {
+                            sequence: tick,
+                            x: 1.0,
+                            y: 0.0,
+                        },
+                    )
+                    .unwrap();
+            }
+            world.step();
+            let index = SpatialIndex::build(&world);
+            let mut query = index.query();
+            for i in [0, 1, 2] {
+                if tick == 9 && i == 2 {
+                    shared[i].request_resync();
+                    independent[i].request_resync();
+                }
+                // A partially admitted full allowance reaches the relevance
+                // query but may defer the dense view. A later peer must not
+                // inherit its scratch candidates, and an exact retry is legal.
+                let allowance = if tick == 1 || tick == 9 || tick == 33 {
+                    62
+                } else {
+                    MAX_FULL_FRAME_BYTES
+                };
+                let actual =
+                    shared[i].snapshot_with_query_budget(&mut query, sessions[i], allowance);
+                let expected =
+                    independent[i].snapshot_with_keyframe_budget(&index, sessions[i], allowance);
+                assert_eq!(actual, expected);
+                if (i == 0 && (tick == 1 || tick == 33)) || (i == 2 && (tick == 1 || tick == 9)) {
+                    assert_eq!(actual, Err(KeyframeDeferred));
+                }
+                let actual = if actual == Err(KeyframeDeferred) {
+                    assert!(!shared[i].acknowledge(tick));
+                    assert!(!independent[i].acknowledge(tick));
+                    let retry = shared[i].snapshot_with_query_budget(
+                        &mut query,
+                        sessions[i],
+                        MAX_FULL_FRAME_BYTES,
+                    );
+                    assert_eq!(
+                        retry,
+                        independent[i].snapshot_with_keyframe_budget(
+                            &index,
+                            sessions[i],
+                            MAX_FULL_FRAME_BYTES
+                        )
+                    );
+                    retry
+                } else {
+                    actual
+                };
+                let snapshot = actual.unwrap().unwrap();
+                if tick == 1 || i == 1 || (i == 2 && tick % 3 == 0) {
+                    assert!(shared[i].acknowledge(snapshot.tick));
+                    assert!(independent[i].acknowledge(snapshot.tick));
+                }
+                assert_eq!(shared[i].acknowledged, independent[i].acknowledged);
+                assert_eq!(shared[i].sent, independent[i].sent);
+                assert_eq!(shared[i].selected_at, independent[i].selected_at);
+            }
+        }
     }
 
     #[test]

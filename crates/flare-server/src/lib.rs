@@ -591,6 +591,7 @@ impl Host {
         let simulation = mark();
         let index = SpatialIndex::build(&self.world);
         let spatial_index = mark();
+        let mut query = index.query();
         let mut remaining = self.output_budget.unwrap_or(MAX_OUTPUT_BUDGET);
         let mut remaining_keyframes = self.keyframe_budget.unwrap_or(MAX_KEYFRAME_BUDGET);
         let limited = self.output_budget.is_some();
@@ -617,8 +618,8 @@ impl Host {
                 first_deferred.get_or_insert(session);
                 return;
             }
-            let snapshot = match peer.replica.snapshot_with_keyframe_budget(
-                &index,
+            let snapshot = match peer.replica.snapshot_with_query_budget(
+                &mut query,
                 session,
                 remaining_keyframes,
             ) {

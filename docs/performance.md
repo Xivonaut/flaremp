@@ -1272,3 +1272,35 @@ Elapsed seconds 19.967/19.974 uncapped distributed/dense and 20.005/19.977 cappe
 For isolated memory accounting, a separately reconstructed exact old Rust workspace (96/96 matching Cargo/crate blobs) and the candidate each ran 300 ticks/layout of the same uncapped paced configuration, sequentially with per-child Linux `wait4` resource usage. Old distributed/dense work P99 <=7.9/17.0 ms, candidate <=12.7/9.7 ms; view-delay P99 <=9.5/16.0→13.2/8.9 ms. Old/candidate peak RSS 75,460/75,380 KiB, child CPU 3.679/3.316 s, elapsed 19.954/19.953 s, zero overruns/pressure/missing/stale/unmatched in both, all four complete windows passed. The 600-tick launcher initially printed a cumulative child RSS of 378,608 KiB after compiling in the same shell; not a reliable per-profile observation and excluded from RSS comparison. The isolated paired measurement includes local client views, is not server-only or proof of durable RSS/CPU improvement. Native Windows, controlled-hardware, real transport and 72-hour acceptance remain open.
 
 Rebuilt full-capacity virtual impairment `impairment_profile -- 128 10000 120 1024`: 180 virtual ticks/layout, 128/128 converged, 9,685 applied, 12,299 stale discarded, zero missing baseline/overflow/backpressure; upstream 1,254/25,045 and downstream 1,152/23,040 periodic drops, 0–250 ms jitter/duplicates/reordering, virtual accepted-frame delay P99 133.333 ms. Not physical network evidence.
+
+### Tick-local relevance scratch reuse (2026-11-30)
+
+ADR-123, Linux x86_64 shared host, Rust 1.85.1 release, exact previous commit `94f1eba` versus tick-local reusable query candidate. Three alternating pairs per policy of `host_profile 300 1024` and `host_profile 300 eager`, middle pair candidate first. Original 128-player/10,000-entity both-layout fixtures, no aggregate/keyframe cap, unpaced; consumer encode/decode outside the timed tick. Work quantiles in µs.
+
+| Policy / pair | Before distributed P50/P95/P99 | Candidate distributed | Before dense P50/P95/P99 | Candidate dense |
+|---|---:|---:|---:|---:|
+| 1024 / 1 | 672/941/1249 | 558/776/1353 | 5656/8011/9562 | 5357/7422/13924 |
+| 1024 / 2 | 559/765/988 | 523/654/858 | 5554/7960/11328 | 5432/7693/13477 |
+| 1024 / 3 | 561/910/1098 | 542/708/898 | 5635/7844/11959 | 5429/8031/12822 |
+| Eager / 1 | 826/924/1080 | 498/641/950 | 4768/6205/11272 | 3880/5333/6331 |
+| Eager / 2 | 539/725/863 | 545/782/1050 | 4140/5740/8655 | 4078/5437/11675 |
+| Eager / 3 | 551/716/800 | 519/656/762 | 4291/5660/11141 | 4128/5405/5655 |
+
+Median-of-run replication P50 before→candidate: adaptive distributed 134→105 µs, dense 5,344→5,132 µs; eager distributed 115→87 µs, dense 4,004→3,778 µs. Dense work P99 worsened in all three adaptive pairs; eager improved in two and worsened in one. Candidate dense maximum 44.213 ms eager. Therefore scratch capacity reuse is structural evidence only; median/runtime observations are not a stable tail-speedup claim.
+
+Compared deterministic output invariants programmatically across all six processes per policy: every event count, upstream/downstream total and per-client byte range, and maximum delta/full size matched. Distributed 39,899 upserts/0 removals, 2,418,275 downstream bytes, max delta/full 112/287; adaptive dense 1,521,883/98,118, 40,252,819 bytes, max 1,020/12,837; eager dense 2,085,679/98,118, 54,347,719 bytes, max 2,211/12,837. All 128 full frames, 1,536,000 upstream bytes and zero pressure per layout. Independent oracle and exact snapshot/history tests also cover observer-specific state, not just aggregate parity.
+
+Fresh `paced_profile 600 1024 --fixed-input --oscillating --phases` candidate and the capped variant (`--output-budget 262144 --keyframe-budget 128370` before fixed input), one concurrent local consumer. 100 µs histogram upper bounds, all 128 players/10,000 entities per layout.
+
+| Run/layout | Work P50/P95/P99 ms | Local view delay P50/P95/P99 ms | Overruns | Failed/complete windows | Applied/matched views |
+|---|---:|---:|---:|---:|---:|
+| Uncapped distributed | 1.0/1.9/4.6 | 1.5/2.5/5.6 | 0 | 0/2 | 76,703 |
+| Uncapped clustered | 6.4/8.4/10.4 | 4.3/7.5/9.0 | 0 | 0/2 | 76,785 |
+| Capped distributed | 1.0/1.5/4.5 | 1.5/2.2/5.2 | 0 | 0/2 | 76,672 |
+| Capped clustered | 6.6/9.5/11.9 | 4.4/8.3/10.5 | 0 | 0/2 | 76,026 |
+
+All 306,186 observed views correlated exactly, all 128 peers per layout observed a view, zero missing/stale, host/ingress pressure and deadline misses. Eight complete windows met the exact P99 target and no work sample reached 25 ms; maximum dense work 19.024/16.669 ms. Capped dense peak total/keyframe bytes 236,745/128,370, 756 startup deferrals, first view by tick 13, subsequent gap <=1 and final age <=1 tick. Elapsed seconds 19.967/19.973/19.967/19.972; observed encoded upstream/downstream bytes 3,070,448/4,597,411; 3,071,760/74,212,150; 3,069,952/4,770,789; 3,059,616/70,885,263 (1.23/1.84, 1.23/29.72, 1.23/1.91, 1.23/28.39 Mbit/s local payload). Individual child `wait4` peak RSS 74,916/74,996 KiB for both sequential layouts, CPU 6.612/6.866 s. These include client views and exclude wire overhead; shutdown may discard queued final views.
+
+Separate 300-tick/layout before→candidate paced pair with `wait4` memory measurement: distributed work P99 <=8.3→4.8 ms, dense <=12.7→12.0 ms; local view-delay P99 <=9.6→5.4 and 10.8→10.6 ms respectively; both no overruns/pressure/missing/stale/unmatched, all four windows pass. Whole-child peak RSS 75,668→74,860 KiB, CPU 3.646→3.443 s, elapsed 19.954 s each. Actual wall-driven movement/load varies; no causal CPU/RSS or stable P99 claim. Longer controlled hardware/72-hour, real network and exact-commit native Windows remain required.
+
+Rebuilt full-capacity virtual impairment `impairment_profile -- 128 10000 120 1024`: 180 virtual ticks/layout, 128/128 converged, 9,685 applied, 12,299 stale discarded, zero missing baseline/overflow/backpressure, upstream 1,254/25,045 and downstream 1,152/23,040 periodic drops, 0–250 ms jitter/duplicates/reordering, virtual accepted-frame delay P99 133.333 ms. Not physical network evidence.
