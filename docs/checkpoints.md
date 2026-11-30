@@ -67,6 +67,21 @@ Create `PeriodicPopulationCheckpoints::start(private_directory, scope, interval_
 
 For explicit offline recovery, `read_latest_population_checkpoint(directory, expected_scope)` scans at most 256 directory entries, selects only the largest canonical published `.flwc` tick, independently validates the expected scope and internal tick, counts pending names without opening them, returns the captured exact bytes and never tries an older revision on corruption. FLW catalog remains separate. This does not authenticate the source or prove a global revision lineage; trusted private storage and stopped previous authority required. The revision limit is per worker, not a global retention policy. Run `cargo run --locked --release -p flare-server --example population_periodic_profile -- 90 30` to exercise two full-capacity original paced layouts and validate each latest restored roster. No guaranteed durable per-logout commit or power-loss recovery.
 
+### Scoped population CLI (ADR-133)
+
+In the finite native server executable, `--population-scope` must be the first option, followed by an independently specified nonzero scope. It opts into an isolated local mode (default 30 ticks, maximum 108,000 per run). No client connects or claims a retained character through this CLI. Stop any previous authority first.
+
+```sh
+# First create an empty, private population-revisions directory.
+cargo run --locked -p flare-server -- --population-scope 7 --ticks 30 --checkpoint initial.flwc
+cargo run --locked -p flare-server -- --population-scope 7 --restore initial.flwc --ticks 30 --checkpoint-dir population-revisions --checkpoint-every 30 --checkpoint-max 1
+cargo run --locked -p flare-server -- --population-scope 7 --restore-latest population-revisions --ticks 30 --checkpoint-dir population-revisions --checkpoint-every 30 --checkpoint-max 1 --checkpoint final.flwc
+```
+
+Choose direct manual restore or latest catalog restore, never both. A fresh host or explicit file restore may publish periodic revisions only in an existing empty private directory; continuation of a nonempty catalog requires that same canonical directory as the validated latest source. A different empty destination is allowed for an explicit stopped migration. All existing entries plus the requested periodic revision budget and any colocated manual output must fit the 256-entry scan bound; an additional manual output alongside a latest catalog must also fit. No automatic pruning, rollback, overwrite or recovery fallback. Pending entries count toward the bound and remain untouched. Specify a smaller limit as needed (default 120). The global simulation tick plus requested run length must not overflow.
+
+The optional final manual capture occurs only after successful host stop and worker drain, to a new non-`tick-` filename ending in `.flwc`. A pre-existing output or pending name is rejected before ticking; the actual publication still uses exclusive creation and validates the full envelope. Periodic and manual publications are separate, not one transaction. A failed manual write after successful periodic writes does not delete those revisions; inspect all outputs before retrying. Paths and all parents must remain private and operator-controlled; preflight is not a cross-process lock. Scope is not authentication. The old FLW, resource/config, correction/history and pipe modes cannot be combined with this mode. The CLI reports start/end ticks, retained roster count, latest pending count, periodic outcomes and encoded snapshot totals, not identity values or authenticated administrative data.
+
 ## Compare saved revisions before recovery
 
 Use two explicitly selected trusted files from a stopped history:

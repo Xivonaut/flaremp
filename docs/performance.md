@@ -1405,3 +1405,21 @@ Linux x86_64 shared host, Rust 1.85.1 release; `population_periodic_profile -- 9
 | 300 | clustered | 7.065 / 11.432 / 24.698 | 36.633 | 1 | 3,059,200 | 38,393 | 10 / 0 |
 
 All four runs observed 128/128 clients with zero backpressure; each checkpoint 329,932 bytes. Latest offline read/restore and roster verification for the 300-tick pair took 13.838/12.771 ms (single samples). Whole child peak RSS 75,416 KiB for the sequential 300-tick layout pair, including synthetic clients and worker, measured using Linux child rusage, not a memory trend. The short 90-tick distributed P99 exceeds the requested 25 ms target; the longer pair still has one clustered deadline overrun. These finite, lightly moving local profiles are not sustained capacity acceptance, real wire bandwidth or replication latency. The separate virtual 5% loss/0–250 ms delay regression converged 128/128 per layout, virtual accepted-view P99 133.333 ms, no missing baseline or pressure; no combined impairment plus paced persistence or physical network claim.
+
+## Repeated moving full-capacity profile (ADR-133 verification)
+
+2026-11-30, shared Linux x86_64 host, Rust 1.85.1 release, `paced_profile -- 600 1024 --fixed-input --oscillating --phases`; 128 original clients and 10,000 entities per layout, independent fixed 30 Hz input clock, no disk checkpoints, no aggregate output or keyframe byte cap in this run. Existing fixed-memory histogram upper bounds are rounded up to 100 µs.
+
+| Metric | Distributed | Clustered |
+|---|---:|---:|
+| Tick work P50 / P95 / P99 upper bounds (ms) | 1.0 / 1.3 / 2.7 | 7.3 / 10.3 / 17.6 |
+| Max work (ms) / deadline overruns | 15.736 / 0 | 71.682 / 2 |
+| Worst complete 300-tick P99 bound (ms) | 2.7 | 24.8 |
+| Applied-view delay P50 / P95 / P99 bounds (ms) | 1.5 / 2.1 / 3.5 | 4.8 / 8.9 / 16.0 |
+| Applied views / matched latency samples | 76,672 / 76,672 | 76,794 / 76,794 |
+| Encoded upstream bytes / observed downstream bytes | 3,069,952 / 4,590,514 | 3,071,904 / 70,616,501 |
+| Observed downstream MiB/s (derived from elapsed) | 0.219 | 3.350 |
+| Offered / submitted / host-accepted movement inputs | 76,800 / 76,800 / 76,672 | 76,800 / 76,800 / 76,800 |
+| Run elapsed (ms) | 19,967 | 20,105 |
+
+All 128 clients observed views, zero missing baselines, queue backpressure or stale views in both layouts. Maximum view membership 10 distributed and 512 clustered. Dense slow ticks 507 and 569 spent 67.079 and 60.055 ms respectively in measured replication phase (wall-clock attribution, not proof of CPU or preemption cause); dense 3 ticks at least 25 ms. The process peak child RSS was 74,784 KiB across the sequential pair including host and synthetic clients, measured via Linux child rusage. Not a memory trend, network bandwidth or RTT measurement; no combined checkpoint/moving load or 72-hour soak. Both finite overall and 300-tick window P99 bounds met the target, but the dense deadline overruns and earlier failures keep sustained acceptance open. Separate virtual 5% loss/0–250 ms jitter regression converged 128/128 per layout; virtual accepted-view P99 133.333 ms, no baseline misses or pressure.

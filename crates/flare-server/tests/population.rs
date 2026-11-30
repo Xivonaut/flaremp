@@ -32,11 +32,15 @@ impl Drop for Temp {
             "one.flwc",
             "one.flwc.pending",
             "bad.flwc",
+            "final.flwc",
+            "final.flwc.pending",
+            "next.flwc",
             "oversized.flwc",
             "tick-00000000000000000001.flwc",
             "tick-00000000000000000001.flwc.pending",
             "tick-00000000000000000002.flwc",
             "tick-00000000000000000003.flwc",
+            "tick-00000000000000000004.flwc",
             "tick-00000000000000000009.flwc.pending",
         ] {
             let _ = fs::remove_file(self.0.join(name));
@@ -46,6 +50,285 @@ impl Drop for Temp {
         }
         let _ = fs::remove_dir(&self.0);
     }
+}
+
+#[test]
+fn population_cli_retains_roster_through_direct_and_latest_process_restarts() {
+    let source = Temp::new();
+    let catalog = Temp::new();
+    let output = Temp::new();
+    let mut host = Host::default().with_population_scope(37).unwrap();
+    host.spawn_fixture_object(3, Vec3::new(1.0, 2.0, 0.0))
+        .unwrap();
+    let client = host
+        .admit_fixture(
+            AccountId(1),
+            ConnectionId(1),
+            CharacterId(7),
+            3,
+            Vec3::new(5.0, 0.0, 0.0),
+        )
+        .unwrap();
+    host.logout_fixture(client.session()).unwrap();
+    let initial = host.capture_population_checkpoint(37).unwrap();
+    let initial_path = source.0.join("one.flwc");
+    write_population_checkpoint(&initial_path, &initial).unwrap();
+    let original = fs::read(&initial_path).unwrap();
+    let bin = env!("CARGO_BIN_EXE_flare-server");
+    let final_path = output.0.join("final.flwc");
+    let first = std::process::Command::new(bin)
+        .args(["--population-scope", "37", "--ticks", "2", "--restore"])
+        .arg(&initial_path)
+        .arg("--checkpoint-dir")
+        .arg(&catalog.0)
+        .args([
+            "--checkpoint-every",
+            "2",
+            "--checkpoint-max",
+            "1",
+            "--checkpoint",
+        ])
+        .arg(&final_path)
+        .output()
+        .unwrap();
+    assert!(first.status.success(), "{:?}", first);
+    let stdout = String::from_utf8(first.stdout).unwrap();
+    assert!(stdout.contains("start_tick=0 retained_characters=1"));
+    assert!(stdout.contains("periodic_population submitted=1 written=1"));
+    assert!(stdout.contains("ticks=2 end_tick=2"));
+    let latest = read_latest_population_checkpoint(&catalog.0, 37).unwrap();
+    assert_eq!(latest.tick, 2);
+    assert_eq!(latest.bytes, fs::read(&final_path).unwrap());
+    let pending = catalog.0.join("tick-00000000000000000009.flwc.pending");
+    fs::write(&pending, b"original pending").unwrap();
+    let next_path = output.0.join("next.flwc");
+    let second = std::process::Command::new(bin)
+        .args([
+            "--population-scope",
+            "37",
+            "--ticks",
+            "2",
+            "--restore-latest",
+        ])
+        .arg(&catalog.0)
+        .arg("--checkpoint-dir")
+        .arg(&catalog.0)
+        .args([
+            "--checkpoint-every",
+            "2",
+            "--checkpoint-max",
+            "1",
+            "--checkpoint",
+        ])
+        .arg(&next_path)
+        .output()
+        .unwrap();
+    assert!(second.status.success(), "{:?}", second);
+    let stdout = String::from_utf8(second.stdout).unwrap();
+    assert!(
+        stdout.contains("restored_latest_population_tick=2 pending=1 newest_pending_tick=Some(9)")
+    );
+    assert!(stdout.contains("ticks=2 end_tick=4"));
+    let last = read_latest_population_checkpoint(&catalog.0, 37).unwrap();
+    assert_eq!(last.tick, 4);
+    assert_eq!(last.bytes, fs::read(&next_path).unwrap());
+    let decoded = PopulationCheckpoint::decode(&last.bytes, 37).unwrap();
+    assert_eq!(decoded.characters(), initial.characters());
+    let mut restored = Host::from_population_checkpoint(&last.bytes, 37).unwrap();
+    assert_eq!(restored.world().entities().len(), 1);
+    assert_eq!(restored.unclaimed_character_count(), 1);
+    assert!(restored
+        .admit_saved_fixture(AccountId(1), ConnectionId(2), CharacterId(7))
+        .is_ok());
+    assert_eq!(fs::read(&initial_path).unwrap(), original);
+    assert_eq!(
+        fs::read(catalog.0.join("tick-00000000000000000002.flwc")).unwrap(),
+        latest.bytes
+    );
+    assert_eq!(fs::read(&pending).unwrap(), b"original pending");
+}
+
+#[test]
+fn population_cli_rejects_mixed_flags_and_unsafe_output_before_running() {
+    let dir = Temp::new();
+    let output = dir.0.join("final.flwc");
+    let bin = env!("CARGO_BIN_EXE_flare-server");
+    for flags in [
+        vec!["--population-scope", "0"],
+        vec!["--population-scope", "1", "--ticks", "0"],
+        vec!["--population-scope", "1", "--ticks", "108001"],
+        vec!["--population-scope", "1", "--ticks", "1", "--ticks", "1"],
+        vec!["--population-scope", "1", "--checkpoint-every", "1"],
+        vec!["--population-scope", "1", "--checkpoint-max", "1"],
+        vec!["--population-scope", "1", "--fixture-config", "ignored"],
+        vec![
+            "--population-scope",
+            "1",
+            "--compare-checkpoints",
+            "ignored",
+        ],
+        vec![
+            "--population-scope",
+            "1",
+            "--restore",
+            "a.flwc",
+            "--restore-latest",
+            "ignored",
+        ],
+    ] {
+        let result = std::process::Command::new(bin)
+            .args(flags)
+            .arg("--checkpoint")
+            .arg(&output)
+            .output()
+            .unwrap();
+        assert!(!result.status.success(), "{:?}", result);
+        assert!(!output.exists());
+    }
+    for name in ["tick-00000000000000000001.flwc", "wrong.flw"] {
+        let path = dir.0.join(name);
+        assert!(!std::process::Command::new(bin)
+            .args(["--population-scope", "1", "--ticks", "1", "--checkpoint"])
+            .arg(&path)
+            .output()
+            .unwrap()
+            .status
+            .success());
+        assert!(!path.exists());
+    }
+    let pending = dir.0.join("final.flwc.pending");
+    fs::write(&pending, b"original pending").unwrap();
+    let run = || {
+        std::process::Command::new(bin)
+            .args(["--population-scope", "1", "--ticks", "1", "--checkpoint"])
+            .arg(&output)
+            .output()
+            .unwrap()
+    };
+    assert!(!run().status.success());
+    assert!(!output.exists());
+    assert_eq!(fs::read(&pending).unwrap(), b"original pending");
+    fs::remove_file(&pending).unwrap();
+    assert!(run().status.success());
+    let original = fs::read(&output).unwrap();
+    assert!(!run().status.success());
+    assert_eq!(fs::read(&output).unwrap(), original);
+}
+
+#[test]
+fn population_cli_refuses_wrong_scope_corrupt_latest_and_unrelated_catalog() {
+    let dir = Temp::new();
+    let output = Temp::new();
+    let original_path = dir.0.join("tick-00000000000000000001.flwc");
+    let mut world = World::default();
+    world.step();
+    write_population_checkpoint(
+        &original_path,
+        &world.capture_population_checkpoint(37, &[]).unwrap(),
+    )
+    .unwrap();
+    let original = fs::read(&original_path).unwrap();
+    let bin = env!("CARGO_BIN_EXE_flare-server");
+    let final_path = output.0.join("final.flwc");
+    let restore = |scope: &str| {
+        std::process::Command::new(bin)
+            .args([
+                "--population-scope",
+                scope,
+                "--ticks",
+                "1",
+                "--restore-latest",
+            ])
+            .arg(&dir.0)
+            .arg("--checkpoint")
+            .arg(&final_path)
+            .output()
+            .unwrap()
+    };
+    assert!(!restore("38").status.success());
+    let result = std::process::Command::new(bin)
+        .args([
+            "--population-scope",
+            "37",
+            "--ticks",
+            "1",
+            "--checkpoint-dir",
+        ])
+        .arg(&dir.0)
+        .args(["--checkpoint-every", "1", "--checkpoint-max", "1"])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let newer = dir.0.join("tick-00000000000000000002.flwc");
+    fs::write(&newer, b"original corrupt later fixture").unwrap();
+    assert!(!restore("37").status.success());
+    assert!(!final_path.exists());
+    assert_eq!(fs::read(&original_path).unwrap(), original);
+    assert_eq!(fs::read(&newer).unwrap(), b"original corrupt later fixture");
+}
+
+#[test]
+fn population_cli_reserves_catalog_capacity_before_starting() {
+    let dir = Temp::new();
+    let mut world = World::default();
+    world.step();
+    let revision = dir.0.join("tick-00000000000000000001.flwc");
+    write_population_checkpoint(
+        &revision,
+        &world.capture_population_checkpoint(7, &[]).unwrap(),
+    )
+    .unwrap();
+    for i in 0..flare_server::checkpoint::MAX_CATALOG_ENTRIES - 2 {
+        fs::write(dir.0.join(format!("ignored-{i}")), []).unwrap();
+    }
+    let original = fs::read(&revision).unwrap();
+    let bin = env!("CARGO_BIN_EXE_flare-server");
+    let run = |limit: &str| {
+        std::process::Command::new(bin)
+            .args([
+                "--population-scope",
+                "7",
+                "--ticks",
+                "1",
+                "--restore-latest",
+            ])
+            .arg(&dir.0)
+            .arg("--checkpoint-dir")
+            .arg(&dir.0)
+            .args(["--checkpoint-every", "1", "--checkpoint-max", limit])
+            .output()
+            .unwrap()
+    };
+    let rejected = run("2");
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("catalog capacity"));
+    let next = dir.0.join("tick-00000000000000000002.flwc");
+    assert!(!next.exists());
+    let accepted = run("1");
+    assert!(accepted.status.success(), "{accepted:?}");
+    assert_eq!(
+        read_latest_population_checkpoint(&dir.0, 7).unwrap().tick,
+        2
+    );
+    assert_eq!(fs::read(&revision).unwrap(), original);
+    assert!(!run("1").status.success());
+    assert!(!dir.0.join("tick-00000000000000000003.flwc").exists());
+    let manual = dir.0.join("final.flwc");
+    let rejected = std::process::Command::new(bin)
+        .args([
+            "--population-scope",
+            "7",
+            "--ticks",
+            "1",
+            "--restore-latest",
+        ])
+        .arg(&dir.0)
+        .arg("--checkpoint")
+        .arg(&manual)
+        .output()
+        .unwrap();
+    assert!(!rejected.status.success());
+    assert!(!manual.exists());
 }
 
 #[test]

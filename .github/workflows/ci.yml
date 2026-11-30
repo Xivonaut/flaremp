@@ -98,6 +98,8 @@ jobs:
         run: cargo +stable run --locked -p flare-client --bin flare-client-fixture
       - name: Paced local host smoke test
         run: cargo +stable run --locked -p flare-server -- --ticks 3
+      - name: Scoped population host CLI smoke test
+        run: cargo +stable run --locked -p flare-server -- --population-scope 7 --ticks 3
       - name: Resource configuration planning smoke test
         run: cargo +stable run --locked -p flare-server -- --check-config examples/synthetic-gamemode/server.flare --resource-dir examples/synthetic-gamemode/resources
       - name: Bounded resource lifecycle smoke test

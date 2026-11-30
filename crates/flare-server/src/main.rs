@@ -11,6 +11,8 @@ use flare_server::Host;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
+mod population_cli;
+
 fn print_correction_receipt(
     label: &str,
     mode: &str,
@@ -46,6 +48,10 @@ fn main() -> Result<(), String> {
     const USAGE: &str =
         "usage: flare-server [--ticks 1..=108000] [--restore FILE | --restore-latest DIR] [--checkpoint NEW_FILE] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]] | flare-server --inspect-checkpoints DIR | flare-server --compare-checkpoints BEFORE --against AFTER [--entity ID] | flare-server --correct-checkpoint CURRENT --from HISTORICAL --entity ID [--entity ID ...] [--output NEW_FILE | --bundle NEW.flc] | flare-server --inspect-correction FILE.flc | flare-server --extract-correction FILE.flc --output NEW_FILE | flare-server --start-history FIRST.flc --output NEW.flh | flare-server --append-history CURRENT.flh --bundle NEXT.flc --output NEW.flh | flare-server --inspect-history FILE.flh | flare-server --extract-history FILE.flh --revision N --output NEW_FILE | flare-server --check-config FILE --resource-dir DIR | flare-server --fixture-config FILE --resource-dir DIR [--program-dir TRUSTED_DIR] [--ticks 1..=108000]";
     let mut args = std::env::args_os().skip(1).peekable();
+    if args.peek().is_some_and(|arg| arg == "--population-scope") {
+        args.next();
+        return population_cli::run(args);
+    }
     if args
         .peek()
         .is_some_and(|arg| arg == "--pipe-reconnect-fixture")
@@ -226,7 +232,7 @@ fn main() -> Result<(), String> {
             Some("--program-dir") if program_dir.is_none() => {
                 program_dir = Some(PathBuf::from(value))
             }
-            _ => return Err(USAGE.into()),
+            _ => return Err(format!("{USAGE} | flare-server --population-scope NONZERO [population options; see docs/checkpoints.md]")),
         }
     }
     if history_start.is_some()
