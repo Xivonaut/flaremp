@@ -11,7 +11,10 @@ use flare_core::{
     OwnershipLease, SessionId, Vec3, World, WorldError, MAX_PLAYERS, TICK_HZ,
 };
 pub use flare_protocol::ClientMessage as Command;
-use flare_protocol::{decode_client, encode_snapshot, CodecError};
+use flare_protocol::{
+    decode_client, encode_snapshot, CodecError, LeaseView, LeaseViewEntry,
+    MAX_LEASE_VIEW_FRAME_BYTES,
+};
 use flare_sync::{
     ClientReplica, KeyframeDeferred, ReplicaPhases, ReplicationPolicy, Snapshot, SpatialIndex,
     MAX_DELTA_FRAME_BYTES, MAX_FULL_FRAME_BYTES,
@@ -29,6 +32,7 @@ pub const MAX_RECONNECT_GRACE_TICKS: u64 = 300;
 pub const MAX_PROFILE_TICKS: u64 = 108_000;
 pub const MAX_SOAK_TICKS: u64 = 72 * 60 * 60 * TICK_HZ as u64;
 pub const MAX_OUTPUT_BUDGET: usize = MAX_PLAYERS * MAX_DELTA_FRAME_BYTES;
+pub const MAX_LEASE_DELIVERY_BYTES: usize = MAX_DELTA_FRAME_BYTES + MAX_LEASE_VIEW_FRAME_BYTES;
 pub const MAX_KEYFRAME_BUDGET: usize = MAX_PLAYERS * MAX_FULL_FRAME_BYTES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +46,11 @@ pub enum FrameError {
 enum LocalCommand {
     Standard(Command),
     Owned(OwnedInput),
+}
+
+struct SnapshotDelivery {
+    snapshot: Snapshot,
+    lease_view: Option<LeaseView>,
 }
 
 // One host producer and one endpoint consumer. Count a reservation before the
@@ -71,7 +80,7 @@ impl SnapshotSlots {
 pub struct LocalClient {
     session: SessionId,
     commands: SyncSender<LocalCommand>,
-    snapshots: Receiver<Snapshot>,
+    snapshots: Receiver<SnapshotDelivery>,
     snapshot_slots: Arc<SnapshotSlots>,
     open: Arc<AtomicBool>,
 }
@@ -114,6 +123,11 @@ impl LocalClient {
     }
 
     pub fn try_receive(&self) -> Result<Snapshot, TryRecvError> {
+        self.try_receive_delivery()
+            .map(|delivery| delivery.snapshot)
+    }
+
+    fn try_receive_delivery(&self) -> Result<SnapshotDelivery, TryRecvError> {
         if !self.open.load(Ordering::Acquire) {
             return Err(TryRecvError::Disconnected);
         }
@@ -164,7 +178,8 @@ impl From<WorldError> for HostError {
 
 struct Peer {
     commands: Receiver<LocalCommand>,
-    snapshots: SyncSender<Snapshot>,
+    snapshots: SyncSender<SnapshotDelivery>,
+    lease_view: bool,
     snapshot_slots: Arc<SnapshotSlots>,
     replica: ClientReplica,
     open: Arc<AtomicBool>,
@@ -193,6 +208,8 @@ pub struct TickReport {
     pub keyframe_deferred: usize,
     /// Encoded snapshot bytes successfully enqueued (including full frames).
     pub snapshot_bytes: usize,
+    /// Optional paired lease-view bytes; part of aggregate delivery budget.
+    pub lease_view_bytes: usize,
     pub keyframe_bytes: usize,
     pub disconnected: usize,
     pub expired: usize,
@@ -233,9 +250,11 @@ pub struct RunReport {
     pub budget_deferred: u64,
     pub keyframe_deferred: u64,
     pub snapshot_bytes: u64,
+    pub lease_view_bytes: u64,
     pub keyframe_bytes: u64,
     pub sent: u64,
     pub max_snapshot_bytes: usize,
+    pub max_delivery_bytes: usize,
     pub max_keyframe_bytes: usize,
     pub movement_accepted: u64,
     pub movement_applied: u64,
@@ -494,6 +513,7 @@ impl Host {
             Peer {
                 commands: command_rx,
                 snapshots: snapshot_tx,
+                lease_view: false,
                 snapshot_slots: Arc::clone(&snapshot_slots),
                 replica: self
                     .policy
@@ -668,7 +688,9 @@ impl Host {
         let index = SpatialIndex::build(&self.world);
         let spatial_index = mark();
         let mut query = index.query();
-        let mut remaining = self.output_budget.unwrap_or(MAX_OUTPUT_BUDGET);
+        let mut remaining = self
+            .output_budget
+            .unwrap_or(MAX_PLAYERS * MAX_LEASE_DELIVERY_BYTES);
         let mut remaining_keyframes = self.keyframe_budget.unwrap_or(MAX_KEYFRAME_BUDGET);
         let limited = self.output_budget.is_some();
         let mut first_deferred = None;
@@ -689,7 +711,12 @@ impl Host {
             }
             // Reserve the maximum legal frame before mutating replica history.
             // A deferral creates no ACKable state and retains the existing FIFO.
-            let ceiling = peer.replica.max_encoded_bytes(report.tick);
+            let ceiling = peer.replica.max_encoded_bytes(report.tick)
+                + if peer.lease_view {
+                    MAX_LEASE_VIEW_FRAME_BYTES
+                } else {
+                    0
+                };
             if limited && remaining < ceiling {
                 peer.snapshot_slots.release();
                 report.budget_deferred += 1;
@@ -719,12 +746,42 @@ impl Host {
             let enqueue_start = PROFILE.then(Instant::now);
             let bytes = snapshot.encoded_bytes();
             let full = snapshot.baseline.is_none();
-            debug_assert!(bytes <= ceiling);
-            match peer.snapshots.try_send(snapshot) {
+            let lease_view = peer.lease_view.then(|| {
+                let (tick, entities) = peer
+                    .replica
+                    .advertised_entities()
+                    .expect("generated advertised state");
+                debug_assert_eq!(tick, snapshot.tick);
+                LeaseView {
+                    tick,
+                    entries: entities
+                        .iter()
+                        .filter_map(|entity| {
+                            let lease = self.world.ownership(entity.id)?;
+                            let expiry = lease.expires_at_tick?;
+                            (lease.owner == Some(session) && expiry > tick).then_some(
+                                LeaseViewEntry {
+                                    entity: entity.id,
+                                    generation: lease.generation,
+                                    expires_at_tick: expiry,
+                                    last_applied_input: lease.last_applied_input,
+                                },
+                            )
+                        })
+                        .collect(),
+                }
+            });
+            let lease_bytes = lease_view.as_ref().map_or(0, LeaseView::encoded_bytes);
+            debug_assert!(bytes + lease_bytes <= ceiling);
+            match peer.snapshots.try_send(SnapshotDelivery {
+                snapshot,
+                lease_view,
+            }) {
                 Ok(()) => {
                     report.sent += 1;
-                    remaining -= bytes;
+                    remaining -= bytes + lease_bytes;
                     report.snapshot_bytes += bytes;
+                    report.lease_view_bytes += lease_bytes;
                     if full {
                         remaining_keyframes -= bytes;
                         report.keyframe_bytes += bytes;
@@ -1055,9 +1112,13 @@ impl Host {
                 report.budget_deferred += tick.budget_deferred as u64;
                 report.keyframe_deferred += tick.keyframe_deferred as u64;
                 report.snapshot_bytes += tick.snapshot_bytes as u64;
+                report.lease_view_bytes += tick.lease_view_bytes as u64;
                 report.keyframe_bytes += tick.keyframe_bytes as u64;
                 report.sent += tick.sent as u64;
                 report.max_snapshot_bytes = report.max_snapshot_bytes.max(tick.snapshot_bytes);
+                report.max_delivery_bytes = report
+                    .max_delivery_bytes
+                    .max(tick.snapshot_bytes + tick.lease_view_bytes);
                 report.max_keyframe_bytes = report.max_keyframe_bytes.max(tick.keyframe_bytes);
                 report.movement_accepted += tick.movement_accepted as u64;
                 report.movement_applied += tick.movement_applied as u64;

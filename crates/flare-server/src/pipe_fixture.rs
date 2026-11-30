@@ -6,7 +6,7 @@ use crate::{
 use flare_core::{AccountId, CharacterId, ConnectionId, Vec3};
 use flare_protocol::{
     decode_client, decode_snapshot,
-    negotiation::{decode_offer, encode_offer, CAP_OWNED_INPUT, OFFER_BYTES},
+    negotiation::{decode_offer, encode_offer, CAP_LEASE_VIEW, CAP_OWNED_INPUT, OFFER_BYTES},
     pipe_fixture::{self as contract, Report},
     record::{encode_record, read_fixture_record, RecordKind},
 };
@@ -16,10 +16,12 @@ fn core_pipe_offer(bytes: &[u8]) -> Result<[u8; OFFER_BYTES], String> {
     let mut offer = decode_offer(bytes).map_err(|e| format!("fixture negotiation: {e:?}"))?;
     // The finite lockstep pipe contract has only player input/control frames.
     // Do not announce optional ingress that this particular fixture lacks.
-    if offer.required & CAP_OWNED_INPUT != 0 {
-        return Err("fixture negotiation: owned input unsupported by core pipe contract".into());
+    if offer.required & (CAP_OWNED_INPUT | CAP_LEASE_VIEW) != 0 {
+        return Err(
+            "fixture negotiation: ownership extension unsupported by core pipe contract".into(),
+        );
     }
-    offer.optional &= !CAP_OWNED_INPUT;
+    offer.optional &= !(CAP_OWNED_INPUT | CAP_LEASE_VIEW);
     encode_offer(offer).map_err(|e| format!("fixture negotiation: {e:?}"))
 }
 
@@ -265,7 +267,7 @@ mod tests {
     #[test]
     fn finite_core_pipe_declines_optional_ownership_and_rejects_required_ownership() {
         let offer = Offer {
-            optional: CAP_OWNED_INPUT,
+            optional: CAP_OWNED_INPUT | CAP_LEASE_VIEW,
             ..Offer::default()
         };
         let mut input =
@@ -290,7 +292,7 @@ mod tests {
         assert_eq!(decode_snapshot(&snapshot[4..]).unwrap().last_input, 1);
 
         let required = Offer {
-            required: CORE_CAPABILITIES | CAP_OWNED_INPUT,
+            required: CORE_CAPABILITIES | CAP_OWNED_INPUT | CAP_LEASE_VIEW,
             ..Offer::default()
         };
         let bytes =

@@ -20,8 +20,36 @@ const ACK: u8 = 2;
 const RESYNC: u8 = 3;
 const SNAPSHOT: u8 = 4;
 const OWNED_INPUT: u8 = 5;
+const LEASE_VIEW: u8 = 6;
 pub const OWNED_INPUT_FRAME_BYTES: usize = HEADER + 32;
+pub const LEASE_VIEW_PREFIX_BYTES: usize = HEADER + 10;
+pub const LEASE_VIEW_ENTRY_BYTES: usize = 32;
+pub const MAX_LEASE_VIEW_FRAME_BYTES: usize =
+    LEASE_VIEW_PREFIX_BYTES + MAX_VISIBLE * LEASE_VIEW_ENTRY_BYTES;
 pub const MAX_FRAME_BYTES: usize = MAX_DELTA_FRAME_BYTES;
+const _: () = assert!(MAX_LEASE_VIEW_FRAME_BYTES <= MAX_FRAME_BYTES);
+
+/// A server-issued self-owned visible lease; no owner/session identity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LeaseViewEntry {
+    pub entity: EntityId,
+    pub generation: OwnershipGeneration,
+    pub expires_at_tick: u64,
+    pub last_applied_input: u64,
+}
+
+/// Complete list (including empty) for one paired authoritative snapshot tick.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LeaseView {
+    pub tick: u64,
+    pub entries: Vec<LeaseViewEntry>,
+}
+
+impl LeaseView {
+    pub fn encoded_bytes(&self) -> usize {
+        LEASE_VIEW_PREFIX_BYTES + self.entries.len() * LEASE_VIEW_ENTRY_BYTES
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ClientMessage {
@@ -189,6 +217,70 @@ pub fn decode_owned_input(bytes: &[u8]) -> Result<OwnedInput, CodecError> {
     reader.finish()?;
     validate_owned_input(&command)?;
     Ok(command)
+}
+
+pub fn validate_lease_view(view: &LeaseView) -> Result<(), CodecError> {
+    if view.entries.len() > MAX_VISIBLE {
+        return Err(CodecError::Count);
+    }
+    if view
+        .entries
+        .windows(2)
+        .any(|pair| pair[0].entity >= pair[1].entity)
+    {
+        return Err(CodecError::EntityOrder);
+    }
+    if view.entries.iter().any(|entry| {
+        entry.entity.0 == 0
+            || entry.generation.0 == 0
+            || entry.expires_at_tick <= view.tick
+            || entry.expires_at_tick - view.tick > flare_core::MAX_OWNERSHIP_TICKS
+    }) {
+        return Err(CodecError::InvalidValue);
+    }
+    Ok(())
+}
+
+pub fn encode_lease_view(view: &LeaseView) -> Result<Vec<u8>, CodecError> {
+    validate_lease_view(view)?;
+    let mut bytes = header(LEASE_VIEW, view.encoded_bytes() - HEADER);
+    bytes.extend(view.tick.to_le_bytes());
+    bytes.extend((view.entries.len() as u16).to_le_bytes());
+    for entry in &view.entries {
+        bytes.extend(entry.entity.0.to_le_bytes());
+        bytes.extend(entry.generation.0.to_le_bytes());
+        bytes.extend(entry.expires_at_tick.to_le_bytes());
+        bytes.extend(entry.last_applied_input.to_le_bytes());
+    }
+    Ok(bytes)
+}
+
+pub fn decode_lease_view(bytes: &[u8]) -> Result<LeaseView, CodecError> {
+    let (kind, mut reader) = Reader::frame(bytes)?;
+    if kind != LEASE_VIEW {
+        return Err(CodecError::Direction);
+    }
+    let tick = reader.u64()?;
+    let count = usize::from(reader.u16()?);
+    if count > MAX_VISIBLE {
+        return Err(CodecError::Count);
+    }
+    if reader.0.len() != count * LEASE_VIEW_ENTRY_BYTES {
+        return Err(CodecError::Length);
+    }
+    let mut entries = Vec::with_capacity(count);
+    for _ in 0..count {
+        entries.push(LeaseViewEntry {
+            entity: EntityId(reader.u64()?),
+            generation: OwnershipGeneration(reader.u64()?),
+            expires_at_tick: reader.u64()?,
+            last_applied_input: reader.u64()?,
+        });
+    }
+    reader.finish()?;
+    let view = LeaseView { tick, entries };
+    validate_lease_view(&view)?;
+    Ok(view)
 }
 
 fn validate_snapshot(snapshot: &Snapshot) -> Result<(), CodecError> {

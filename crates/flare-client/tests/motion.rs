@@ -1,11 +1,12 @@
 use flare_client::{
-    InterpolationError, PredictionError, Predictor, RemoteScene, RemoteTrack, ResumeError,
-    ResumedPresentation, MAX_PENDING_INPUTS, MAX_REMOTE_SAMPLES,
+    InterpolationError, LeaseViewError, LeaseViewState, PredictionError, Predictor, RemoteScene,
+    RemoteTrack, ResumeError, ResumedPresentation, MAX_PENDING_INPUTS, MAX_REMOTE_SAMPLES,
 };
 use flare_core::{
-    AccountId, CharacterId, ConnectionId, Entity, EntityId, EntityKind, Input, Vec3, World,
-    WORLD_LIMIT,
+    AccountId, CharacterId, ConnectionId, Entity, EntityId, EntityKind, Input, OwnershipGeneration,
+    Vec3, World, WORLD_LIMIT,
 };
+use flare_protocol::{LeaseView, LeaseViewEntry};
 use flare_sync::{ClientView, Snapshot};
 
 fn entity(id: u64, x: f32, dimension: u32) -> Entity {
@@ -23,6 +24,134 @@ fn input(sequence: u64) -> Input {
         x: 1.0,
         y: 0.0,
     }
+}
+
+#[test]
+fn lease_view_state_replaces_complete_metadata_and_never_uses_unpaired_older_state() {
+    let mut view = ClientView::default();
+    let mut state = LeaseViewState::default();
+    let mut snapshot = Snapshot {
+        tick: 1,
+        baseline: None,
+        last_input: 0,
+        upserts: vec![
+            entity(1, 0.0, 0),
+            Entity {
+                kind: EntityKind::Vehicle,
+                ..entity(2, 0.0, 0)
+            },
+        ],
+        removes: vec![],
+    };
+    let lease = LeaseViewEntry {
+        entity: EntityId(2),
+        generation: OwnershipGeneration(2),
+        expires_at_tick: 10,
+        last_applied_input: 1,
+    };
+    assert!(view.apply(&snapshot));
+    let first = LeaseView {
+        tick: 1,
+        entries: vec![lease],
+    };
+    assert_eq!(state.entries(&view), None);
+    state.observe(&view, first.clone()).unwrap();
+    assert_eq!(state.entries(&view), Some(&[lease][..]));
+    assert_eq!(state.observe(&view, first), Err(LeaseViewError::Stale));
+    snapshot.tick = 2;
+    assert!(view.apply(&snapshot));
+    assert_eq!(state.entries(&view), None);
+    assert_eq!(
+        state.observe(
+            &view,
+            LeaseView {
+                tick: 3,
+                entries: vec![lease]
+            }
+        ),
+        Err(LeaseViewError::TickMismatch)
+    );
+    for bad in [
+        LeaseViewEntry {
+            generation: OwnershipGeneration(1),
+            ..lease
+        },
+        LeaseViewEntry {
+            last_applied_input: 0,
+            ..lease
+        },
+        LeaseViewEntry {
+            expires_at_tick: 11,
+            ..lease
+        },
+    ] {
+        assert_eq!(
+            state.observe(
+                &view,
+                LeaseView {
+                    tick: 2,
+                    entries: vec![bad]
+                }
+            ),
+            Err(LeaseViewError::RegressingLease)
+        );
+    }
+    assert_eq!(
+        state.observe(
+            &view,
+            LeaseView {
+                tick: 2,
+                entries: vec![LeaseViewEntry {
+                    entity: EntityId(1),
+                    ..lease
+                }]
+            }
+        ),
+        Err(LeaseViewError::InvalidEntity)
+    );
+    assert_eq!(
+        state.observe(
+            &view,
+            LeaseView {
+                tick: 2,
+                entries: vec![LeaseViewEntry {
+                    entity: EntityId(3),
+                    ..lease
+                }]
+            }
+        ),
+        Err(LeaseViewError::InvalidEntity)
+    );
+    let renewed = LeaseViewEntry {
+        generation: OwnershipGeneration(3),
+        expires_at_tick: 15,
+        last_applied_input: 0,
+        ..lease
+    };
+    state
+        .observe(
+            &view,
+            LeaseView {
+                tick: 2,
+                entries: vec![renewed],
+            },
+        )
+        .unwrap();
+    assert_eq!(state.entries(&view), Some(&[renewed][..]));
+    snapshot.tick = 3;
+    assert!(view.apply(&snapshot));
+    state
+        .observe(
+            &view,
+            LeaseView {
+                tick: 3,
+                entries: vec![],
+            },
+        )
+        .unwrap();
+    assert_eq!(state.entries(&view), Some(&[][..]));
+    let reconnected = LeaseViewState::default();
+    assert_eq!(reconnected.entries(&view), None);
 }
 
 #[test]

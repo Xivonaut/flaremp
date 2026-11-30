@@ -1,7 +1,8 @@
 use flare_core::{Entity, EntityId, EntityKind, Input, OwnedInput, OwnershipGeneration, Vec3};
 use flare_protocol::{
-    decode_client, decode_owned_input, decode_snapshot, encode_client, encode_owned_input,
-    encode_snapshot, ClientMessage, CodecError, MAX_FRAME_BYTES, OWNED_INPUT_FRAME_BYTES,
+    decode_client, decode_lease_view, decode_owned_input, decode_snapshot, encode_client,
+    encode_lease_view, encode_owned_input, encode_snapshot, ClientMessage, CodecError, LeaseView,
+    LeaseViewEntry, MAX_FRAME_BYTES, MAX_LEASE_VIEW_FRAME_BYTES, OWNED_INPUT_FRAME_BYTES,
 };
 use flare_sync::{ApplyStatus, ClientView, Snapshot, MAX_VISIBLE};
 
@@ -12,6 +13,71 @@ fn entity(id: u64) -> Entity {
         dimension: 3,
         position: Vec3::new(1.0, -2.0, 3.0),
     }
+}
+
+#[test]
+fn lease_view_codec_is_bounded_canonical_and_separate_from_snapshots() {
+    let empty = LeaseView {
+        tick: 9,
+        entries: vec![],
+    };
+    let bytes = encode_lease_view(&empty).unwrap();
+    assert_eq!(&bytes[..8], b"FLMP\x01\x00\x06\x00");
+    assert_eq!(bytes.len(), 18);
+    assert_eq!(decode_lease_view(&bytes), Ok(empty));
+    assert_eq!(decode_snapshot(&bytes), Err(CodecError::Direction));
+    let full = LeaseView {
+        tick: 9,
+        entries: (1..=MAX_VISIBLE as u64)
+            .map(|id| LeaseViewEntry {
+                entity: EntityId(id),
+                generation: OwnershipGeneration(id),
+                expires_at_tick: 10,
+                last_applied_input: 0,
+            })
+            .collect(),
+    };
+    let bytes = encode_lease_view(&full).unwrap();
+    assert_eq!(bytes.len(), MAX_LEASE_VIEW_FRAME_BYTES);
+    assert_eq!(decode_lease_view(&bytes), Ok(full.clone()));
+    for len in [0, 7, 17, 18, bytes.len() - 1] {
+        assert_eq!(decode_lease_view(&bytes[..len]), Err(CodecError::Length));
+    }
+    let mut excessive = bytes.clone();
+    excessive[16..18].copy_from_slice(&((MAX_VISIBLE + 1) as u16).to_le_bytes());
+    assert_eq!(decode_lease_view(&excessive), Err(CodecError::Count));
+    let mut unordered = full.clone();
+    unordered.entries.swap(0, 1);
+    assert_eq!(encode_lease_view(&unordered), Err(CodecError::EntityOrder));
+    for bad in [
+        LeaseViewEntry {
+            generation: OwnershipGeneration(0),
+            ..full.entries[0]
+        },
+        LeaseViewEntry {
+            entity: EntityId(0),
+            ..full.entries[0]
+        },
+        LeaseViewEntry {
+            expires_at_tick: 9,
+            ..full.entries[0]
+        },
+        LeaseViewEntry {
+            expires_at_tick: 310,
+            ..full.entries[0]
+        },
+    ] {
+        assert_eq!(
+            encode_lease_view(&LeaseView {
+                tick: 9,
+                entries: vec![bad]
+            }),
+            Err(CodecError::InvalidValue)
+        );
+    }
+    let mut invalid = bytes.clone();
+    invalid[34..42].copy_from_slice(&9u64.to_le_bytes());
+    assert_eq!(decode_lease_view(&invalid), Err(CodecError::InvalidValue));
 }
 
 #[test]

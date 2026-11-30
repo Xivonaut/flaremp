@@ -682,6 +682,13 @@ fn append_candidates<'world>(
 }
 
 impl ClientReplica {
+    /// Exact latest advertised membership; no additional history or allocation.
+    pub fn advertised_entities(&self) -> Option<(u64, &[Entity])> {
+        self.sent
+            .back()
+            .or(self.acknowledged.as_ref())
+            .map(|(tick, state)| (*tick, state.0.as_slice()))
+    }
     pub fn with_policy(policy: ReplicationPolicy) -> Self {
         Self {
             policy: Some(policy),

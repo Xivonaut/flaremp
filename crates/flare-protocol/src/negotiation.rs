@@ -13,9 +13,11 @@ pub const CAP_RESYNC: u32 = 1 << 1;
 pub const CAP_SEQUENCED_INPUT: u32 = 1 << 2;
 /// Optional generation-fenced synthetic vehicle/NPC movement input.
 pub const CAP_OWNED_INPUT: u32 = 1 << 3;
+/// Optional complete self-owned lease view paired with each snapshot.
+pub const CAP_LEASE_VIEW: u32 = 1 << 4;
 pub const CORE_CAPABILITIES: u32 = CAP_CONFIRMED_BASELINES | CAP_RESYNC | CAP_SEQUENCED_INPUT;
 // Only advertise implemented v1 semantics.
-pub const SUPPORTED_CAPABILITIES: u32 = CORE_CAPABILITIES | CAP_OWNED_INPUT;
+pub const SUPPORTED_CAPABILITIES: u32 = CORE_CAPABILITIES | CAP_OWNED_INPUT | CAP_LEASE_VIEW;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Offer {

@@ -1,12 +1,12 @@
 //! Trusted local fixture adapter for bounded ordered records.
 //! It is deliberately not a listener or authentication boundary.
-use crate::{FrameError, Host, HostError, LocalClient};
+use crate::{FrameError, Host, HostError, LocalClient, MAX_LEASE_DELIVERY_BYTES};
 use flare_core::{AccountId, CharacterId, ConnectionId, SessionId, Vec3};
 use flare_protocol::{
-    decode_owned_input,
+    decode_owned_input, encode_lease_view, encode_snapshot,
     negotiation::{
-        decode_offer, encode_accept, negotiate, Accepted, NegotiationError, ACCEPT_BYTES,
-        CAP_OWNED_INPUT,
+        decode_offer, encode_accept, negotiate, Accepted, NegotiationError, Offer, ACCEPT_BYTES,
+        CAP_LEASE_VIEW, CAP_OWNED_INPUT,
     },
     record::{encode_record, RecordDecoder, RecordError, RecordKind},
     OWNED_INPUT_FRAME_BYTES,
@@ -23,6 +23,13 @@ pub enum StreamError {
     Record(RecordError),
     Frame(FrameError),
     Closed,
+    Capability,
+}
+
+/// Both records belong to one queue slot and one committed snapshot tick.
+pub struct FramedLeaseDelivery {
+    pub snapshot: Vec<u8>,
+    pub lease_view: Vec<u8>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,9 +52,31 @@ pub struct FramedLocalClient {
     decoder: RecordDecoder,
     pending: Option<Vec<u8>>,
     owned_input: bool,
+    lease_view: bool,
 }
 
 impl Host {
+    fn negotiate_framed(&self, offer: Offer) -> Result<Accepted, FramedAdmissionError> {
+        let mut accepted = negotiate(offer).map_err(FramedAdmissionError::Negotiation)?;
+        if accepted.capabilities & CAP_LEASE_VIEW != 0
+            && self
+                .output_budget
+                .is_some_and(|budget| budget < MAX_LEASE_DELIVERY_BYTES)
+        {
+            if offer.required & CAP_LEASE_VIEW != 0 {
+                return Err(FramedAdmissionError::Host(HostError::InvalidOutputBudget));
+            }
+            accepted.capabilities &= !CAP_LEASE_VIEW;
+        }
+        Ok(accepted)
+    }
+
+    fn configure_lease_view(&mut self, endpoint: &LocalClient, accepted: Accepted) {
+        self.peers
+            .get_mut(&endpoint.session())
+            .expect("attached peer")
+            .lease_view = accepted.capabilities & CAP_LEASE_VIEW != 0;
+    }
     /// Trusted lifecycle counterpart of admission; compatibility is not identity proof.
     /// Negotiation must succeed before the suspended session is changed.
     pub fn resume_framed_fixture(
@@ -59,11 +88,12 @@ impl Host {
         connection: ConnectionId,
     ) -> Result<(FramedLocalClient, [u8; ACCEPT_BYTES]), FramedAdmissionError> {
         let offer = decode_offer(offer_bytes).map_err(FramedAdmissionError::Negotiation)?;
-        let accepted = negotiate(offer).map_err(FramedAdmissionError::Negotiation)?;
+        let accepted = self.negotiate_framed(offer)?;
         let answer = encode_accept(accepted).map_err(FramedAdmissionError::Negotiation)?;
         let endpoint = self
             .resume_fixture(session, account, character, connection)
             .map_err(FramedAdmissionError::Host)?;
+        self.configure_lease_view(&endpoint, accepted);
         Ok((FramedLocalClient::new(endpoint, accepted), answer))
     }
 
@@ -79,11 +109,12 @@ impl Host {
         position: Vec3,
     ) -> Result<(FramedLocalClient, [u8; ACCEPT_BYTES]), FramedAdmissionError> {
         let offer = decode_offer(offer_bytes).map_err(FramedAdmissionError::Negotiation)?;
-        let accepted = negotiate(offer).map_err(FramedAdmissionError::Negotiation)?;
+        let accepted = self.negotiate_framed(offer)?;
         let answer = encode_accept(accepted).map_err(FramedAdmissionError::Negotiation)?;
         let endpoint = self
             .admit_fixture(account, connection, character, dimension, position)
             .map_err(FramedAdmissionError::Host)?;
+        self.configure_lease_view(&endpoint, accepted);
         Ok((FramedLocalClient::new(endpoint, accepted), answer))
     }
 }
@@ -101,6 +132,7 @@ impl FramedLocalClient {
             }),
             pending: None,
             owned_input,
+            lease_view: accepted.capabilities & CAP_LEASE_VIEW != 0,
         }
     }
 
@@ -179,9 +211,35 @@ impl FramedLocalClient {
 
     /// Encode a local authoritative snapshot for the independent consumer.
     pub fn try_receive_record(&self) -> Result<Vec<u8>, StreamError> {
+        if self.lease_view {
+            return Err(StreamError::Capability);
+        }
         let endpoint = self.endpoint.as_ref().ok_or(StreamError::Closed)?;
         let payload = endpoint.try_receive_frame().map_err(StreamError::Frame)?;
         encode_record(RecordKind::Server, &payload).map_err(StreamError::Record)
+    }
+
+    /// Opt-in paired delivery. Never pop a legacy or half-paired record.
+    pub fn try_receive_lease_delivery(&self) -> Result<FramedLeaseDelivery, StreamError> {
+        if !self.lease_view {
+            return Err(StreamError::Capability);
+        }
+        let endpoint = self.endpoint.as_ref().ok_or(StreamError::Closed)?;
+        let delivery = endpoint.try_receive_delivery().map_err(|error| {
+            StreamError::Frame(match error {
+                std::sync::mpsc::TryRecvError::Empty => FrameError::Empty,
+                std::sync::mpsc::TryRecvError::Disconnected => FrameError::Closed,
+            })
+        })?;
+        let view = delivery.lease_view.expect("negotiated paired delivery");
+        let snapshot = encode_snapshot(&delivery.snapshot)
+            .map_err(|error| StreamError::Frame(FrameError::Codec(error)))?;
+        let view = encode_lease_view(&view)
+            .map_err(|error| StreamError::Frame(FrameError::Codec(error)))?;
+        Ok(FramedLeaseDelivery {
+            snapshot: encode_record(RecordKind::Server, &snapshot).map_err(StreamError::Record)?,
+            lease_view: encode_record(RecordKind::LeaseView, &view).map_err(StreamError::Record)?,
+        })
     }
 
     /// EOF closes the local capability; report if a pending command was discarded.

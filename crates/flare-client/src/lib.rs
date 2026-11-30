@@ -10,6 +10,7 @@ mod smoothing;
 use flare_core::{
     advance_position, Entity, EntityId, EntityKind, Input, Vec3, WorldError, WORLD_LIMIT,
 };
+use flare_protocol::{validate_lease_view, CodecError, LeaseView, LeaseViewEntry};
 use flare_sync::{ClientView, Snapshot, MAX_VISIBLE};
 pub use presentation_clock::{
     AdaptiveRemoteScene, ClockError, ClockPolicy, PresentationClock, PresentationTime,
@@ -25,6 +26,74 @@ use std::collections::{BTreeMap, VecDeque};
 pub const MAX_PENDING_INPUTS: usize = 128;
 pub const MAX_REMOTE_SAMPLES: usize = 32;
 pub const MAX_INTERPOLATION_GAP_TICKS: u64 = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeaseViewError {
+    Invalid(CodecError),
+    TickMismatch,
+    Stale,
+    InvalidEntity,
+    RegressingLease,
+}
+
+/// Presentation-only complete self-owned lease metadata for one endpoint.
+/// It does not grant authority or reconcile entity position. Construct a new
+/// instance on reconnect; never carry metadata across endpoint lifetimes.
+#[derive(Default)]
+pub struct LeaseViewState {
+    current: Option<LeaseView>,
+}
+
+impl LeaseViewState {
+    /// Apply only after the paired snapshot has been accepted by this view.
+    /// Failure leaves prior storage unchanged, and an older entry set is
+    /// inaccessible once the accepted snapshot has advanced.
+    pub fn observe(&mut self, view: &ClientView, next: LeaseView) -> Result<(), LeaseViewError> {
+        validate_lease_view(&next).map_err(LeaseViewError::Invalid)?;
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|current| next.tick <= current.tick)
+        {
+            return Err(LeaseViewError::Stale);
+        }
+        if view.latest_tick() != Some(next.tick) {
+            return Err(LeaseViewError::TickMismatch);
+        }
+        for entry in &next.entries {
+            if !view
+                .entity(entry.entity)
+                .is_some_and(|entity| matches!(entity.kind, EntityKind::Vehicle | EntityKind::Npc))
+            {
+                return Err(LeaseViewError::InvalidEntity);
+            }
+            if let Some(previous) = self.current.as_ref().and_then(|current| {
+                current
+                    .entries
+                    .binary_search_by_key(&entry.entity, |e| e.entity)
+                    .ok()
+                    .map(|index| &current.entries[index])
+            }) {
+                if entry.generation < previous.generation
+                    || (entry.generation == previous.generation
+                        && (entry.expires_at_tick != previous.expires_at_tick
+                            || entry.last_applied_input < previous.last_applied_input))
+                {
+                    return Err(LeaseViewError::RegressingLease);
+                }
+            }
+        }
+        self.current = Some(next);
+        Ok(())
+    }
+
+    pub fn entries(&self, view: &ClientView) -> Option<&[LeaseViewEntry]> {
+        self.current
+            .as_ref()
+            .filter(|current| view.latest_tick() == Some(current.tick))
+            .map(|current| current.entries.as_slice())
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResumeError {

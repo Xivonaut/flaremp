@@ -3,7 +3,7 @@ use flare_protocol::{
     decode_client, decode_owned_input, encode_client, encode_owned_input,
     negotiation::{
         decode_accept, decode_offer, encode_accept, encode_offer, negotiate, Accepted,
-        NegotiationError, Offer, CAP_OWNED_INPUT, CAP_RESYNC, CORE_CAPABILITIES,
+        NegotiationError, Offer, CAP_LEASE_VIEW, CAP_OWNED_INPUT, CAP_RESYNC, CORE_CAPABILITIES,
     },
     record::{
         encode_record, read_fixture_record, FixtureReadError, RecordDecoder, RecordError,
@@ -11,6 +11,59 @@ use flare_protocol::{
     },
     ClientMessage, MAX_FRAME_BYTES, OWNED_INPUT_FRAME_BYTES,
 };
+
+#[test]
+fn lease_view_capability_and_record_length_are_explicit() {
+    use flare_protocol::{decode_lease_view, encode_lease_view, LeaseView};
+    let offer = Offer {
+        optional: CAP_LEASE_VIEW,
+        ..Offer::default()
+    };
+    let accepted = negotiate(offer).unwrap();
+    assert_eq!(accepted.capabilities, CORE_CAPABILITIES | CAP_LEASE_VIEW);
+    assert_eq!(
+        decode_accept(offer, &encode_accept(accepted).unwrap()),
+        Ok(accepted)
+    );
+    let core = negotiate(Offer::default()).unwrap();
+    assert_eq!(
+        decode_accept(offer, &encode_accept(core).unwrap()),
+        Ok(core)
+    );
+    let required = Offer {
+        required: CORE_CAPABILITIES | CAP_LEASE_VIEW,
+        ..Offer::default()
+    };
+    assert_eq!(
+        decode_accept(required, &encode_accept(core).unwrap()),
+        Err(NegotiationError::InvalidAccept)
+    );
+    let view = LeaseView {
+        tick: 2,
+        entries: vec![],
+    };
+    let payload = encode_lease_view(&view).unwrap();
+    assert_eq!(
+        encode_record(RecordKind::Server, &payload),
+        Err(RecordError::Length)
+    );
+    let record = encode_record(RecordKind::LeaseView, &payload).unwrap();
+    for split in 0..record.len() {
+        let mut decoder = RecordDecoder::new(RecordKind::LeaseView);
+        assert!(decoder.push(&record[..split]).unwrap().payload.is_none());
+        let progress = decoder.push(&record[split..]).unwrap();
+        assert_eq!(
+            decode_lease_view(&progress.payload.unwrap()),
+            Ok(view.clone())
+        );
+    }
+    for invalid in [17u32, 19, 49, 16_434] {
+        assert_eq!(
+            RecordDecoder::new(RecordKind::LeaseView).push(&invalid.to_le_bytes()),
+            Err(RecordError::Length)
+        );
+    }
+}
 
 #[test]
 fn blocking_fixture_records_are_bounded_exact_and_do_not_read_ahead() {
