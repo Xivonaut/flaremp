@@ -5,9 +5,61 @@ use flare_protocol::{
         decode_accept, decode_offer, encode_accept, encode_offer, negotiate, Accepted,
         NegotiationError, Offer, CAP_RESYNC, CORE_CAPABILITIES,
     },
-    record::{encode_record, RecordDecoder, RecordError, RecordKind},
+    record::{
+        encode_record, read_fixture_record, FixtureReadError, RecordDecoder, RecordError,
+        RecordKind,
+    },
     ClientMessage, MAX_FRAME_BYTES,
 };
+
+#[test]
+fn blocking_fixture_records_are_bounded_exact_and_do_not_read_ahead() {
+    use std::io::{Cursor, Read};
+    struct OneByte<R>(R);
+    impl<R: Read> Read for OneByte<R> {
+        fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
+            let n = bytes.len().min(1);
+            self.0.read(&mut bytes[..n])
+        }
+    }
+    let first = encode_record(
+        RecordKind::Client,
+        &encode_client(ClientMessage::Acknowledge(1)).unwrap(),
+    )
+    .unwrap();
+    let second = encode_record(
+        RecordKind::Client,
+        &encode_client(ClientMessage::Resync).unwrap(),
+    )
+    .unwrap();
+    let joined = [first.as_slice(), second.as_slice()].concat();
+    let mut reader = OneByte(Cursor::new(joined));
+    assert_eq!(
+        read_fixture_record(&mut reader, RecordKind::Client),
+        Ok(first.clone())
+    );
+    assert_eq!(reader.0.position(), first.len() as u64);
+    assert_eq!(
+        read_fixture_record(&mut reader, RecordKind::Client),
+        Ok(second)
+    );
+    assert_eq!(
+        read_fixture_record(&mut reader, RecordKind::Client),
+        Err(FixtureReadError::Record(RecordError::Truncated))
+    );
+    for end in 0..first.len() {
+        assert_eq!(
+            read_fixture_record(&mut Cursor::new(&first[..end]), RecordKind::Client),
+            Err(FixtureReadError::Record(RecordError::Truncated))
+        );
+    }
+    let mut invalid = Cursor::new([u32::MAX.to_le_bytes().as_slice(), &[0; 8]].concat());
+    assert_eq!(
+        read_fixture_record(&mut invalid, RecordKind::Client),
+        Err(FixtureReadError::Record(RecordError::Length))
+    );
+    assert_eq!(invalid.position(), 4);
+}
 
 #[test]
 fn negotiation_selects_only_implemented_version_and_capabilities() {

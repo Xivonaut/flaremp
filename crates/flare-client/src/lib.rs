@@ -4,6 +4,7 @@ pub mod diagnostic_readout;
 pub mod diagnostics;
 pub mod entity_inspector;
 pub mod entity_stream;
+pub mod pipe_fixture;
 mod presentation_clock;
 mod smoothing;
 use flare_core::{

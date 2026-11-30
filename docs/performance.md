@@ -1336,3 +1336,14 @@ All 920,690 accepted views matched exact tick starts, 128 clients observed a vie
 Separate 300-tick/layout before→candidate paced pair, per-child `wait4`: distributed work P99 <=11.0→8.9 ms, dense <=27.9→10.3 ms; view-delay P99 <=11.8→10.9 and <=21.1→9.2 ms. Before dense four samples >=25 ms (one failed 300-tick window) and three deadline misses; candidate no misses/all windows pass. Whole-child peak RSS 74,928→74,768 KiB, CPU 3.951→3.524 s, elapsed 20.119→19.953 s. Both runs all 128 observed views and zero pressure/missing/stale/unmatched. The longer and paired data show good finite results but shared-host loads/input timing vary and unpaced P99 regressed; no causal CPU/RSS/latency benefit or 72-hour stability claim. Real transport and exact-commit native Windows remain open.
 
 Rebuilt full-capacity virtual impairment `impairment_profile -- 128 10000 120 1024` preserved exact prior aggregate outcomes in both layouts: 180 virtual ticks, 128/128 converged, 9,685 applied, 12,299 stale discarded, zero missing baseline/overflow/pressure, upstream 1,254/25,045 and downstream 1,152/23,040 periodic drops, 0–250 ms jitter/duplicates/reordering, virtual accepted-frame delay P99 133.333 ms. Not a physical network measurement.
+
+## Independent finite native pipe profile (ADR-125)
+
+Linux x86_64 shared host, Rust 1.85.1 release, two separate native processes supervised by Node 24.22.3. One original local client, one visible remote object, one hidden other-dimension object. Existing v1 length-prefixed records; exact reports and independently counted stream bytes must agree. Each tick verifies the confirmed reconstructed view and own motion; every 17th tick resyncs. Measurements include spawn/negotiation/teardown, are unpaced, and are not tick processing or physical network latency/bandwidth.
+
+| Ticks | Full | Delta | Client→server bytes | Server→client bytes | Whole profile elapsed ms |
+|---:|---:|---:|---:|---:|---:|
+| 120 | 8 | 112 | 5,708 | 8,140 | 16.315 |
+| 3,600 | 212 | 3,388 | 171,116 | 242,920 | 210.192 |
+
+Repeat of the existing 128/10,000 virtual impairment profile after the pipe addition: 180 virtual ticks, 128/128 converged in both layouts, 9,685 applied, 12,299 stale, no missing baseline, overflow or backpressure; accepted-view virtual P99 delay 133.333 ms and freshness P99 133.334 ms. No new capacity wall-clock/RSS profile; existing M04/M05 stability, target hardware, 72-hour soak, actual network and Windows acceptance remain open.

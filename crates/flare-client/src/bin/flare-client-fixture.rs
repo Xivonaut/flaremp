@@ -30,7 +30,29 @@ fn write_binary_stdout(bytes: &[u8]) {
 }
 
 fn main() {
-    let mut args = std::env::args_os().skip(1);
+    let mut args = std::env::args_os().skip(1).peekable();
+    if args.peek().is_some_and(|arg| arg == "--pipe-fixture") {
+        args.next();
+        let ticks = args
+            .next()
+            .and_then(|arg| arg.to_str()?.parse::<u64>().ok());
+        let result = match (ticks, args.next()) {
+            (Some(ticks), None) => flare_client::pipe_fixture::run(
+                &mut io::stdin().lock(),
+                &mut io::stdout().lock(),
+                ticks,
+            ),
+            _ => Err("usage: flare-client-fixture --pipe-fixture TICKS".into()),
+        };
+        match result {
+            Ok(report) => eprintln!("pipe_fixture_client {report}"),
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let mode = match (args.next(), args.next()) {
         (None, None) => OutputMode::Human,
         (Some(arg), None) if arg == "--diagnostics-json" => OutputMode::DiagnosticsJson,

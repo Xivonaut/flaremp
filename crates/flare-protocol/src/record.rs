@@ -5,6 +5,7 @@ use crate::{
     MAX_FRAME_BYTES,
 };
 use flare_sync::SNAPSHOT_FRAME_OVERHEAD;
+use std::io::{self, Read};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordKind {
@@ -38,6 +39,38 @@ pub fn encode_record(kind: RecordKind, payload: &[u8]) -> Result<Vec<u8>, Record
     bytes.extend((payload.len() as u32).to_le_bytes());
     bytes.extend(payload);
     Ok(bytes)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FixtureReadError {
+    Record(RecordError),
+    Io(io::ErrorKind),
+}
+
+/// Blocking read of exactly one complete bounded record from an owned fixture
+/// pipe. No read-ahead, no socket and no timeout guarantee; only call outside
+/// simulation work under a finite external process supervisor.
+pub fn read_fixture_record(
+    reader: &mut impl Read,
+    kind: RecordKind,
+) -> Result<Vec<u8>, FixtureReadError> {
+    let map_io = |error: io::Error| {
+        if error.kind() == io::ErrorKind::UnexpectedEof {
+            FixtureReadError::Record(RecordError::Truncated)
+        } else {
+            FixtureReadError::Io(error.kind())
+        }
+    };
+    let mut prefix = [0; 4];
+    reader.read_exact(&mut prefix).map_err(map_io)?;
+    let length = u32::from_le_bytes(prefix) as usize;
+    if !kind.permits(length) {
+        return Err(FixtureReadError::Record(RecordError::Length));
+    }
+    let mut record = vec![0; 4 + length];
+    record[..4].copy_from_slice(&prefix);
+    reader.read_exact(&mut record[4..]).map_err(map_io)?;
+    Ok(record)
 }
 
 #[derive(Debug, PartialEq, Eq)]

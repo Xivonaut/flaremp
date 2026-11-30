@@ -2,6 +2,7 @@
 pub mod authority;
 pub mod checkpoint;
 pub mod framed;
+pub mod pipe_fixture;
 pub mod resources;
 pub mod soak;
 use flare_core::{

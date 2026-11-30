@@ -133,6 +133,18 @@ jobs:
           FLARE_CLIENT_FIXTURE_BIN: ${{ matrix.client_binary }}
           FLARE_REQUIRE_NATIVE_CLIENT: '1'
         run: node --test sdk/fixture/assets.test.ts
+      - name: Independent native local pipe transport fixture
+        env:
+          FLARE_SERVER_FIXTURE_BIN: ${{ matrix.server_binary }}
+          FLARE_CLIENT_FIXTURE_BIN: ${{ matrix.client_binary }}
+          FLARE_REQUIRE_NATIVE: '1'
+          FLARE_REQUIRE_NATIVE_CLIENT: '1'
+        run: node --test sdk/fixture/pipe-transport.test.ts
+      - name: Finite independent headless process pipe profile
+        env:
+          FLARE_SERVER_FIXTURE_BIN: ${{ matrix.server_binary }}
+          FLARE_CLIENT_FIXTURE_BIN: ${{ matrix.client_binary }}
+        run: node examples/transport-fixture/pipe-profile.ts 35
       - name: Synthetic load-profile smoke test
         run: cargo +stable run --locked --release -p flare-sim --example load_profile -- 5
       - name: Synthetic bounded-host load-profile smoke test

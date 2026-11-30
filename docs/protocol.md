@@ -1,6 +1,6 @@
 # Original fixture frame schema v1
 
-The `flare-protocol` crate defines a dependency-free, versioned binary representation for original synthetic worlds. These frames are passed through in-process channels only. No GTA game packets, game binaries, private interfaces or production transport are involved. This is a development schema; a production transport must supply authenticated encrypted sessions, reliable control delivery, connection limits and independently verified network semantics. Do not implement custom cryptography.
+The `flare-protocol` crate defines a dependency-free, versioned binary representation for original synthetic worlds. These frames pass through in-process channels and an explicit finite owned-process pipe fixture using the unchanged v1 record representation. No GTA game packets, game binaries, private interfaces or production transport are involved. This is a development schema; a production transport must supply authenticated encrypted sessions, reliable control delivery, connection limits and independently verified network semantics. Do not implement custom cryptography.
 
 All integers and IEEE-754 `f32` values use little-endian order. A complete frame is at most 16,933 bytes. The v1 message decoder rejects mismatched version, length, direction and reserved flags before returning a typed message. A separate ordered-record assembler (below) can provide that complete slice without changing the v1 payload.
 

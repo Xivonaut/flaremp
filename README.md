@@ -30,7 +30,9 @@ Original dynamic vehicle/NPC fixtures support server-issued, generation-fenced m
 
 The local host also supports opt-in reconnect grace (up to 300 simulation ticks) through `Host::with_reconnect_grace`. During a trusted local disconnect the player remains stationary and retains identity and committed state until expiry. Resume binds a new endpoint with a complete snapshot and fresh client presentation; queued movement and ownership from the previous endpoint are discarded. This is not network authentication, automatic network reconnect or live server migration.
 
-The local transport precursor adds v1 capability negotiation and bounded ordered-record assembly, including split and coalesced records and one pending command under mailbox pressure. It is still entirely in-process. See the [transport design and dependency gate](docs/transport.md); no encrypted network listener exists.
+The local transport precursor adds v1 capability negotiation and bounded ordered-record assembly, including split and coalesced records and one pending command under mailbox pressure. A finite independent native server/client process fixture now exercises the same v1 records over supervised owned binary pipes. See the [transport design and dependency gate](docs/transport.md); no encrypted network listener exists.
+
+After `cargo build --locked --release --workspace`, run `FLARE_SERVER_FIXTURE_BIN=target/release/flare-server FLARE_CLIENT_FIXTURE_BIN=target/release/flare-client-fixture node examples/transport-fixture/pipe-profile.ts 120` on Linux. On Windows set the two environment variables to the corresponding `.exe` paths before running the same Node command. The profile is unpaced, not network latency or a real game connection.
 
 Validate the original data-only gamemode/resource example:
 

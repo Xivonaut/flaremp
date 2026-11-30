@@ -1,5 +1,6 @@
 //! Original bounded fixture frames. No transport, credentials or game integration.
 pub mod negotiation;
+pub mod pipe_fixture;
 pub mod record;
 use flare_core::{Entity, EntityId, EntityKind, Input, Vec3, WORLD_LIMIT};
 use flare_sync::{
