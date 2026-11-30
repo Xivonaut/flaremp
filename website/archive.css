@@ -67,7 +67,15 @@
   grid-template-columns: repeat(3,minmax(0,1fr));
   gap: 10px;
 }
-.memory-windows { grid-template-columns: repeat(2,minmax(0,1fr)) }
+.memory-windows { grid-template-columns: repeat(3,minmax(0,1fr)) }
+.memory-windows > article[data-window="closed"] {
+  border-color: #74f9dd85;
+  background: linear-gradient(145deg,#173b3c,#101729);
+}
+.memory-windows > article[data-partial="true"] {
+  border-color: #ffcba580;
+  background: linear-gradient(145deg,#3b2b40,#101729);
+}
 .memory-chart > article,.memory-windows > article {
   display: grid;
   gap: 8px;
