@@ -36,7 +36,7 @@ fn command(
 }
 
 pub fn run(reader: &mut impl Read, writer: &mut impl Write, ticks: u64) -> Result<Report, String> {
-    run_segment(reader, writer, ticks, 0, true)
+    run_segment(reader, writer, ticks, 0, Finish::Eof)
 }
 
 pub fn run_first(
@@ -44,7 +44,19 @@ pub fn run_first(
     writer: &mut impl Write,
     ticks: u64,
 ) -> Result<Report, String> {
-    run_segment(reader, writer, ticks, 0, false)
+    run_segment(reader, writer, ticks, 0, Finish::Return)
+}
+
+/// Explicit owned-fixture fault barrier. The active presentation remains in
+/// this call until the supervising process terminates the client. Returning
+/// from the barrier is always a failure, even when the input closes cleanly.
+pub fn run_crash_first(
+    reader: &mut impl Read,
+    writer: &mut impl Write,
+    diagnostics: &mut impl Write,
+    ticks: u64,
+) -> Result<Report, String> {
+    run_segment(reader, writer, ticks, 0, Finish::AwaitStop(diagnostics))
 }
 
 pub fn run_resumed(
@@ -56,7 +68,13 @@ pub fn run_resumed(
     if !contract::valid_reconnect_limits(prior, ticks) {
         return Err("invalid pipe fixture reconnect limits".into());
     }
-    run_segment(reader, writer, ticks, prior, true)
+    run_segment(reader, writer, ticks, prior, Finish::Eof)
+}
+
+enum Finish<'a> {
+    Eof,
+    Return,
+    AwaitStop(&'a mut dyn Write),
 }
 
 fn run_segment(
@@ -64,10 +82,10 @@ fn run_segment(
     writer: &mut impl Write,
     ticks: u64,
     prior: u64,
-    require_eof: bool,
+    finish: Finish<'_>,
 ) -> Result<Report, String> {
     if !contract::valid_tick_limit(ticks)
-        || (!require_eof && ticks == contract::MAX_PIPE_FIXTURE_TICKS)
+        || (!matches!(finish, Finish::Eof) && ticks == contract::MAX_PIPE_FIXTURE_TICKS)
     {
         return Err("invalid pipe fixture tick limit".into());
     }
@@ -193,13 +211,25 @@ fn run_segment(
     // Only the final client waits for server EOF. The intermediate client
     // exits after its exact final view; the trusted supervisor changes pipes.
     let mut extra = [0; 1];
-    if require_eof
-        && reader
-            .read(&mut extra)
-            .map_err(|e| format!("fixture EOF: {:?}", e.kind()))?
-            != 0
-    {
-        return Err("unexpected bytes after final fixture snapshot".into());
+    match finish {
+        Finish::Eof
+            if reader
+                .read(&mut extra)
+                .map_err(|e| format!("fixture EOF: {:?}", e.kind()))?
+                != 0 =>
+        {
+            return Err("unexpected bytes after final fixture snapshot".into());
+        }
+        Finish::AwaitStop(diagnostics) => {
+            // The last view has been applied but never application-ACKed;
+            // unlike the graceful mode this child does not return its report.
+            writeln!(diagnostics, "pipe_fixture_crash_ready {report}")
+                .and_then(|()| diagnostics.flush())
+                .map_err(|e| format!("fixture crash barrier output: {:?}", e.kind()))?;
+            let _ = reader.read(&mut extra);
+            return Err("crash fixture barrier released without supervisor termination".into());
+        }
+        _ => {}
     }
     Ok(report)
 }

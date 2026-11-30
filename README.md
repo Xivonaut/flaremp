@@ -36,6 +36,8 @@ After `cargo build --locked --release --workspace`, run `FLARE_SERVER_FIXTURE_BI
 
 Pass two tick counts instead (for example `node examples/transport-fixture/pipe-profile.ts 31 35`) to exercise a controlled replacement client process against the same live in-memory server world. One old process exits, a new one negotiates, resets presentation from a full view and continues the synthetic sequence after three suspended ticks. This is not crash recovery or network reconnect.
 
+Append `--hard-stop` to those two tick counts to inject one real forced stop of the first **owned test process** at its checked unacknowledged-view barrier. The supervisor confirms termination before replacing it. Arbitrary crashes and real network reconnect still require separate acceptance.
+
 Validate the original data-only gamemode/resource example:
 
 ```sh

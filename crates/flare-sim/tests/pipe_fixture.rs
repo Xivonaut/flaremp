@@ -11,6 +11,59 @@ fn transcript(ticks: u64) -> Vec<u8> {
     segment_transcript(ticks, 0)
 }
 
+#[test]
+fn crash_barrier_keeps_exact_unacknowledged_cut_and_never_returns_success() {
+    let ticks = 17;
+    let expected = transcript(ticks);
+    let mut server_output = Vec::new();
+    let server =
+        flare_server::pipe_fixture::run(&mut Cursor::new(&expected), &mut server_output, ticks)
+            .unwrap();
+    let mut normal_output = Vec::new();
+    let report = flare_client::pipe_fixture::run_first(
+        &mut Cursor::new(&server_output),
+        &mut normal_output,
+        ticks,
+    )
+    .unwrap();
+    assert_eq!(report.controls, ticks - 1);
+    assert_eq!(report.bytes_in, server.bytes_out);
+    for release in [None, Some(0)] {
+        let mut input = server_output.clone();
+        if let Some(byte) = release {
+            input.push(byte);
+        }
+        let mut output = Vec::new();
+        let mut diagnostic = Vec::new();
+        let result = flare_client::pipe_fixture::run_crash_first(
+            &mut Cursor::new(input),
+            &mut output,
+            &mut diagnostic,
+            ticks,
+        );
+        assert_eq!(
+            result.unwrap_err(),
+            "crash fixture barrier released without supervisor termination"
+        );
+        assert_eq!(output, expected);
+        assert_eq!(
+            diagnostic,
+            format!("pipe_fixture_crash_ready {report}\n").as_bytes()
+        );
+    }
+    // A partial final view cannot reach the verified fault barrier.
+    server_output.pop();
+    let mut diagnostic = Vec::new();
+    assert!(flare_client::pipe_fixture::run_crash_first(
+        &mut Cursor::new(server_output),
+        &mut Vec::new(),
+        &mut diagnostic,
+        ticks
+    )
+    .is_err());
+    assert!(diagnostic.is_empty());
+}
+
 fn segment_transcript(ticks: u64, prior: u64) -> Vec<u8> {
     let mut bytes = encode_record(
         RecordKind::Negotiation,

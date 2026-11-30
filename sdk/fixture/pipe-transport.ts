@@ -21,9 +21,12 @@ type OwnedChild = {
     bytes: number;
     diagnosticBytes: number;
     diagnostics: Buffer[];
+    diagnosticReady: Promise<void>;
+    terminationRequested: boolean;
+    terminated: boolean;
 };
 
-function parseReport(role: "server" | "client", chunks: Buffer[]): Counters {
+function parseReport(role: "server" | "client" | "crash_ready", chunks: Buffer[]): Counters {
     const text = Buffer.concat(chunks).toString("utf8");
     const match = new RegExp(
         `^pipe_fixture_${role} ticks=(\\d+) full=(\\d+) delta=(\\d+) inputs=(\\d+) controls=(\\d+) bytes_in=(\\d+) bytes_out=(\\d+)\\r?\\n$`,
@@ -60,7 +63,12 @@ export function runPipeReconnectFixture(serverPath: string, clientPath: string, 
     return runSegments(serverPath, clientPath, [first, second], timeoutMs);
 }
 
-async function runSegments(serverPath: string, clientPath: string, segments: number[], timeoutMs: number) {
+/** Inject one controlled hard stop of the first owned client at its checked barrier. */
+export function runPipeCrashFixture(serverPath: string, clientPath: string, first: number, second: number, timeoutMs = TIMEOUT_MS) {
+    return runSegments(serverPath, clientPath, [first, second], timeoutMs, true);
+}
+
+async function runSegments(serverPath: string, clientPath: string, segments: number[], timeoutMs: number, crashFirst = false) {
     const ticks = segments.reduce((a, b) => a + b, 0);
     if (!segments.every(n => Number.isSafeInteger(n) && n >= 1 && n <= MAX_TICKS)
         || ticks > MAX_TICKS || !serverPath || !clientPath
@@ -87,11 +95,17 @@ async function runSegments(serverPath: string, clientPath: string, segments: num
         const process = spawn(resolve(path), args, {
             shell: false, windowsHide: true, stdio: "pipe",
         });
+        let diagnosticReady!: () => void;
         const child: OwnedChild = {
             process, closed: false, bytes: 0, diagnosticBytes: 0, diagnostics: [],
+            diagnosticReady: new Promise<void>(ready => { diagnosticReady = ready; }),
+            terminationRequested: false, terminated: false,
             completion: new Promise<void>(completion => process.once("close", (code, signal) => {
                 child.closed = true;
-                if (code !== 0 || signal !== null) fail("local fixture child exited unsuccessfully");
+                if (child.terminationRequested) {
+                    child.terminated = signal === "SIGKILL";
+                    if (!child.terminated) fail("owned crash fixture did not terminate by requested signal");
+                } else if (code !== 0 || signal !== null) fail("local fixture child exited unsuccessfully");
                 completion();
             })),
         };
@@ -110,6 +124,7 @@ async function runSegments(serverPath: string, clientPath: string, segments: num
                 fail("local fixture diagnostic byte budget exceeded");
             } else {
                 child.diagnostics.push(chunk);
+                if (chunk.includes(10)) diagnosticReady();
             }
         });
         return child;
@@ -122,23 +137,44 @@ async function runSegments(serverPath: string, clientPath: string, segments: num
             ? ["--pipe-reconnect-fixture", ...segments.map(String)]
             : ["--pipe-fixture", String(ticks)], serverBytes);
         let received = 0;
+        let forcedStops = 0;
         for (let index = 0; index < segments.length; index++) {
             const last = index === segments.length - 1;
+            const inject = crashFirst && index === 0;
             const args = !reconnect ? ["--pipe-fixture", String(ticks)] : index === 0
-                ? ["--pipe-reconnect-first", String(segments[0])]
+                ? [inject ? "--pipe-reconnect-crash" : "--pipe-reconnect-first", String(segments[0])]
                 : ["--pipe-reconnect-second", ...segments.map(String)];
             const count = expected[index];
             const client = start(clientPath, args, count.bytesOut);
             // No transcript or rewiring before the prior owned process closes.
             server.process.stdout.pipe(client.process.stdin);
             client.process.stdout.pipe(server.process.stdin, { end: last });
+            if (inject) {
+                await Promise.race([client.diagnosticReady, client.completion.then(() => {
+                    if (!client.terminationRequested) fail("crash fixture closed before requested stop");
+                }), server.completion.then(() => {
+                    if (!client.terminated) fail("server closed before requested client stop");
+                }), failed]);
+                if (failure) throw failure;
+                assertCounters(parseReport("crash_ready", client.diagnostics), count);
+                if (client.closed || client.bytes !== count.bytesOut || server.bytes !== received + count.bytesIn) {
+                    throw new Error("crash fixture barrier byte or process mismatch");
+                }
+                // Only the locally spawned, checked child can be stopped.
+                client.terminationRequested = true;
+                if (!client.process.kill("SIGKILL")) throw new Error("owned crash fixture stop failed");
+            }
             await Promise.race([last ? Promise.all([client.completion, server.completion]) : Promise.race([
                 client.completion, server.completion.then(() => { if (!client.closed) fail("server closed before replacement"); }),
             ]), failed]);
             if (failure) throw failure;
             server.process.stdout.unpipe(client.process.stdin);
             client.process.stdout.unpipe(server.process.stdin);
-            assertCounters(parseReport("client", client.diagnostics), count);
+            assertCounters(parseReport(inject ? "crash_ready" : "client", client.diagnostics), count);
+            if (inject) {
+                if (!client.terminated) throw new Error("owned crash fixture termination not confirmed");
+                forcedStops++;
+            }
             received += count.bytesIn;
             if (client.bytes !== count.bytesOut || server.bytes !== received) {
                 throw new Error("local fixture phase byte accounting mismatch");
@@ -146,7 +182,7 @@ async function runSegments(serverPath: string, clientPath: string, segments: num
         }
         const serverReport = parseReport("server", server.diagnostics);
         assertCounters(serverReport, { ticks, full, delta, inputs: ticks, controls: sum("controls"), bytesIn: clientBytes, bytesOut: serverBytes });
-        return { ticks, full, delta, clientBytes, serverBytes, elapsedMs: performance.now() - startTime, clientProcesses: segments.length };
+        return { ticks, full, delta, clientBytes, serverBytes, elapsedMs: performance.now() - startTime, clientProcesses: segments.length, forcedStops };
     } finally {
         clearTimeout(timer);
         for (const child of owned) {

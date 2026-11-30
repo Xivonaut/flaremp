@@ -34,6 +34,7 @@ fn main() {
     if args.peek().is_some_and(|arg| {
         arg == "--pipe-fixture"
             || arg == "--pipe-reconnect-first"
+            || arg == "--pipe-reconnect-crash"
             || arg == "--pipe-reconnect-second"
     }) {
         let mode = args.next().expect("checked mode");
@@ -47,11 +48,12 @@ fn main() {
                 ticks,
             ),
             (Some(ticks), None, None) if mode == "--pipe-reconnect-first" => flare_client::pipe_fixture::run_first(&mut io::stdin().lock(), &mut io::stdout().lock(), ticks),
+            (Some(ticks), None, None) if mode == "--pipe-reconnect-crash" => flare_client::pipe_fixture::run_crash_first(&mut io::stdin().lock(), &mut io::stdout().lock(), &mut io::stderr().lock(), ticks),
             (Some(prior), Some(second), None) if mode == "--pipe-reconnect-second" => match second.to_str().and_then(|s| s.parse::<u64>().ok()) {
                 Some(ticks) => flare_client::pipe_fixture::run_resumed(&mut io::stdin().lock(), &mut io::stdout().lock(), prior, ticks),
                 None => Err("invalid reconnect tick limit".into()),
             },
-            _ => Err("usage: flare-client-fixture --pipe-fixture TICKS | --pipe-reconnect-first TICKS | --pipe-reconnect-second FIRST SECOND".into()),
+            _ => Err("usage: flare-client-fixture --pipe-fixture TICKS | --pipe-reconnect-first TICKS | --pipe-reconnect-crash TICKS | --pipe-reconnect-second FIRST SECOND".into()),
         };
         match result {
             Ok(report) => eprintln!("pipe_fixture_client {report}"),

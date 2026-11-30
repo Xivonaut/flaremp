@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { runPipeFixture, runPipeReconnectFixture } from "./pipe-transport.ts";
+import { runPipeFixture, runPipeReconnectFixture, runPipeCrashFixture } from "./pipe-transport.ts";
 
 const server = process.env.FLARE_SERVER_FIXTURE_BIN;
 const client = process.env.FLARE_CLIENT_FIXTURE_BIN;
@@ -44,10 +44,30 @@ test("one owned server retains world across sequential independent client proces
     for (const [first, second] of [[1, 1], [16, 17], [31, 35], [1799, 1801]]) {
         const report = await runPipeReconnectFixture(server!, client!, first, second);
         assert.equal(report.clientProcesses, 2);
+        assert.equal(report.forcedStops, 0);
         assert.equal(report.full, 2 + Math.floor(first / 17) + Math.floor(second / 17));
         assert.equal(report.full + report.delta, first + second);
     }
     await assert.rejects(runPipeReconnectFixture(server!, client!, 3600, 1), /invalid finite/);
     await assert.rejects(runPipeReconnectFixture(server!, client!, 1, 0), /invalid finite/);
     await assert.rejects(runPipeReconnectFixture(server!, server!, 1, 1, 100), /local fixture/);
+});
+
+test("one supervised hard stop at the checked barrier replaces the native client", { skip }, async () => {
+    for (const [first, second] of [[1, 1], [16, 17], [31, 35], [1799, 1801]]) {
+        const stopped = await runPipeCrashFixture(server!, client!, first, second);
+        const graceful = await runPipeReconnectFixture(server!, client!, first, second);
+        assert.equal(stopped.forcedStops, 1);
+        assert.equal(stopped.clientProcesses, 2);
+        for (const key of ["ticks", "full", "delta", "clientBytes", "serverBytes"] as const) {
+            assert.equal(stopped[key], graceful[key]);
+        }
+    }
+});
+
+test("crash injection requires the exact owned child barrier and bounded limits", { skip }, async () => {
+    await assert.rejects(runPipeCrashFixture(server!, client!, 0, 1), /invalid finite/);
+    await assert.rejects(runPipeCrashFixture(server!, client!, 1, 3600), /invalid finite/);
+    await assert.rejects(runPipeCrashFixture(server!, client! + ".missing-fixture-binary", 1, 1), /local fixture/);
+    await assert.rejects(runPipeCrashFixture(server!, server!, 1, 1, 100), /local fixture/);
 });
