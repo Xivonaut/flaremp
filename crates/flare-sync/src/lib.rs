@@ -72,6 +72,15 @@ impl Default for ReplicationPolicy {
 struct State(Vec<Entity>);
 
 impl State {
+    // Selection has already established the exact relevant, unique set.
+    // Canonicalize the smaller borrowed records before copying full entities.
+    fn from_selected(mut candidates: Vec<(f32, &Entity)>) -> Self {
+        debug_assert!(candidates.len() <= MAX_VISIBLE);
+        candidates.sort_unstable_by_key(|(_, entity)| entity.id);
+        debug_assert!(candidates.windows(2).all(|w| w[0].1.id < w[1].1.id));
+        Self(candidates.into_iter().map(|(_, entity)| *entity).collect())
+    }
+
     fn keys(&self) -> impl Iterator<Item = &EntityId> {
         self.0.iter().map(|e| &e.id)
     }
@@ -459,10 +468,7 @@ impl<'world> SpatialIndex<'world> {
             candidates.select_nth_unstable_by(MAX_VISIBLE - 1, priority);
             candidates.truncate(MAX_VISIBLE);
         }
-        candidates
-            .into_iter()
-            .map(|(_, entity)| (entity.id, *entity))
-            .collect()
+        State::from_selected(candidates)
     }
 
     fn append_block(
@@ -1048,6 +1054,38 @@ mod adaptive_selection_tests {
             kind: EntityKind::Player,
             dimension: 0,
             position: Vec3::new(x, 0.0, 0.0),
+        }
+    }
+
+    #[test]
+    fn selected_reference_order_matches_copied_state_at_capacity() {
+        for size in [0, 1, 2, 15, 16, 17, 127, 511, MAX_VISIBLE] {
+            let entities: Vec<_> = (0..size)
+                .map(|i| {
+                    let mut e = entity((i as u64 + 1) * 17, (i % 37) as f32 - 18.0);
+                    if i % 7 == 0 {
+                        e.position.z = -0.0;
+                    }
+                    e
+                })
+                .collect();
+            let expected: State = entities.iter().map(|e| (e.id, *e)).collect();
+            let check = |actual: State| {
+                assert_eq!(actual, expected);
+                assert!(actual.0.windows(2).all(|w| w[0].id < w[1].id));
+                for (a, b) in actual.values().zip(expected.values()) {
+                    assert_eq!(position_key(a), position_key(b));
+                }
+            };
+            let mut candidates: Vec<_> = entities
+                .iter()
+                .map(|e| (e.position.x * e.position.x, e))
+                .collect();
+            check(State::from_selected(candidates.clone()));
+            candidates.reverse();
+            check(State::from_selected(candidates.clone()));
+            candidates.sort_unstable_by_key(|(_, e)| e.id.0.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            check(State::from_selected(candidates));
         }
     }
 
