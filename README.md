@@ -99,6 +99,8 @@ An opt-in manual combined `.flwc` checkpoint also captures committed original ch
 
 With `--logout-cycle` appended, the same profile uses a scoped host and tests 128 permanent logouts, retained offline positions, two fresh restore/readmission cycles and capture after shutdown. Scope retention itself is in memory; durable publication remains explicit and outside the tick path.
 
+For periodic combined background checkpoints, run `cargo run --locked --release -p flare-server --example population_periodic_profile -- 90 30`. The same paced host scheduler copies state at due ticks and publishes bounded `.flwc` files asynchronously; explicit offline latest-population recovery validates scope and tick. Busy skips and storage errors remain visible; no guaranteed per-logout durability.
+
 For revision comparison, run `cargo run --locked -p flare-server -- --compare-checkpoints world-001.flw --against world-002.flw` (optional `--entity ID`). It reports exact saved non-player entity changes and both tick/allocation markers without starting a host or changing files. This does not prove shared lineage or perform targeted corrections.
 
 For the bounded offline spatial-correction precursor, use `--correct-checkpoint current.flw --from historical.flw --entity 42` to preview, then add `--output corrected.flw` to publish a new manual candidate. Only selected existing entities' position/dimension change; current tick, allocation marker, membership and generations remain intact. No live edit, implicit restore or durable audit. See [checkpoint operations](docs/checkpoints.md).

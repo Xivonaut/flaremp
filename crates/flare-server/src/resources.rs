@@ -223,8 +223,8 @@ impl FixtureHost {
             stop,
             tick_limit,
             None,
-            |world| {
-                let report = resource_tick(supervisor, gamemode, world)?;
+            |host| {
+                let report = resource_tick(supervisor, gamemode, host.world())?;
                 resources.observe(&report);
                 Ok::<(), Error>(())
             },

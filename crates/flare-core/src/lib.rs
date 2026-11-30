@@ -8,7 +8,7 @@ pub use checkpoint::{
     MAX_CORRECTION_ENTITIES,
 };
 pub use population::{
-    CharacterRecord, PopulationCheckpoint, PopulationError, MAX_POPULATION_BYTES,
+    CharacterRecord, PopulationCapture, PopulationCheckpoint, PopulationError, MAX_POPULATION_BYTES,
 };
 
 pub const TICK_HZ: u32 = 30;

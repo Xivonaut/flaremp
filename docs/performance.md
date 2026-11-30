@@ -1392,3 +1392,16 @@ Linux x86_64 shared host, Rust 1.85.1 release, `population_profile -- 128 10000`
 ## Scoped character lifecycle profile (ADR-131)
 
 Linux x86_64 shared host, Rust 1.85.1 release, `population_profile -- 128 10000 --logout-cycle`. 128 active original players permanently log out and all become reserved offline records, 9,872 objects remain; two separate `.flwc` files (329,932 bytes each) explicitly published with exact position/dimension preservation. One local sample: 128 logout transitions 0.184 ms; first capture 3.740 ms, publish 5.402 ms, read/restore 9.267 ms, 128 matching admissions 0.169 ms, first unpaced tick 5.657 ms (128 full views, 1,643,136 encoded bytes, zero backpressure); after scoped shutdown, second read/restore 9.223 ms and 128 matching admissions 0.187 ms, fresh IDs above second saved high-water. No production database/login latency, automatic disk durability or sustained tick claim. Full-capacity virtual impairment repeated: 128/128 converged per layout, P99 virtual delay 133.333 ms, zero missing baseline/pressure. No new paced capacity or physical network measurement.
+
+## Background population checkpoint profile (ADR-132)
+
+Linux x86_64 shared host, Rust 1.85.1 release; `population_periodic_profile -- 90 30` and `-- 300 30`, each with 128 original synthetic clients, 9,872 objects and one initial input per client, 30 Hz pacing and an immutable combined background checkpoint every 30 ticks. Local consumer decodes and acknowledges snapshots; no sockets. Each latest revision restored and all saved positions/dimensions verified. Tick work includes capture on due ticks, not background encoding/publication completion.
+
+| Ticks | Layout | P50 / P95 / P99 (ms) | Max (ms) | Overruns | Produced encoded bytes | Applied views | Written / skipped |
+|---:|---|---|---:|---:|---:|---:|---:|
+| 90 | distributed | 3.553 / 8.128 / 37.667 | 37.667 | 1 | 1,172,190 | 11,473 | 3 / 0 |
+| 90 | clustered | 6.763 / 8.218 / 22.632 | 22.632 | 0 | 2,064,640 | 11,510 | 3 / 0 |
+| 300 | distributed | 3.763 / 4.944 / 7.277 | 21.744 | 0 | 2,166,750 | 38,359 | 10 / 0 |
+| 300 | clustered | 7.065 / 11.432 / 24.698 | 36.633 | 1 | 3,059,200 | 38,393 | 10 / 0 |
+
+All four runs observed 128/128 clients with zero backpressure; each checkpoint 329,932 bytes. Latest offline read/restore and roster verification for the 300-tick pair took 13.838/12.771 ms (single samples). Whole child peak RSS 75,416 KiB for the sequential 300-tick layout pair, including synthetic clients and worker, measured using Linux child rusage, not a memory trend. The short 90-tick distributed P99 exceeds the requested 25 ms target; the longer pair still has one clustered deadline overrun. These finite, lightly moving local profiles are not sustained capacity acceptance, real wire bandwidth or replication latency. The separate virtual 5% loss/0–250 ms delay regression converged 128/128 per layout, virtual accepted-view P99 133.333 ms, no missing baseline or pressure; no combined impairment plus paced persistence or physical network claim.

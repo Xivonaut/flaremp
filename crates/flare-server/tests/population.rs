@@ -1,12 +1,16 @@
 use flare_core::*;
 use flare_server::{
-    population::{read_population_checkpoint, write_population_checkpoint, PopulationStoreError},
+    checkpoint::CheckpointRunError,
+    population::{
+        read_latest_population_checkpoint, read_population_checkpoint, write_population_checkpoint,
+        PeriodicPopulationCheckpoints, PopulationCatalogError, PopulationStoreError,
+    },
     Command, Host, HostError,
 };
 use std::{
     fs,
     path::PathBuf,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 struct Temp(PathBuf);
@@ -24,11 +28,150 @@ impl Temp {
 }
 impl Drop for Temp {
     fn drop(&mut self) {
-        for name in ["one.flwc", "one.flwc.pending", "bad.flwc", "oversized.flwc"] {
+        for name in [
+            "one.flwc",
+            "one.flwc.pending",
+            "bad.flwc",
+            "oversized.flwc",
+            "tick-00000000000000000001.flwc",
+            "tick-00000000000000000001.flwc.pending",
+            "tick-00000000000000000002.flwc",
+            "tick-00000000000000000003.flwc",
+            "tick-00000000000000000009.flwc.pending",
+        ] {
             let _ = fs::remove_file(self.0.join(name));
+        }
+        for i in 0..=flare_server::checkpoint::MAX_CATALOG_ENTRIES {
+            let _ = fs::remove_file(self.0.join(format!("ignored-{i}")));
         }
         let _ = fs::remove_dir(&self.0);
     }
+}
+
+#[test]
+fn paced_population_worker_publishes_and_latest_restore_is_scoped_and_fail_closed() {
+    let dir = Temp::new();
+    let mut host = Host::default().with_population_scope(17).unwrap();
+    let a = host
+        .admit_fixture(
+            AccountId(1),
+            ConnectionId(1),
+            CharacterId(1),
+            2,
+            Vec3::default(),
+        )
+        .unwrap();
+    let b = host
+        .admit_fixture(
+            AccountId(2),
+            ConnectionId(2),
+            CharacterId(2),
+            3,
+            Vec3::new(4.0, 0.0, 0.0),
+        )
+        .unwrap();
+    host.logout_fixture(b.session()).unwrap();
+    a.try_submit(Command::Input(Input {
+        sequence: 1,
+        x: 1.0,
+        y: 0.0,
+    }))
+    .unwrap();
+    let worker = PeriodicPopulationCheckpoints::start(dir.0.clone(), 17, 1, 1).unwrap();
+    let (run, report) = host
+        .run_with_population_checkpoints(&AtomicBool::new(false), 1, worker)
+        .unwrap();
+    assert_eq!(run.ticks, 1);
+    assert_eq!(
+        (report.submitted, report.written, report.last_written_tick),
+        (1, 1, Some(1))
+    );
+    assert_eq!(host.unclaimed_character_count(), 2);
+    assert!(a.try_receive().is_err());
+    let pending = dir.0.join("tick-00000000000000000009.flwc.pending");
+    fs::write(&pending, b"original incomplete population fixture").unwrap();
+    let latest = read_latest_population_checkpoint(&dir.0, 17).unwrap();
+    assert_eq!(
+        (
+            latest.tick,
+            latest.pending_count,
+            latest.newest_pending_tick
+        ),
+        (1, 1, Some(9))
+    );
+    assert_eq!(
+        PopulationCheckpoint::decode(&latest.bytes, 17)
+            .unwrap()
+            .characters(),
+        host.capture_population_checkpoint(17).unwrap().characters()
+    );
+    let fresh = Host::from_population_checkpoint(&latest.bytes, 17).unwrap();
+    assert_eq!(fresh.unclaimed_character_count(), 2);
+    assert!(matches!(
+        read_latest_population_checkpoint(&dir.0, 18),
+        Err(PopulationCatalogError::Revision {
+            tick: 1,
+            error: PopulationStoreError::Invalid(PopulationError::Scope)
+        })
+    ));
+    let newer = dir.0.join("tick-00000000000000000002.flwc");
+    fs::write(&newer, &latest.bytes).unwrap();
+    assert!(matches!(
+        read_latest_population_checkpoint(&dir.0, 17),
+        Err(PopulationCatalogError::TickMismatch {
+            expected: 2,
+            actual: 1
+        })
+    ));
+    fs::write(&newer, b"original corrupt newer population fixture").unwrap();
+    assert!(matches!(
+        read_latest_population_checkpoint(&dir.0, 17),
+        Err(PopulationCatalogError::Revision { tick: 2, .. })
+    ));
+    assert_eq!(
+        fs::read(&pending).unwrap(),
+        b"original incomplete population fixture"
+    );
+    assert_eq!(
+        fs::read(dir.0.join("tick-00000000000000000001.flwc")).unwrap(),
+        latest.bytes
+    );
+    for i in 0..=flare_server::checkpoint::MAX_CATALOG_ENTRIES {
+        fs::write(dir.0.join(format!("ignored-{i}")), []).unwrap();
+    }
+    assert!(matches!(
+        read_latest_population_checkpoint(&dir.0, 17),
+        Err(PopulationCatalogError::EntryLimit)
+    ));
+}
+
+#[test]
+fn periodic_population_collision_and_scope_mismatch_never_overwrite() {
+    let dir = Temp::new();
+    let mut previous = World::default();
+    previous.step();
+    let capture = previous.capture_population_checkpoint(7, &[]).unwrap();
+    let target = dir.0.join("tick-00000000000000000001.flwc");
+    write_population_checkpoint(&target, &capture).unwrap();
+    let original = fs::read(&target).unwrap();
+    let mut host = Host::default().with_population_scope(7).unwrap();
+    let worker = PeriodicPopulationCheckpoints::start(dir.0.clone(), 8, 1, 1).unwrap();
+    assert!(matches!(
+        host.run_with_population_checkpoints(&AtomicBool::new(false), 1, worker),
+        Err(CheckpointRunError::InvalidConfig)
+    ));
+    assert_eq!(host.world().tick(), 0);
+    let worker = PeriodicPopulationCheckpoints::start(dir.0.clone(), 7, 1, 1).unwrap();
+    assert!(matches!(
+        host.run_with_population_checkpoints(&AtomicBool::new(false), 1, worker),
+        Err(CheckpointRunError::PopulationRevisionFailed { tick: 1, .. })
+    ));
+    assert_eq!(host.tick_once(), Err(HostError::Stopped));
+    assert_eq!(fs::read(&target).unwrap(), original);
+    assert!(!dir
+        .0
+        .join("tick-00000000000000000001.flwc.pending")
+        .exists());
 }
 
 #[test]

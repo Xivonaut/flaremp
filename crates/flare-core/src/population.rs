@@ -36,6 +36,41 @@ pub struct PopulationCheckpoint {
     characters: Vec<CharacterRecord>,
 }
 
+/// Immutable bounded copy of one committed world/character boundary. No
+/// encoding, CRC calculation, disk I/O or live world reference is retained.
+#[derive(Debug)]
+pub struct PopulationCapture {
+    scope: u64,
+    world: CheckpointCapture,
+    characters: Vec<CharacterRecord>,
+}
+
+impl PopulationCapture {
+    pub fn tick(&self) -> u64 {
+        self.world.tick()
+    }
+    pub fn scope(&self) -> u64 {
+        self.scope
+    }
+    pub fn characters(&self) -> &[CharacterRecord] {
+        &self.characters
+    }
+
+    /// Encode and validate on the persistence worker or an explicit caller
+    /// boundary, never in the paced authoritative tick hook.
+    pub fn into_checkpoint(self) -> Result<PopulationCheckpoint, PopulationError> {
+        let tick = self.world.tick();
+        let world_bytes = self.world.encode();
+        CheckpointCapture::decode(&world_bytes).map_err(PopulationError::World)?;
+        Ok(PopulationCheckpoint {
+            scope: self.scope,
+            tick,
+            world_bytes,
+            characters: self.characters,
+        })
+    }
+}
+
 fn validate(records: &[CharacterRecord], non_players: usize) -> Result<(), PopulationError> {
     if records.len() > MAX_PLAYERS || non_players + records.len() > MAX_ENTITIES {
         return Err(PopulationError::Capacity);
@@ -63,6 +98,14 @@ impl World {
         scope: u64,
         unclaimed: &[CharacterRecord],
     ) -> Result<PopulationCheckpoint, PopulationError> {
+        self.population_capture(scope, unclaimed)?.into_checkpoint()
+    }
+
+    pub fn population_capture(
+        &self,
+        scope: u64,
+        unclaimed: &[CharacterRecord],
+    ) -> Result<PopulationCapture, PopulationError> {
         if scope == 0 {
             return Err(PopulationError::Scope);
         }
@@ -85,12 +128,9 @@ impl World {
         records.sort_unstable_by_key(|record| record.character);
         let non_players = self.entities.len() - self.sessions.len();
         validate(&records, non_players)?;
-        let world_bytes = self.capture_checkpoint();
-        CheckpointCapture::decode(&world_bytes).map_err(PopulationError::World)?;
-        Ok(PopulationCheckpoint {
+        Ok(PopulationCapture {
             scope,
-            tick: self.tick,
-            world_bytes,
+            world: self.checkpoint_capture(),
             characters: records,
         })
     }

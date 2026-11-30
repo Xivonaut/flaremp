@@ -753,11 +753,62 @@ impl Host {
             stop,
             tick_limit,
             None,
-            |world| checkpoints.after_tick(world),
+            |host| checkpoints.after_tick(host.world()),
             |_, _| {},
         );
         let persisted = checkpoints.finish();
         Ok((run?, persisted?))
+    }
+
+    /// Same paced scheduler with opt-in combined world/character captures.
+    /// Only a scoped host with the exact expected scope is allowed.
+    pub fn run_with_population_checkpoints(
+        &mut self,
+        stop: &AtomicBool,
+        tick_limit: u64,
+        mut checkpoints: population::PeriodicPopulationCheckpoints,
+    ) -> Result<(RunReport, checkpoint::PeriodicReport), checkpoint::CheckpointRunError> {
+        if self.population_scope() != Some(checkpoints.scope()) {
+            return Err(checkpoint::CheckpointRunError::InvalidConfig);
+        }
+        let run = self.run_inner::<false, _>(
+            stop,
+            tick_limit,
+            None,
+            |host| checkpoints.after_tick(host),
+            |_, _| {},
+        );
+        let persisted = checkpoints.finish();
+        Ok((run?, persisted?))
+    }
+
+    /// Bounded measurement of the same population-checkpoint scheduler.
+    pub fn run_profiled_with_population_checkpoints(
+        &mut self,
+        stop: &AtomicBool,
+        tick_limit: u64,
+        mut checkpoints: population::PeriodicPopulationCheckpoints,
+    ) -> Result<PacedProfile, checkpoint::CheckpointRunError> {
+        if !(1..=MAX_PROFILE_TICKS).contains(&tick_limit) {
+            return Err(HostError::InvalidProfileLimit.into());
+        }
+        if self.population_scope() != Some(checkpoints.scope()) {
+            return Err(checkpoint::CheckpointRunError::InvalidConfig);
+        }
+        let mut samples = Vec::with_capacity(tick_limit as usize);
+        let run = self.run_inner::<false, _>(
+            stop,
+            tick_limit,
+            None,
+            |host| checkpoints.after_tick(host),
+            |sample, _| samples.push(sample),
+        );
+        let persisted = checkpoints.finish();
+        Ok(PacedProfile {
+            run: run?,
+            samples,
+            checkpoints: Some(persisted?),
+        })
     }
 
     /// Opt-in bounded measurements of the actual paced scheduler. Periodic capture
@@ -776,9 +827,9 @@ impl Host {
             stop,
             tick_limit,
             None,
-            |world| {
+            |host| {
                 if let Some(worker) = &mut checkpoints {
-                    worker.after_tick(world)?;
+                    worker.after_tick(host.world())?;
                 }
                 Ok::<_, checkpoint::CheckpointRunError>(())
             },
@@ -879,7 +930,7 @@ impl Host {
         stop: &AtomicBool,
         tick_limit: u64,
         mut view_clock: Option<&mut soak::TickStartRecorder>,
-        mut after_tick: impl FnMut(&World) -> Result<(), E>,
+        mut after_tick: impl FnMut(&Host) -> Result<(), E>,
         mut observe: impl FnMut(TickTiming, TickPhases),
     ) -> Result<RunReport, E> {
         if self.stopped {
@@ -910,7 +961,7 @@ impl Host {
                     );
                 }
                 let (tick, phases) = self.tick_once_inner::<PHASES>()?;
-                after_tick(&self.world)?;
+                after_tick(self)?;
                 let completed = origin.elapsed();
                 let work = completed.saturating_sub(start_since_origin);
                 report.max_tick_time = report.max_tick_time.max(work);

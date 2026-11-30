@@ -320,7 +320,15 @@ pub enum CheckpointRunError {
     Host(HostError),
     InvalidConfig,
     Store(StoreError),
-    RevisionFailed { tick: u64, error: StoreError },
+    RevisionFailed {
+        tick: u64,
+        error: StoreError,
+    },
+    PopulationCapture(flare_core::PopulationError),
+    PopulationRevisionFailed {
+        tick: u64,
+        error: crate::population::PopulationStoreError,
+    },
     WorkerClosed,
     WorkerPanicked,
 }
@@ -338,19 +346,23 @@ impl From<StoreError> for CheckpointRunError {
 
 struct Completion {
     tick: u64,
-    result: Result<(), StoreError>,
+    result: Result<(), CheckpointRunError>,
 }
 
 /// One outstanding checkpoint maximum, including its undrained completion.
 /// The operator selects a private directory and a finite revision budget.
-pub struct PeriodicCheckpoints {
+pub(crate) struct PeriodicWorker<C> {
     interval: u64,
     limit: u64,
     pending: Option<u64>,
     report: PeriodicReport,
-    sender: Option<SyncSender<CheckpointCapture>>,
+    sender: Option<SyncSender<(u64, C)>>,
     completions: Receiver<Completion>,
     worker: Option<JoinHandle<()>>,
+}
+
+pub struct PeriodicCheckpoints {
+    inner: PeriodicWorker<CheckpointCapture>,
 }
 
 impl PeriodicCheckpoints {
@@ -373,19 +385,40 @@ impl PeriodicCheckpoints {
         limit: u64,
         mut write: impl FnMut(CheckpointCapture) -> Result<(), StoreError> + Send + 'static,
     ) -> Result<Self, CheckpointRunError> {
+        let inner = PeriodicWorker::spawn_with(interval, limit, move |tick, capture| {
+            write(capture).map_err(|error| CheckpointRunError::RevisionFailed { tick, error })
+        })?;
+        Ok(Self { inner })
+    }
+
+    pub(crate) fn after_tick(&mut self, world: &World) -> Result<(), CheckpointRunError> {
+        self.inner
+            .after_tick(world.tick(), || Ok(world.checkpoint_capture()))
+    }
+
+    pub fn finish(self) -> Result<PeriodicReport, CheckpointRunError> {
+        self.inner.finish()
+    }
+}
+
+impl<C: Send + 'static> PeriodicWorker<C> {
+    pub(crate) fn spawn_with(
+        interval: u64,
+        limit: u64,
+        mut write: impl FnMut(u64, C) -> Result<(), CheckpointRunError> + Send + 'static,
+    ) -> Result<Self, CheckpointRunError> {
         if !(1..=MAX_CHECKPOINT_INTERVAL_TICKS).contains(&interval)
             || !(1..=MAX_PERIODIC_REVISIONS).contains(&limit)
         {
             return Err(CheckpointRunError::InvalidConfig);
         }
-        let (sender, requests) = mpsc::sync_channel::<CheckpointCapture>(1);
+        let (sender, requests) = mpsc::sync_channel::<(u64, C)>(1);
         let (completed, completions) = mpsc::sync_channel(1);
         let worker = thread::Builder::new()
             .name("flare-checkpoint".into())
             .spawn(move || {
-                while let Ok(capture) = requests.recv() {
-                    let tick = capture.tick();
-                    let result = write(capture);
+                while let Ok((tick, capture)) = requests.recv() {
+                    let result = write(tick, capture);
                     let failed = result.is_err();
                     if completed.send(Completion { tick, result }).is_err() || failed {
                         break;
@@ -408,12 +441,7 @@ impl PeriodicCheckpoints {
         if self.pending.take() != Some(completion.tick) {
             return Err(CheckpointRunError::WorkerClosed);
         }
-        completion
-            .result
-            .map_err(|error| CheckpointRunError::RevisionFailed {
-                tick: completion.tick,
-                error,
-            })?;
+        completion.result?;
         self.report.written += 1;
         self.report.last_written_tick = Some(completion.tick);
         Ok(())
@@ -421,7 +449,11 @@ impl PeriodicCheckpoints {
 
     /// Called only at a committed simulation boundary by the host writer.
     /// Never wait for disk, a worker, or for capacity to become available.
-    pub(crate) fn after_tick(&mut self, world: &World) -> Result<(), CheckpointRunError> {
+    pub(crate) fn after_tick(
+        &mut self,
+        tick: u64,
+        capture: impl FnOnce() -> Result<C, CheckpointRunError>,
+    ) -> Result<(), CheckpointRunError> {
         if self.pending.is_some() {
             match self.completions.try_recv() {
                 Ok(completion) => self.accept_completion(completion)?,
@@ -429,7 +461,7 @@ impl PeriodicCheckpoints {
                 Err(TryRecvError::Disconnected) => return Err(CheckpointRunError::WorkerClosed),
             }
         }
-        if world.tick() == 0 || world.tick() % self.interval != 0 {
+        if tick == 0 || tick % self.interval != 0 {
             return Ok(());
         }
         if self.report.submitted >= self.limit {
@@ -440,15 +472,15 @@ impl PeriodicCheckpoints {
             self.report.skipped_busy += 1;
             return Ok(());
         }
-        let capture = world.checkpoint_capture();
+        let capture = capture()?;
         match self
             .sender
             .as_ref()
             .ok_or(CheckpointRunError::WorkerClosed)?
-            .try_send(capture)
+            .try_send((tick, capture))
         {
             Ok(()) => {
-                self.pending = Some(world.tick());
+                self.pending = Some(tick);
                 self.report.submitted += 1;
                 Ok(())
             }
@@ -463,7 +495,7 @@ impl PeriodicCheckpoints {
 
     /// Only call after simulation has stopped. Finish the accepted checkpoint,
     /// report its outcome and join the worker; never enqueue a retry.
-    pub fn finish(mut self) -> Result<PeriodicReport, CheckpointRunError> {
+    pub(crate) fn finish(mut self) -> Result<PeriodicReport, CheckpointRunError> {
         self.sender.take();
         if self
             .worker
@@ -483,7 +515,7 @@ impl PeriodicCheckpoints {
     }
 }
 
-impl Drop for PeriodicCheckpoints {
+impl<C> Drop for PeriodicWorker<C> {
     fn drop(&mut self) {
         // Explicit finish reports errors. Drop is a last-resort non-tick owner cleanup.
         self.sender.take();
@@ -549,14 +581,15 @@ mod tests {
         worker.after_tick(&world).unwrap();
         world.step();
         worker.after_tick(&world).unwrap();
-        assert_eq!(worker.report.submitted, 0);
+        assert_eq!(worker.inner.report.submitted, 0);
         world.step();
         worker.after_tick(&world).unwrap();
         let completion = worker
+            .inner
             .completions
             .recv_timeout(Duration::from_secs(5))
             .unwrap();
-        worker.accept_completion(completion).unwrap();
+        worker.inner.accept_completion(completion).unwrap();
         for _ in 0..4 {
             world.step();
             worker.after_tick(&world).unwrap();
