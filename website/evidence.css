@@ -29,6 +29,16 @@
 .cut-scene[data-stage=gap] .cut-card:first-child{border-color:#ffc4a9;background:#483347}.cut-scene[data-stage=gap] .cut-card:first-child>i{opacity:.8;background:repeating-linear-gradient(135deg,#ffc4a9 0 5px,#884e67 5px 10px)}
 .pause-motion .cut-card,.pause-motion .cut-card>i{transition:none!important}@media(prefers-reduced-motion:reduce){.cut-card,.cut-card>i{transition:none!important}}
 @media(max-width:760px){.cut-scene{grid-template-columns:1fr}.input-cut-story .cut-controls{grid-template-columns:1fr}}
+.restart-story{margin-top:24px}
+.restart-scene{min-width:0;padding:clamp(12px,2.5vw,24px);border:1px solid #ffc4a96b;border-radius:14px;background:radial-gradient(ellipse at 20% 0,#a94e6b39,transparent 74%),#151e30}
+.restart-track{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.restart-node{min-width:0;display:grid;gap:9px;align-content:start;padding:14px 10px;border:1px dashed #9eacc67a;border-radius:9px;background:#192b3c;color:#dce4f1;overflow-wrap:anywhere;transition:background .45s,border-color .45s,transform .45s}
+.restart-node span{font-size:.875rem}.restart-node strong{font-size:1.12rem}
+.restart-scene[data-stage=saved] .restart-node:first-child,.restart-scene[data-stage=restored] .restart-node:nth-child(4),.restart-scene[data-stage=new] .restart-node:last-child{border:1px solid #a9ffe7;background:#19453f;transform:translateY(-3px)}
+.restart-scene:is([data-stage=stopped],[data-stage=restored],[data-stage=new]) .restart-node:nth-child(2),.restart-scene:is([data-stage=stopped],[data-stage=restored],[data-stage=new]) .restart-node:nth-child(3){border-color:#ffc4a9;background:repeating-linear-gradient(135deg,#392a3d 0 8px,#483348 8px 16px)}
+.restart-scene[data-stage=stopped] .restart-node:nth-child(3){border-style:solid;transform:translateY(-3px)}
+.pause-motion .restart-node{transition:none!important}@media(prefers-reduced-motion:reduce){.restart-node{transition:none!important}}
+@media(max-width:760px){.restart-track{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:480px){.restart-track{grid-template-columns:1fr}}
 .pipe-replacement-scene:is([data-stage=first],[data-stage=delta]) .pipe-lane:first-child i::before{opacity:1;transform:translateX(162%)}
 .pipe-replacement-scene:is([data-stage=first],[data-stage=replacement],[data-stage=delta]) .pipe-lane:nth-child(2) i::before{opacity:1;transform:translateX(-162%)}
 .pause-motion .pipe-replacement-scene .pipe-client-unit,.pause-motion .pipe-replacement-scene .pipe-client-orb{transition:none!important}
