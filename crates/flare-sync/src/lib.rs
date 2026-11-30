@@ -249,6 +249,7 @@ struct QueryScratch<'index, 'world> {
     candidates: Vec<(f32, &'world Entity)>,
     nearby: Vec<(f32, &'index SpatialCell)>,
     near_blocks: Vec<(f32, &'index SpatialBlock)>,
+    adaptive: Vec<Candidate>,
 }
 
 /// Reusable temporary buffers bound to one immutable tick index. The owned
@@ -414,6 +415,7 @@ impl<'world> SpatialIndex<'world> {
             candidates,
             nearby,
             near_blocks,
+            ..
         } = scratch;
         // Never carry candidates or visibility decisions across observers.
         // Only capacity survives. Each vector's logical length is bounded
@@ -693,7 +695,14 @@ impl ClientReplica {
             latest.is_some_and(|(_, state)| state.get(id).is_some())
         });
         let (current, force_full) = if let Some(policy) = self.policy {
-            self.schedule_state(current, observer, tick, policy, keyframe_bytes)?
+            self.schedule_state(
+                current,
+                observer,
+                tick,
+                policy,
+                keyframe_bytes,
+                &mut query.scratch.adaptive,
+            )?
         } else {
             if self.usable_baseline(tick).is_none() && full_size(&current) > keyframe_bytes {
                 return Err(KeyframeDeferred);
@@ -752,6 +761,7 @@ impl ClientReplica {
         tick: u64,
         policy: ReplicationPolicy,
         keyframe_bytes: usize,
+        scratch: &mut Vec<Candidate>,
     ) -> Result<(State, bool), KeyframeDeferred> {
         let Some((base_tick, base)) = self
             .acknowledged
@@ -800,12 +810,15 @@ impl ClientReplica {
             &current,
             unconfirmed.map(|_| base),
             &mut self.selected_at,
-            observer,
-            tick,
-            CandidateBudget {
-                used: bytes,
-                limit: policy.delta_bytes,
+            SelectionRequest {
+                observer,
+                tick,
+                budget: CandidateBudget {
+                    used: bytes,
+                    limit: policy.delta_bytes,
+                },
             },
+            scratch,
         );
         Ok((staged, false))
     }
@@ -843,24 +856,46 @@ fn full_size(state: &State) -> usize {
     SNAPSHOT_FRAME_OVERHEAD + state.0.len() * UPSERT_BYTES
 }
 
-struct Candidate<'a> {
+// A candidate names a unique ID-sorted record in this query's current state.
+// Offsets, unlike references, let the bounded vector be reused between peers.
+// MAX_VISIBLE fits u16; adjustments are between -UPSERT_BYTES and UPSERT_BYTES.
+const _: () = assert!(
+    MAX_VISIBLE <= u16::MAX as usize
+        && UPSERT_BYTES <= i16::MAX as usize
+        && REMOVE_BYTES <= UPSERT_BYTES
+);
+#[derive(Clone, Copy)]
+struct Candidate {
     age: u64,
     distance: f32,
-    entity: &'a Entity,
-    cost: isize,
+    index: u16,
+    cost: i16,
 }
 
-fn priority(a: &Candidate<'_>, b: &Candidate<'_>) -> std::cmp::Ordering {
-    // Age dominates distance; the unique ID makes ties deterministic.
+impl Candidate {
+    fn entity<'a>(&self, current: &'a State) -> &'a Entity {
+        &current.0[usize::from(self.index)]
+    }
+}
+
+fn priority(a: &Candidate, b: &Candidate) -> std::cmp::Ordering {
+    // The current state has strictly increasing unique IDs, so an offset
+    // tie-breaker is exactly the previous entity-ID tie-breaker.
     b.age
         .cmp(&a.age)
         .then_with(|| a.distance.total_cmp(&b.distance))
-        .then_with(|| a.entity.id.cmp(&b.entity.id))
+        .then_with(|| a.index.cmp(&b.index))
 }
 
 struct CandidateBudget {
     used: usize,
     limit: usize,
+}
+
+struct SelectionRequest<'a> {
+    observer: &'a Entity,
+    tick: u64,
+    budget: CandidateBudget,
 }
 
 // Preserve the exact chosen IDs while updating a compact sorted buffer once.
@@ -869,19 +904,20 @@ struct CandidateBudget {
 // the same allocation; an unchanged prefix needs no copy.
 fn merge_selected<T: Copy>(
     entries: &mut Vec<T>,
-    selected: &[Candidate<'_>],
+    selected: &[Candidate],
+    current: &State,
     key: impl Fn(&T) -> EntityId,
-    value: impl Fn(&Candidate<'_>) -> T,
+    value: impl Fn(&Candidate) -> T,
 ) {
     if selected.is_empty() {
         return;
     }
-    debug_assert!(selected.windows(2).all(|p| p[0].entity.id < p[1].entity.id));
+    debug_assert!(selected.windows(2).all(|p| p[0].index < p[1].index));
     let old_len = entries.len();
     let mut cursor = 0;
     let mut missing = 0;
     for candidate in selected {
-        let id = candidate.entity.id;
+        let id = candidate.entity(current).id;
         while cursor < old_len && key(&entries[cursor]) < id {
             cursor += 1;
         }
@@ -898,11 +934,12 @@ fn merge_selected<T: Copy>(
     while pending > 0 {
         let candidate = &selected[pending - 1];
         out -= 1;
-        if old > 0 && key(&entries[old - 1]) > candidate.entity.id {
+        let id = candidate.entity(current).id;
+        if old > 0 && key(&entries[old - 1]) > id {
             old -= 1;
             entries[out] = entries[old];
         } else {
-            if old > 0 && key(&entries[old - 1]) == candidate.entity.id {
+            if old > 0 && key(&entries[old - 1]) == id {
                 old -= 1;
             }
             entries[out] = value(candidate);
@@ -915,26 +952,35 @@ fn merge_selected<T: Copy>(
 fn apply_selected(
     staged: &mut State,
     ages: &mut SelectionAges,
-    mut selected: Vec<Candidate<'_>>,
+    selected: &mut [Candidate],
+    current: &State,
     tick: u64,
 ) {
     // Sparse changes are cheaper with the existing keyed update.
     if selected.len() < 16 {
         for candidate in selected {
-            staged.insert(candidate.entity.id, *candidate.entity);
-            ages.mark(candidate.entity.id, tick);
+            let entity = candidate.entity(current);
+            staged.insert(entity.id, *entity);
+            ages.mark(entity.id, tick);
         }
         return;
     }
-    if !selected.windows(2).all(|p| p[0].entity.id < p[1].entity.id) {
-        selected.sort_unstable_by_key(|c| c.entity.id);
+    if !selected.windows(2).all(|p| p[0].index < p[1].index) {
+        selected.sort_unstable_by_key(|c| c.index);
     }
-    merge_selected(&mut staged.0, &selected, |e| e.id, |c| *c.entity);
+    merge_selected(
+        &mut staged.0,
+        selected,
+        current,
+        |e| e.id,
+        |c| *c.entity(current),
+    );
     merge_selected(
         &mut ages.0,
-        &selected,
+        selected,
+        current,
         |pair| pair.0,
-        |c| (c.entity.id, tick),
+        |c| (c.entity(current).id, tick),
     );
 }
 
@@ -946,53 +992,62 @@ fn schedule_candidates(
     // non-own candidate then costs exactly one upsert, no baseline lookup.
     base: Option<&State>,
     selected_at: &mut SelectionAges,
-    observer: &Entity,
-    tick: u64,
-    budget: CandidateBudget,
+    request: SelectionRequest<'_>,
+    candidates: &mut Vec<Candidate>,
 ) {
+    let SelectionRequest {
+        observer,
+        tick,
+        budget,
+    } = request;
     let mut bytes = budget.used;
-    let mut candidates = Vec::new();
+    candidates.clear();
     let mut positive = 0usize;
     // Both the diff and ages are ordered by ID. Advance the age cursor only
     // for changed, non-own records; missing age still means maximum priority.
     let mut ages = selected_at.0.iter().peekable();
-    for_diff(staged, current, |prior, next| {
-        if let Some(entity) = next.filter(|e| e.id != observer.id) {
-            let distance = observer.position.distance_squared(entity.position);
-            while ages.peek().is_some_and(|(id, _)| *id < entity.id) {
-                ages.next();
-            }
-            let age = ages
-                .peek()
-                .filter(|(id, _)| *id == entity.id)
-                .map_or(u64::MAX, |(_, last)| tick.saturating_sub(*last));
-            if prior.is_some() && age < update_interval(entity.kind, distance) {
-                return;
-            }
-            let cost = if let Some(base) = base {
-                let old = base.get(&entity.id);
-                let before = match (prior, old) {
-                    (Some(a), Some(b)) if a == b => 0,
-                    (Some(_), _) => UPSERT_BYTES,
-                    (None, Some(_)) => REMOVE_BYTES,
-                    (None, None) => 0,
+    for_diff_indexed(
+        staged,
+        current,
+        |before, after| before == after,
+        |prior, next| {
+            if let Some((index, entity)) = next.filter(|(_, e)| e.id != observer.id) {
+                let distance = observer.position.distance_squared(entity.position);
+                while ages.peek().is_some_and(|(id, _)| *id < entity.id) {
+                    ages.next();
+                }
+                let age = ages
+                    .peek()
+                    .filter(|(id, _)| *id == entity.id)
+                    .map_or(u64::MAX, |(_, last)| tick.saturating_sub(*last));
+                if prior.is_some() && age < update_interval(entity.kind, distance) {
+                    return;
+                }
+                let cost = if let Some(base) = base {
+                    let old = base.get(&entity.id);
+                    let before = match (prior, old) {
+                        (Some(a), Some(b)) if a == b => 0,
+                        (Some(_), _) => UPSERT_BYTES,
+                        (None, Some(_)) => REMOVE_BYTES,
+                        (None, None) => 0,
+                    };
+                    let after = if old == Some(entity) { 0 } else { UPSERT_BYTES };
+                    after as i16 - before as i16
+                } else {
+                    UPSERT_BYTES as i16
                 };
-                let after = if old == Some(entity) { 0 } else { UPSERT_BYTES };
-                after as isize - before as isize
-            } else {
-                UPSERT_BYTES as isize
-            };
-            if cost > 0 {
-                positive += cost as usize;
+                if cost > 0 {
+                    positive += cost as usize;
+                }
+                candidates.push(Candidate {
+                    age,
+                    distance,
+                    index: u16::try_from(index).expect("bounded visibility offset"),
+                    cost,
+                });
             }
-            candidates.push(Candidate {
-                age,
-                distance,
-                entity,
-                cost,
-            });
-        }
-    });
+        },
+    );
     let remaining = budget.limit - bytes;
     if positive > remaining {
         // Uniform positive adjustments admit exactly the best k candidates;
@@ -1017,7 +1072,7 @@ fn schedule_candidates(
     // reordering only the already-admitted updates cannot change admission.
     candidates.retain(|candidate| {
         let next = bytes
-            .checked_add_signed(candidate.cost)
+            .checked_add_signed(isize::from(candidate.cost))
             .expect("bounded delta adjustment");
         if next <= budget.limit {
             bytes = next;
@@ -1026,7 +1081,9 @@ fn schedule_candidates(
             false
         }
     });
-    apply_selected(staged, selected_at, candidates, tick);
+    apply_selected(staged, selected_at, candidates, current, tick);
+    // No offsets survive their corresponding current state.
+    candidates.clear();
 }
 
 fn delta_size(base: &State, state: &State) -> usize {
@@ -1055,9 +1112,21 @@ fn for_diff_with<'a, 'b>(
     equal: impl Fn(&Entity, &Entity) -> bool,
     mut visit: impl FnMut(Option<&'a Entity>, Option<&'b Entity>),
 ) {
+    for_diff_indexed(base, state, equal, |before, after| {
+        visit(before, after.map(|(_, entity)| entity))
+    });
+}
+
+fn for_diff_indexed<'a, 'b>(
+    base: &'a State,
+    state: &'b State,
+    equal: impl Fn(&Entity, &Entity) -> bool,
+    mut visit: impl FnMut(Option<&'a Entity>, Option<(usize, &'b Entity)>),
+) {
     use std::cmp::Ordering;
     let mut old = base.0.as_slice();
     let mut new = state.0.as_slice();
+    let mut index = 0usize;
     while let (Some((before, old_tail)), Some((after, new_tail))) =
         (old.split_first(), new.split_first())
     {
@@ -1067,23 +1136,25 @@ fn for_diff_with<'a, 'b>(
                 old = old_tail;
             }
             Ordering::Greater => {
-                visit(None, Some(after));
+                visit(None, Some((index, after)));
                 new = new_tail;
+                index += 1;
             }
             Ordering::Equal => {
                 if !equal(before, after) {
-                    visit(Some(before), Some(after));
+                    visit(Some(before), Some((index, after)));
                 }
                 old = old_tail;
                 new = new_tail;
+                index += 1;
             }
         }
     }
     for before in old {
         visit(Some(before), None);
     }
-    for after in new {
-        visit(None, Some(after));
+    for (offset, after) in new.iter().enumerate() {
+        visit(None, Some((index + offset, after)));
     }
 }
 
@@ -1164,13 +1235,14 @@ mod adaptive_selection_tests {
             let mut actual = initial.clone();
             let mut ages = initial_ages.clone();
             let entities: Vec<_> = (1..=count as u64).rev().map(|id| entity(id, 1.0)).collect();
-            let selected: Vec<_> = entities
-                .iter()
-                .map(|e| Candidate {
+            let current: State = entities.iter().map(|e| (e.id, *e)).collect();
+            let mut selected: Vec<_> = (0..count)
+                .rev()
+                .map(|index| Candidate {
                     age: 1,
                     distance: 0.0,
-                    entity: e,
-                    cost: UPSERT_BYTES as isize,
+                    index: index as u16,
+                    cost: UPSERT_BYTES as i16,
                 })
                 .collect();
             let mut expected: BTreeMap<_, _> = initial.iter().map(|(id, e)| (*id, *e)).collect();
@@ -1179,7 +1251,7 @@ mod adaptive_selection_tests {
                 expected.insert(e.id, *e);
                 expected_ages.insert(e.id, 20);
             }
-            apply_selected(&mut actual, &mut ages, selected, 20);
+            apply_selected(&mut actual, &mut ages, &mut selected, &current, 20);
             assert_eq!(
                 actual
                     .iter()
@@ -1194,18 +1266,18 @@ mod adaptive_selection_tests {
         }
         // All updates into an empty buffer, including the final capacity.
         let entities: Vec<_> = (1..=512u64).map(|id| entity(id, 1.0)).collect();
-        let selected: Vec<_> = entities
-            .iter()
-            .map(|e| Candidate {
+        let current: State = entities.iter().map(|e| (e.id, *e)).collect();
+        let mut selected: Vec<_> = (0..MAX_VISIBLE)
+            .map(|index| Candidate {
                 age: 1,
                 distance: 0.0,
-                entity: e,
+                index: index as u16,
                 cost: 0,
             })
             .collect();
         let mut actual = State::default();
         let mut ages = SelectionAges::default();
-        apply_selected(&mut actual, &mut ages, selected, 20);
+        apply_selected(&mut actual, &mut ages, &mut selected, &current, 20);
         assert_eq!(actual.0, entities);
         assert_eq!(ages.0.len(), MAX_VISIBLE);
     }
@@ -1435,9 +1507,12 @@ mod adaptive_selection_tests {
             current,
             Some(base),
             &mut actual_ages,
-            observer,
-            tick,
-            CandidateBudget { used, limit },
+            SelectionRequest {
+                observer,
+                tick,
+                budget: CandidateBudget { used, limit },
+            },
+            &mut Vec::new(),
         );
         reference(
             &mut expected,
@@ -1482,9 +1557,12 @@ mod adaptive_selection_tests {
                 &current,
                 None,
                 &mut fast_ages,
-                &observer,
-                10,
-                CandidateBudget { used, limit },
+                SelectionRequest {
+                    observer: &observer,
+                    tick: 10,
+                    budget: CandidateBudget { used, limit },
+                },
+                &mut Vec::new(),
             );
             assert_eq!(fast, actual);
             assert_eq!(fast_ages.to_map(), updated);
@@ -1496,6 +1574,121 @@ mod adaptive_selection_tests {
             assert_eq!(chosen, (2..2 + slots as u64).collect::<Vec<_>>());
             assert_eq!(updated.values().filter(|&&t| t == 10).count(), slots);
         }
+    }
+
+    #[test]
+    fn compact_adaptive_scratch_reuses_capacity_for_different_current_states() {
+        #[cfg(target_arch = "x86_64")]
+        assert_eq!(std::mem::size_of::<Candidate>(), 16);
+        let observer = entity(1, 0.0);
+        let mut scratch = Vec::new();
+        let mut warm = None;
+        for (round, count) in [MAX_VISIBLE - 1, 0, 32, MAX_VISIBLE - 1]
+            .into_iter()
+            .enumerate()
+        {
+            let offset = (round as u64 + 1) * 10_000;
+            let base: State = std::iter::once(observer)
+                .chain((0..count).map(|i| entity(offset + i as u64 * 17, 0.0)))
+                .map(|e| (e.id, e))
+                .collect();
+            let mut current = base.clone();
+            for e in &mut current.0 {
+                if e.id != observer.id {
+                    e.position.x = 1.0;
+                }
+            }
+            let ages: BTreeMap<_, _> = base.keys().map(|id| (*id, 1)).collect();
+            let limit = SNAPSHOT_FRAME_OVERHEAD + 40 * UPSERT_BYTES;
+            let (expected, expected_ages) =
+                parity(&base, &current, &base, &ages, &observer, 10, limit);
+            let mut actual = base.clone();
+            let mut actual_ages = SelectionAges::from_map(&ages);
+            schedule_candidates(
+                &mut actual,
+                &current,
+                None,
+                &mut actual_ages,
+                SelectionRequest {
+                    observer: &observer,
+                    tick: 10,
+                    budget: CandidateBudget {
+                        used: SNAPSHOT_FRAME_OVERHEAD,
+                        limit,
+                    },
+                },
+                &mut scratch,
+            );
+            assert_eq!(actual, expected);
+            assert_eq!(actual_ages.to_map(), expected_ages);
+            assert!(scratch.is_empty());
+            if let Some(capacity) = warm {
+                assert_eq!(scratch.capacity(), capacity);
+            } else {
+                assert!(scratch.capacity() >= MAX_VISIBLE - 1);
+                warm = Some(scratch.capacity());
+            }
+        }
+    }
+
+    #[test]
+    fn indexed_diff_preserves_offsets_across_unchanged_records_and_both_tails() {
+        let old: State = [
+            entity(1, 0.0),
+            entity(3, 0.0),
+            entity(4, 0.0),
+            entity(8, 0.0),
+        ]
+        .into_iter()
+        .map(|e| (e.id, e))
+        .collect();
+        let new: State = [
+            entity(2, 0.0),
+            entity(3, 0.0),
+            entity(4, 1.0),
+            entity(6, 0.0),
+            entity(9, 0.0),
+            entity(10, 0.0),
+        ]
+        .into_iter()
+        .map(|e| (e.id, e))
+        .collect();
+        let mut actual = Vec::new();
+        for_diff_indexed(
+            &old,
+            &new,
+            |a, b| a == b,
+            |before, after| {
+                let index = after.map(|(i, e)| {
+                    assert_eq!(new.0[i], *e);
+                    (i, e.id.0)
+                });
+                actual.push((before.map(|e| e.id.0), index));
+            },
+        );
+        assert_eq!(
+            actual,
+            [
+                (Some(1), None),
+                (None, Some((0, 2))),
+                (Some(4), Some((2, 4))),
+                (None, Some((3, 6))),
+                (Some(8), None),
+                (None, Some((4, 9))),
+                (None, Some((5, 10))),
+            ]
+        );
+        let mut removed = Vec::new();
+        for_diff_indexed(
+            &new,
+            &State::default(),
+            |a, b| a == b,
+            |before, after| {
+                assert!(after.is_none());
+                removed.push(before.unwrap().id.0);
+            },
+        );
+        assert_eq!(removed, [2, 3, 4, 6, 9, 10]);
     }
 
     #[test]
@@ -1653,9 +1846,12 @@ mod adaptive_selection_tests {
                     &current_state,
                     None,
                     &mut actual_ages,
-                    &observer,
-                    tick,
-                    CandidateBudget { used, limit },
+                    SelectionRequest {
+                        observer: &observer,
+                        tick,
+                        budget: CandidateBudget { used, limit },
+                    },
+                    &mut Vec::new(),
                 );
                 assert_eq!(actual, expected);
                 assert_eq!(actual_ages.to_map(), expected_ages);
