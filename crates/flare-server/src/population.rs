@@ -258,6 +258,26 @@ impl PeriodicPopulationCheckpoints {
         })
     }
 
+    /// Measure only the typed copy when the bounded worker actually requests
+    /// one. Disk work and encoding still execute on the worker.
+    pub(crate) fn after_tick_profiled(
+        &mut self,
+        host: &Host,
+        copy: &mut crate::soak::Histogram,
+    ) -> Result<(), CheckpointRunError> {
+        if host.population_scope() != Some(self.scope) {
+            return Err(CheckpointRunError::InvalidConfig);
+        }
+        self.inner.after_tick(host.world().tick(), || {
+            let start = std::time::Instant::now();
+            let result = host
+                .population_capture(self.scope)
+                .map_err(CheckpointRunError::PopulationCapture);
+            copy.record(start.elapsed());
+            result
+        })
+    }
+
     pub fn finish(self) -> Result<PeriodicReport, CheckpointRunError> {
         self.inner.finish()
     }

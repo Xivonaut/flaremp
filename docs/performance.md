@@ -1429,3 +1429,57 @@ All 128 clients observed views, zero missing baselines, queue backpressure or st
 Linux x86_64 shared host, Rust 1.85.1 release / Node 24.22.3. Five separate full-capacity original runs (128 characters, 9,872 non-player records). Each captures at tick 4 with 43 active, 43 suspended and 42 offline characters; source advances to tick 6, creates an incomplete pending fixture and is stopped once by its own supervisor. A fresh process restores only tick 4, verifies exact positions and dimensions, creates 128 fresh full views at tick 5, commits 128 new inputs at tick 6 and writes a fresh recovered manual file after shutdown. All 9,872 non-player records remain identical aside from the fenced vehicle generation; source and pending bytes remain exact. Two unpersisted source ticks and one queued input per active client intentionally not recovered.
 
 Each saved and recovered file was 329,932 bytes; the source SHA-256 was identical in all five runs (`39f329ba5feae606fe34522af0ff78eed5958dfca8fb6fc8074024101b588259`, observation not signature). Whole-run unpaced times 141.337, 94.164, 118.342, 94.260 and 90.924 ms, median 94.260 ms. Includes fixture preparation, native process startups, file publication/sync, hard stop, validation and recovery, not production downtime, actual disk-loss crash, or a recovery percentile/guarantee. No new sustained capacity or physical network measurements. Separate full-capacity virtual impairment repeated 128/128 convergence per layout, virtual accepted-view P99 133.333 ms, zero baseline misses or pressure.
+
+## Moving population checkpoint phase profile (ADR-135)
+
+2026-11-30, shared Linux x86_64 host, Rust 1.85.1 release. `paced_profile -- 600 1024 --fixed-input --oscillating --population-checkpoints --phases`: 128 original clients, 10,000 entities, 30 Hz, combined background capture every 30 ticks, no aggregate/keyframe cap. Fixed histograms report upper bounds rounded up to 100 µs.
+
+| Metric | Distributed | Clustered |
+|---|---:|---:|
+| Tick work P50/P95/P99 (ms, upper bounds) | 1.0 / 2.3 / 9.4 | 6.5 / 8.9 / 14.2 |
+| Work max (ms), ticks ≥25 ms, overruns | 15.273, 0, 0 | 29.093, 1, 0 |
+| Worst complete 300-tick P99 bound (ms) | 9.6 | 16.1 |
+| Local applied-view delay P50/P95/P99 (ms, bounds) | 1.6 / 2.8 / 7.9 | 4.4 / 8.2 / 11.3 |
+| Applied / matched latency samples | 76,695 / 76,695 | 76,790 / 76,790 |
+| Encoded upstream / observed downstream bytes | 3,069,984 / 4,563,515 | 3,071,808 / 74,049,417 |
+| Observed downstream MiB/s (derived) | 0.218 | 3.536 |
+| Offered / submitted / host-accepted / applied inputs | 76,800 / 76,800 / 76,800 / 68,015 | 76,800 / 76,800 / 76,672 / 71,230 |
+| Checkpoint hook P50/P95/P99 bound (ms, all 600 ticks) | 0.1 / 0.1 / 0.2 | 0.1 / 0.1 / 0.3 |
+| Actual typed-copy P50/P95/P99 bound (ms, 20 samples) | 0.1 / 0.3 / 0.8 | 0.2 / 0.4 / 1.2 |
+| Hook max / typed-copy max (ms) | 6.181 / 0.706 | 1.172 / 1.142 |
+| Written/verified / busy+limit skips | 20 / 20 / 0 | 20 / 20 / 0 |
+| Total checkpoint bytes | 6,598,640 | 6,598,640 |
+| Final roster exact comparison / same-tick client positions | yes / 23 | yes / 118 |
+| Fresh readmission full views | 128 | 128 |
+| Latest catalog read + decode + host restore (ms, single sample) | 16.643 | 15.863 |
+| Elapsed scheduler (ms) | 19,967 | 19,973 |
+
+All 128 clients observed a view, zero missing/stale views or queue backpressure, all 40 revisions validated, latest tick 600 in both layouts. Position comparison uses only locally observed snapshots from the exact saved tick; shutdown may close before the last queued frame is consumed. Two hook/copy histograms overlap unattributed work and are not additive; the hook maximum may include scheduling delay. Whole-child peak RSS 76,912 KiB across the sequential pair including host, synthetic clients, worker and post-run verification, measured via Linux child rusage. No RSS trend, disk-completion latency, causal overhead comparison, actual network throughput or RTT. Dense work exceeded 25 ms once but stayed within scheduler deadlines; earlier repeats missed targets. This finite combined profile does not establish 72-hour soak/performance or production recovery acceptance.
+
+### Longer capped moving population repeat
+
+Same shared host and tested code with `paced_profile -- 1800 1024 --output-budget 262144 --keyframe-budget 128370 --fixed-input --oscillating --population-checkpoints --phases` (about one real minute per layout), 60 revisions of 329,932 bytes/each layout.
+
+| Metric | Distributed | Clustered |
+|---|---:|---:|
+| Work P50/P95/P99 bound (ms) | 1.0 / 2.3 / 20.3 | 6.4 / 9.1 / 15.4 |
+| Maximum work (ms), ticks ≥25 ms, overruns | 55.503, 14, 6 | 70.891, 7, 4 |
+| Worst 300-tick P99 bound (ms), failed windows/6 | 30.3, 2 | 26.8, 1 |
+| Local applied-view P50/P95/P99 bound (ms) | 1.6 / 3.0 / 20.2 | 4.3 / 8.0 / 11.4 |
+| Applied views / matched delays | 230,272 / 230,272 | 229,640 / 229,640 |
+| Encoded upstream / observed downstream bytes | 9,213,952 / 14,260,539 | 9,203,840 / 228,512,046 |
+| Observed downstream MiB/s (derived) | 0.226 | 3.619 |
+| Offered/submitted/host-accepted/applied inputs | 230,400/230,400/230,400/228,497 | 230,400/230,400/230,400/229,185 |
+| Peak aggregate / keyframe bytes per tick | 35,986 / 35,986 | 236,745 / 128,370 |
+| Aggregate / keyframe deferrals | 0 / 0 | 0 / 756 |
+| Maximum first view tick / delivery gap / final age | 1 / 1 / 1 | 13 / 1 / 1 |
+| Hook P50/P95/P99 bound (ms) | 0.1 / 0.1 / 0.3 | 0.1 / 0.1 / 0.4 |
+| Actual copy P50/P95/P99 bound (ms, 60 samples) | 0.2 / 1.0 / 2.4 | 0.3 / 0.7 / 1.3 |
+| Hook max / copy max (ms) | 4.572 / 2.342 | 1.305 / 1.289 |
+| Written/verified / skips | 60 / 60 / 0 | 60 / 60 / 0 |
+| Final roster parity / same-tick client positions | yes / 0 | yes / 124 |
+| Fresh recovered full views | 128 | 128 |
+| Latest read/decode/restore (ms, single sample) | 17.636 | 20.556 |
+| Scheduler elapsed (ms) | 60,234 | 60,209 |
+
+Both 128/128 views observed, zero missing baselines/stale views/backpressure, final captured tick 1800, all 120 files verified. Whole pair peak child RSS 77,248 KiB. All budget peaks respected; the dense cap defers initial full views. Both overall P99 bounds meet target but three complete windows fail and ten deadline overruns occur. Slow distributed work was largely in index/replication wall-clock phases (e.g. tick 76: 26.713/25.265 ms); dense slow work primarily replication (tick 831: 50.076 ms). Do not infer CPU or storage causality from elapsed phase attribution or compare the two runs as controlled overhead experiments. Separate full-capacity virtual 5% loss/0–250 ms jitter regression again converged 128/128 both layouts, virtual P99 133.333 ms, zero missing baselines/pressure. Stable 30 Hz/72-hour acceptance and physical network tests remain open.

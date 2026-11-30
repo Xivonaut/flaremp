@@ -1,23 +1,47 @@
 //! Wall-clock paced original local fixture. No listener or external networking.
-use flare_core::{AccountId, CharacterId, ConnectionId, EntityId, Vec3, MAX_ENTITIES, MAX_PLAYERS};
+use flare_core::{
+    AccountId, CharacterId, CheckpointCapture, ConnectionId, EntityId, PopulationCheckpoint, Vec3,
+    MAX_ENTITIES, MAX_PLAYERS,
+};
 use flare_protocol::{decode_snapshot, encode_client};
 use flare_server::{
     checkpoint::PeriodicCheckpoints,
+    population::{
+        read_latest_population_checkpoint, read_population_checkpoint,
+        PeriodicPopulationCheckpoints,
+    },
     soak::{
         fixture_movement, tick_start_clock, Bound, DeadlineSummary, FixtureInputClock, Histogram,
         PhaseTimingSummary, TickStartReader, TimingSummary, ViewLatencySummary, WorkWindow,
         WORK_WINDOW_TICKS,
     },
-    Command, FrameError, Host, LocalClient, PacedProfile, RunReport, MAX_SOAK_TICKS,
-    OUTPUT_CAPACITY,
+    Command, FrameError, Host, LocalClient, PacedProfile, PopulationPhaseProfile, RunReport,
+    MAX_SOAK_TICKS, OUTPUT_CAPACITY,
 };
 use flare_sync::{ApplyStatus, ClientView, ReplicationPolicy, MAX_FULL_FRAME_BYTES};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const MAX_RUN_TICKS: usize = 3_600;
+const POPULATION_INTERVAL: u64 = 30;
+const POPULATION_SCOPE: u64 = 42;
+
+struct PopulationTemp {
+    path: PathBuf,
+    ticks: u64,
+}
+impl Drop for PopulationTemp {
+    fn drop(&mut self) {
+        for tick in (POPULATION_INTERVAL..=self.ticks).step_by(POPULATION_INTERVAL as usize) {
+            for suffix in [".flwc", ".flwc.pending"] {
+                let _ = std::fs::remove_file(self.path.join(format!("tick-{tick:020}{suffix}")));
+            }
+        }
+        let _ = std::fs::remove_dir(&self.path);
+    }
+}
 
 struct Client {
     endpoint: LocalClient,
@@ -26,6 +50,7 @@ struct Client {
     view: ClientView,
     last_input_tick: u64,
     last_applied_input: u64,
+    checkpoint_view: Option<(u64, Vec3)>,
 }
 
 #[derive(Default)]
@@ -59,6 +84,8 @@ struct Observed {
     max_final_displacement_squared: f32,
     sampled_entities: u64,
     max_view_entities: usize,
+    population: bool,
+    checkpoint_views: Vec<Option<(u64, Vec3)>>,
 }
 
 fn submit(client: &LocalClient, message: Command, observed: &mut Observed) {
@@ -153,6 +180,9 @@ fn consume(
                         observed.max_displacement_squared = observed
                             .max_displacement_squared
                             .max(client.initial_position.distance_squared(own.position));
+                        if observed.population && snapshot.tick % POPULATION_INTERVAL == 0 {
+                            client.checkpoint_view = Some((snapshot.tick, own.position));
+                        }
                         observed.sampled_entities += view.len() as u64;
                         observed.max_view_entities = observed.max_view_entities.max(view.len());
                         observed.applied += 1;
@@ -213,6 +243,12 @@ fn consume(
         .iter()
         .map(|client| client.view.latest_tick().unwrap_or(0))
         .collect();
+    if observed.population {
+        observed.checkpoint_views = clients
+            .iter()
+            .map(|client| client.checkpoint_view)
+            .collect();
+    }
     observed.applied_input_min = clients.iter().map(|c| c.last_applied_input).min().unwrap();
     observed.applied_input_max = clients.iter().map(|c| c.last_applied_input).max().unwrap();
     observed.max_final_displacement_squared = clients
@@ -422,6 +458,7 @@ enum Profile {
     Exact(PacedProfile),
     Summary(RunReport, Box<TimingSummary>),
     Phases(RunReport, Box<PhaseTimingSummary>),
+    Population(Box<PopulationPhaseProfile>),
 }
 
 #[derive(Clone, Copy)]
@@ -430,6 +467,7 @@ struct ProfileMode {
     phase_summary: bool,
     fixed_input: bool,
     oscillating: bool,
+    population: bool,
 }
 
 fn run(
@@ -447,6 +485,9 @@ fn run(
         "distributed"
     };
     let mut host = policy.map_or_else(Host::default, Host::with_replication_policy);
+    if mode.population {
+        host = host.with_population_scope(POPULATION_SCOPE).unwrap();
+    }
     if let Some(bytes) = output_budget {
         host = host
             .with_output_budget(bytes)
@@ -461,6 +502,7 @@ fn run(
     let mut observed = Observed {
         fixed_input: mode.fixed_input,
         oscillating: mode.oscillating,
+        population: mode.population,
         ..Observed::default()
     };
     let mut input_clock = mode
@@ -498,6 +540,7 @@ fn run(
             view: ClientView::default(),
             last_input_tick: 1,
             last_applied_input: 0,
+            checkpoint_view: None,
         });
     }
     for i in MAX_PLAYERS..MAX_ENTITIES {
@@ -508,6 +551,26 @@ fn run(
         let directory = root.join(layout);
         std::fs::create_dir(&directory).expect("new private layout directory");
         PeriodicCheckpoints::start(directory, 30, 120).unwrap()
+    });
+    let population_temp = mode.population.then(|| {
+        let path = std::env::temp_dir().join(format!(
+            "flare-paced-population-{}-{layout}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&path).expect("new private population fixture directory");
+        PopulationTemp {
+            path,
+            ticks: ticks as u64,
+        }
+    });
+    let population_worker = population_temp.as_ref().map(|temp| {
+        PeriodicPopulationCheckpoints::start(
+            temp.path.clone(),
+            POPULATION_SCOPE,
+            POPULATION_INTERVAL,
+            ticks as u64 / POPULATION_INTERVAL,
+        )
+        .unwrap()
     });
     let done = AtomicBool::new(false);
     let (mut clock, reader) = if mode.summary {
@@ -531,7 +594,15 @@ fn run(
             )
         });
         let stop = AtomicBool::new(false);
-        let result = if mode.phase_summary {
+        let result = if let Some(worker) = population_worker {
+            host.run_phase_summary_with_population_checkpoints(
+                &stop,
+                ticks as u64,
+                clock.take().expect("summary clock"),
+                worker,
+            )
+            .map(|profile| Profile::Population(Box::new(profile)))
+        } else if mode.phase_summary {
             host.run_phase_summary_with_view_clock(
                 &stop,
                 ticks as u64,
@@ -554,6 +625,18 @@ fn run(
         done.store(true, Ordering::Release);
         (result.unwrap(), consumer.join().unwrap())
     });
+    let profile = match profile {
+        Profile::Population(profile) => {
+            verify_population(
+                &host,
+                &observed,
+                &profile,
+                population_temp.as_ref().unwrap(),
+            );
+            Profile::Phases(profile.run, Box::new(profile.timing))
+        }
+        other => other,
+    };
     match profile {
         Profile::Exact(profile) => {
             assert!(output_budget.is_none_or(|cap| profile.run.max_snapshot_bytes <= cap));
@@ -604,7 +687,111 @@ fn run(
                     sample.phases.commands.as_micros(),sample.phases.simulation.as_micros(),sample.phases.spatial_index.as_micros(),sample.phases.replication.as_micros(),sample.unattributed.as_micros());
             }
         }
+        Profile::Population(_) => unreachable!("population evidence already handled"),
     }
+}
+
+fn verify_population(
+    host: &Host,
+    observed: &Observed,
+    profile: &PopulationPhaseProfile,
+    temp: &PopulationTemp,
+) {
+    let persisted = profile.checkpoints;
+    assert_eq!(persisted.submitted, persisted.written);
+    assert_eq!(profile.checkpoint_hook.count(), profile.run.ticks);
+    assert_eq!(profile.capture_copy.count(), persisted.submitted);
+    assert_eq!(
+        persisted.written + persisted.skipped_busy + persisted.skipped_limit,
+        temp.ticks / POPULATION_INTERVAL
+    );
+    assert!(persisted.written > 0);
+    assert!(profile.run.movement_applied > 0);
+    assert_eq!(host.unclaimed_character_count(), MAX_PLAYERS);
+    let final_capture = host
+        .capture_population_checkpoint(POPULATION_SCOPE)
+        .unwrap();
+    let final_world = CheckpointCapture::decode(final_capture.world_bytes()).unwrap();
+    let mut verified = 0;
+    let mut total_bytes = 0;
+    for tick in (POPULATION_INTERVAL..=temp.ticks).step_by(POPULATION_INTERVAL as usize) {
+        let path = temp.path.join(format!("tick-{tick:020}.flwc"));
+        if !path.exists() {
+            continue;
+        }
+        let bytes = read_population_checkpoint(&path, POPULATION_SCOPE).unwrap();
+        let capture = PopulationCheckpoint::decode(&bytes, POPULATION_SCOPE).unwrap();
+        assert_eq!(capture.tick(), tick);
+        assert_eq!(capture.characters().len(), MAX_PLAYERS);
+        for (index, r) in capture.characters().iter().enumerate() {
+            assert_eq!(
+                (r.account, r.character, r.dimension),
+                (
+                    AccountId(index as u64 + 1),
+                    CharacterId(index as u64 + 1),
+                    0
+                )
+            );
+        }
+        let world = CheckpointCapture::decode(capture.world_bytes()).unwrap();
+        assert_eq!(world.high_water(), final_world.high_water());
+        assert!(world.entities().eq(final_world.entities()));
+        verified += 1;
+        total_bytes += bytes.len();
+    }
+    assert_eq!(verified, persisted.written);
+    let started = Instant::now();
+    let latest = read_latest_population_checkpoint(&temp.path, POPULATION_SCOPE).unwrap();
+    assert_eq!(Some(latest.tick), persisted.last_written_tick);
+    assert_eq!(latest.pending_count, 0);
+    let capture = PopulationCheckpoint::decode(&latest.bytes, POPULATION_SCOPE).unwrap();
+    assert_eq!(capture.characters().len(), MAX_PLAYERS);
+    let final_match = latest.tick == host.world().tick();
+    if final_match {
+        assert_eq!(capture.characters(), final_capture.characters());
+    }
+    let mut matching_view_samples = 0;
+    assert_eq!(observed.checkpoint_views.len(), MAX_PLAYERS);
+    for (r, view) in capture.characters().iter().zip(&observed.checkpoint_views) {
+        if let Some((tick, position)) = view {
+            if *tick == latest.tick {
+                assert_eq!(r.position, *position);
+                matching_view_samples += 1;
+            }
+        }
+    }
+    let mut restored = Host::from_population_checkpoint(&latest.bytes, POPULATION_SCOPE).unwrap();
+    let restore_us = started.elapsed().as_micros();
+    let clients: Vec<_> = capture
+        .characters()
+        .iter()
+        .map(|r| {
+            let client = restored
+                .admit_saved_fixture(r.account, ConnectionId(r.account.0 + 1000), r.character)
+                .unwrap();
+            let session = restored.world().session(client.session()).unwrap();
+            assert!(session.entity.0 > final_world.high_water());
+            assert_eq!(session.last_applied_input, 0);
+            let entity = restored.world().entities()[&session.entity];
+            assert_eq!(
+                (entity.position, entity.dimension),
+                (r.position, r.dimension)
+            );
+            client
+        })
+        .collect();
+    let full = restored.tick_once().unwrap();
+    assert_eq!((full.sent, full.backpressure), (MAX_PLAYERS, 0));
+    for client in clients {
+        let view = client.try_receive().unwrap();
+        assert_eq!(
+            (view.tick, view.baseline, view.last_input),
+            (latest.tick + 1, None, 0)
+        );
+    }
+    println!("population_persistence submitted={} written={} skipped_busy={} skipped_limit={} verified={} total_checkpoint_bytes={} latest_tick={} final_tick={} final_roster_comparison={} matching_client_view_samples={} fresh_views={} restore_us={restore_us}", persisted.submitted, persisted.written, persisted.skipped_busy, persisted.skipped_limit, verified, total_bytes, latest.tick, host.world().tick(), final_match, matching_view_samples, full.sent);
+    print_histogram("population_checkpoint_hook", &profile.checkpoint_hook);
+    print_histogram("population_capture_copy", &profile.capture_copy);
 }
 
 fn report_summary(
@@ -696,6 +883,22 @@ fn main() {
         assert!(fixed_input, "oscillating motion requires fixed input");
         third = args.next();
     }
+    let population = third
+        .as_deref()
+        .is_some_and(|v| v == "--population-checkpoints");
+    if population {
+        third = args.next();
+        assert!(
+            fixed_input
+                && oscillating
+                && (POPULATION_INTERVAL as usize..=MAX_RUN_TICKS).contains(&ticks),
+            "population profile requires fixed oscillating inputs and 30..=3600 ticks"
+        );
+        assert!(
+            third.as_deref().is_some_and(|v| v == "--phases"),
+            "population profile requires --phases"
+        );
+    }
     let phase_summary = third.as_deref().is_some_and(|v| v == "--phases");
     let summary = phase_summary || third.as_deref().is_some_and(|v| v == "--summary");
     let root = if summary {
@@ -715,12 +918,13 @@ fn main() {
     if let Some(root) = &root {
         assert!(root.is_dir(), "existing private checkpoint root required");
     }
-    println!("paced original fixture; one concurrent local consumer, no network; budget={:?}, output_budget={output_budget:?}, keyframe_budget={keyframe_budget:?}, fixed_input={fixed_input}, checkpoints={}, phase_summary={phase_summary}", policy.map(ReplicationPolicy::delta_bytes), root.is_some());
+    println!("paced original fixture; one concurrent local consumer, no network; budget={:?}, output_budget={output_budget:?}, keyframe_budget={keyframe_budget:?}, fixed_input={fixed_input}, checkpoints={}, population_checkpoints={population}, phase_summary={phase_summary}", policy.map(ReplicationPolicy::delta_bytes), root.is_some() || population);
     let mode = ProfileMode {
         summary,
         phase_summary,
         fixed_input,
         oscillating,
+        population,
     };
     run(
         false,

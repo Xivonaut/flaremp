@@ -90,6 +90,16 @@ The first process admits fixed original identities, commits four movements, then
 
 The replacement reads only the validated latest published tick 4; all old player sessions, queued inputs and lease owners are absent. It verifies every non-player saved record, reconstructs fresh sessions/entities above the saved high-water from exact trusted account/character matches, emits a full view with sequence zero for every participant at tick 5, commits one independently chosen new movement per participant at tick 6, then shuts down and publishes a distinct recovered manual `.flwc`. The supervisor validates the exact saved and recovered character records (saved x unchanged, new y movement only), non-player parity except the fenced vehicle generation, and unchanged source and pending bytes. Original ticks 5–6 are intentionally lost, not replayed. A corrupt newest publication, mismatched count, existing output or unsupported arguments fail closed; no fallback to an older revision. This is a supervised deterministic unpaced local test, not zero-data-loss, a crash-safe account database, automatic external restart, or proof of real-world recovery time.
 
+### Moving population persistence profile (ADR-135)
+
+```sh
+cargo run --locked --release -p flare-server --example paced_profile -- 600 1024 --fixed-input --oscillating --population-checkpoints --phases
+```
+
+The population-specific phase summary accepts 30–3,600 ticks and requires fixed oscillating input and phase mode. It starts a scoped host, reuses the exact existing 128/10,000 distributed and clustered moving fixtures, validates received encoded views, and creates only a newly owned temporary directory per layout. The worker is limited to one outstanding capture, every 30 ticks, at most 120 accepted publications; due and skipped counts are explicit. All tick work, phase and local applied-view delay statistics use fixed histograms. The extra hook histogram covers every tick; the copy histogram covers only actual typed captures, not busy/limit skips. Both are subsets of tick work and overlap unattributed time. The worker encodes and publishes off-thread; elapsed run metrics exclude final worker drain. No disk completion timestamp or I/O attribution claimed.
+
+After shutdown, validate all published scoped files and their saved internal tick, original roster identities and unchanged non-player records. Compare latest to final retained roster only when the tick matches; compare exact positions against same-tick locally accepted client views only where available, reporting coverage even if zero. Explicitly recover latest, verify all 128 matching admissions above saved high-water and fresh full views, outside timing. No assumption that the last publication was the final tick, no automatic retry or fallback. This is local finite load evidence, not a database/physical-network/soak guarantee.
+
 ## Compare saved revisions before recovery
 
 Use two explicitly selected trusted files from a stopped history:

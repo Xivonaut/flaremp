@@ -246,6 +246,17 @@ pub struct PacedProfile {
     pub checkpoints: Option<checkpoint::PeriodicReport>,
 }
 
+/// Opt-in bounded histogram evidence for the paced population worker.
+/// The hook/copy histograms are subsets of total work (not additive phases).
+#[derive(Debug)]
+pub struct PopulationPhaseProfile {
+    pub run: RunReport,
+    pub timing: soak::PhaseTimingSummary,
+    pub checkpoints: checkpoint::PeriodicReport,
+    pub checkpoint_hook: soak::Histogram,
+    pub capture_copy: soak::Histogram,
+}
+
 /// Monotonic relative deadlines with an integer remainder: 30 periods = 1 second.
 #[derive(Default)]
 struct TickSchedule {
@@ -808,6 +819,47 @@ impl Host {
             run: run?,
             samples,
             checkpoints: Some(persisted?),
+        })
+    }
+
+    /// Fixed-memory timing and view correlation while committed population
+    /// captures are submitted to the existing nonblocking periodic worker.
+    /// Final worker drain is outside tick and elapsed measurements.
+    pub fn run_phase_summary_with_population_checkpoints(
+        &mut self,
+        stop: &AtomicBool,
+        tick_limit: u64,
+        mut clock: soak::TickStartRecorder,
+        mut checkpoints: population::PeriodicPopulationCheckpoints,
+    ) -> Result<PopulationPhaseProfile, checkpoint::CheckpointRunError> {
+        if !(1..=MAX_PROFILE_TICKS).contains(&tick_limit) {
+            return Err(HostError::InvalidProfileLimit.into());
+        }
+        if self.population_scope() != Some(checkpoints.scope()) {
+            return Err(checkpoint::CheckpointRunError::InvalidConfig);
+        }
+        let mut timing = soak::PhaseTimingSummary::default();
+        let mut checkpoint_hook = soak::Histogram::default();
+        let mut capture_copy = soak::Histogram::default();
+        let run = self.run_inner::<true, _>(
+            stop,
+            tick_limit,
+            Some(&mut clock),
+            |host| {
+                let start = Instant::now();
+                let result = checkpoints.after_tick_profiled(host, &mut capture_copy);
+                checkpoint_hook.record(start.elapsed());
+                result
+            },
+            |sample, phases| timing.record(sample, phases),
+        );
+        let persisted = checkpoints.finish();
+        Ok(PopulationPhaseProfile {
+            run: run?,
+            timing,
+            checkpoints: persisted?,
+            checkpoint_hook,
+            capture_copy,
         })
     }
 

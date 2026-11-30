@@ -429,6 +429,109 @@ fn paced_population_worker_publishes_and_latest_restore_is_scoped_and_fail_close
 }
 
 #[test]
+fn population_phase_summary_counts_actual_copies_and_correlates_view_clock() {
+    let dir = Temp::new();
+    let mut host = Host::default().with_population_scope(17).unwrap();
+    let client = host
+        .admit_fixture(
+            AccountId(1),
+            ConnectionId(1),
+            CharacterId(1),
+            2,
+            Vec3::default(),
+        )
+        .unwrap();
+    client
+        .try_submit(Command::Input(Input {
+            sequence: 1,
+            x: 1.0,
+            y: 0.0,
+        }))
+        .unwrap();
+    let worker = PeriodicPopulationCheckpoints::start(dir.0.clone(), 17, 1, 1).unwrap();
+    let (clock, reader) = flare_server::soak::tick_start_clock();
+    let profile = host
+        .run_phase_summary_with_population_checkpoints(&AtomicBool::new(false), 3, clock, worker)
+        .unwrap();
+    assert_eq!(profile.run.ticks, 3);
+    assert_eq!(profile.run.movement_applied, 1);
+    assert_eq!(profile.timing.timing.work.count(), 3);
+    assert_eq!(
+        profile.timing.timing.work.max(),
+        Some(profile.run.max_tick_time)
+    );
+    assert_eq!(profile.timing.replication.count(), 3);
+    assert_eq!(profile.checkpoint_hook.count(), 3);
+    assert_eq!(profile.capture_copy.count(), 1);
+    assert_eq!(profile.checkpoints.written, 1);
+    assert_eq!(profile.checkpoints.submitted, 1);
+    assert_eq!(
+        profile.checkpoints.skipped_busy + profile.checkpoints.skipped_limit,
+        2
+    );
+    assert_eq!(profile.checkpoints.last_written_tick, Some(1));
+    let now = std::time::Instant::now();
+    assert!(reader.latency(1, now).unwrap() > reader.latency(3, now).unwrap());
+    assert_eq!(reader.latency(4, now), None);
+    let latest = read_latest_population_checkpoint(&dir.0, 17).unwrap();
+    let capture = PopulationCheckpoint::decode(&latest.bytes, 17).unwrap();
+    assert_eq!(
+        capture.characters(),
+        host.capture_population_checkpoint(17).unwrap().characters()
+    );
+}
+
+#[test]
+fn population_phase_summary_rejects_bad_scope_limits_and_publication_collision() {
+    let dir = Temp::new();
+    let mut host = Host::default().with_population_scope(7).unwrap();
+    for invalid in [0, flare_server::MAX_PROFILE_TICKS + 1] {
+        let worker = PeriodicPopulationCheckpoints::start(dir.0.clone(), 7, 1, 1).unwrap();
+        let (clock, _) = flare_server::soak::tick_start_clock();
+        assert!(matches!(
+            host.run_phase_summary_with_population_checkpoints(
+                &AtomicBool::new(false),
+                invalid,
+                clock,
+                worker
+            ),
+            Err(CheckpointRunError::Host(HostError::InvalidProfileLimit))
+        ));
+    }
+    let worker = PeriodicPopulationCheckpoints::start(dir.0.clone(), 8, 1, 1).unwrap();
+    let (clock, _) = flare_server::soak::tick_start_clock();
+    assert!(matches!(
+        host.run_phase_summary_with_population_checkpoints(
+            &AtomicBool::new(false),
+            1,
+            clock,
+            worker
+        ),
+        Err(CheckpointRunError::InvalidConfig)
+    ));
+    assert_eq!(host.world().tick(), 0);
+    let mut world = World::default();
+    world.step();
+    let path = dir.0.join("tick-00000000000000000001.flwc");
+    write_population_checkpoint(&path, &world.capture_population_checkpoint(7, &[]).unwrap())
+        .unwrap();
+    let original = fs::read(&path).unwrap();
+    let worker = PeriodicPopulationCheckpoints::start(dir.0.clone(), 7, 1, 1).unwrap();
+    let (clock, _) = flare_server::soak::tick_start_clock();
+    assert!(matches!(
+        host.run_phase_summary_with_population_checkpoints(
+            &AtomicBool::new(false),
+            1,
+            clock,
+            worker
+        ),
+        Err(CheckpointRunError::PopulationRevisionFailed { tick: 1, .. })
+    ));
+    assert_eq!(host.tick_once(), Err(HostError::Stopped));
+    assert_eq!(fs::read(&path).unwrap(), original);
+}
+
+#[test]
 fn periodic_population_collision_and_scope_mismatch_never_overwrite() {
     let dir = Temp::new();
     let mut previous = World::default();

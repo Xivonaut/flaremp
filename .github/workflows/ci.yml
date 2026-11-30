@@ -243,6 +243,8 @@ jobs:
         run: cargo +stable run --locked --release -p flare-server --example population_profile -- 128 10000 --logout-cycle
       - name: Paced periodic combined world and character checkpoints
         run: cargo +stable run --locked --release -p flare-server --example population_periodic_profile -- 5 2
+      - name: Moving population checkpoint phase summary smoke test
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 30 1024 --fixed-input --oscillating --population-checkpoints --phases
       - name: Offline recovery catalog profile
         run: cargo +stable run --locked --release -p flare-server --example recovery_profile -- 3
       - name: Offline correction evidence profile
