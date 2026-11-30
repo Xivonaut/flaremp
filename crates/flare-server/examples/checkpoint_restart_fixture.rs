@@ -13,6 +13,9 @@ use std::{
     path::Path,
 };
 
+#[path = "checkpoint_restart_fixture/population.rs"]
+mod population;
+
 const COMMITTED: u64 = 4;
 const LOST: u64 = 2;
 const VEHICLE: EntityId = EntityId(1);
@@ -244,10 +247,23 @@ fn main() -> Result<(), String> {
         .next()
         .and_then(|v| v.to_str()?.parse::<usize>().ok())
         .ok_or("invalid fixture count")?;
-    if args.next().is_some() || !(2..MAX_ENTITIES).contains(&count) {
+    if args.next().is_some() {
         return Err("invalid restart fixture arguments".into());
     }
     let root = Path::new(&root);
+    if command == "prepare-population" || command == "restore-population" {
+        if !(1..=flare_core::MAX_PLAYERS).contains(&count) {
+            return Err("invalid population restart fixture arguments".into());
+        }
+        return if command == "prepare-population" {
+            population::prepare(root, count)
+        } else {
+            population::restore(root, count)
+        };
+    }
+    if !(2..MAX_ENTITIES).contains(&count) {
+        return Err("invalid restart fixture arguments".into());
+    }
     if command == "prepare" {
         prepare(root, count)
     } else if command == "restore" {

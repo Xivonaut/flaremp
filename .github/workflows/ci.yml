@@ -133,6 +133,10 @@ jobs:
         env:
           FLARE_CHECKPOINT_RESTART_BIN: ${{ matrix.checkpoint_restart_fixture }}
         run: node examples/transport-fixture/checkpoint-restart-profile.ts 9999
+      - name: Full-capacity owned population server restart profile
+        env:
+          FLARE_CHECKPOINT_RESTART_BIN: ${{ matrix.checkpoint_restart_fixture }}
+        run: node examples/transport-fixture/checkpoint-restart-profile.ts 128 --population
       - name: Signed local handover approval and native exact-byte claim
         env:
           FLARE_AUTHORITY_FIXTURE_BIN: ${{ matrix.authority_fixture }}
