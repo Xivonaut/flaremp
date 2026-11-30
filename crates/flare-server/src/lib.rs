@@ -151,6 +151,8 @@ pub enum HostError {
     InvalidKeyframeBudget,
     SavedCharacterRequired,
     SavedCharacterNotFound,
+    InvalidPopulationScope,
+    InvalidPopulationIdentity,
 }
 
 impl From<WorldError> for HostError {
@@ -432,6 +434,9 @@ impl Host {
         if self.stopped {
             return Err(HostError::Stopped);
         }
+        if self.saved_population.is_some() && (account.0 == 0 || character.0 == 0) {
+            return Err(HostError::InvalidPopulationIdentity);
+        }
         if self
             .saved_population
             .as_ref()
@@ -516,10 +521,24 @@ impl Host {
             let deadline = self.world.tick().saturating_add(self.reconnect_grace);
             self.suspended.insert(session, deadline);
         } else {
-            self.world
-                .leave(session)
+            self.finalize_population_session(session)
                 .expect("active peer owns a session");
         }
+        Ok(())
+    }
+
+    /// Trusted explicit permanent logout, even during reconnect grace. This
+    /// is not a client message. A scoped host retains the committed character
+    /// position in memory and discards session/connection/input state.
+    pub fn logout_fixture(&mut self, session: SessionId) -> Result<(), HostError> {
+        if self.stopped {
+            return Err(HostError::Stopped);
+        }
+        if self.peers.remove(&session).is_none() && self.suspended.remove(&session).is_none() {
+            return Err(WorldError::UnknownSession.into());
+        }
+        self.finalize_population_session(session)
+            .expect("local endpoint owns session");
         Ok(())
     }
 
@@ -533,7 +552,8 @@ impl Host {
             .collect();
         for session in &expired {
             self.suspended.remove(session);
-            self.world.leave(*session).expect("retained session exists");
+            self.finalize_population_session(*session)
+                .expect("retained session exists");
         }
         expired.len()
     }
@@ -936,12 +956,12 @@ impl Host {
     pub fn shutdown(&mut self) {
         self.stopped = true;
         while let Some((session, _)) = self.peers.pop_first() {
-            self.world
-                .leave(session)
+            self.finalize_population_session(session)
                 .expect("host peer owns an active session");
         }
         while let Some((session, _)) = self.suspended.pop_first() {
-            self.world.leave(session).expect("retained session exists");
+            self.finalize_population_session(session)
+                .expect("retained session exists");
         }
     }
 }

@@ -230,3 +230,292 @@ fn full_capacity_population_reserves_all_restored_character_slots() {
         capture.characters()
     );
 }
+
+#[test]
+fn scoped_logout_suspension_expiry_and_shutdown_retain_only_committed_positions() {
+    let mut host = Host::default()
+        .with_population_scope(77)
+        .unwrap()
+        .with_reconnect_grace(2)
+        .unwrap();
+    assert!(matches!(
+        host.admit_fixture(
+            AccountId(0),
+            ConnectionId(1),
+            CharacterId(2),
+            0,
+            Vec3::default()
+        ),
+        Err(HostError::InvalidPopulationIdentity)
+    ));
+    let a = host
+        .admit_fixture(
+            AccountId(11),
+            ConnectionId(51),
+            CharacterId(21),
+            2,
+            Vec3::default(),
+        )
+        .unwrap();
+    let b = host
+        .admit_fixture(
+            AccountId(12),
+            ConnectionId(52),
+            CharacterId(22),
+            7,
+            Vec3::new(4.0, 5.0, 6.0),
+        )
+        .unwrap();
+    let vehicle = host
+        .spawn_fixture_dynamic(EntityKind::Vehicle, 2, Vec3::default())
+        .unwrap();
+    let lease = host
+        .assign_fixture_owner(vehicle, OwnershipGeneration(1), a.session(), 100)
+        .unwrap();
+    a.try_submit(Command::Input(Input {
+        sequence: 1,
+        x: 1.0,
+        y: 0.0,
+    }))
+    .unwrap();
+    host.tick_once().unwrap();
+    let committed =
+        host.world().entities()[&host.world().session(a.session()).unwrap().entity].position;
+    a.try_submit(Command::Input(Input {
+        sequence: 2,
+        x: 1.0,
+        y: 0.0,
+    }))
+    .unwrap();
+    host.logout_fixture(a.session()).unwrap();
+    assert!(host.world().session(a.session()).is_none());
+    assert!(a.try_receive().is_err());
+    assert_eq!(host.world().ownership(vehicle).unwrap().owner, None);
+    assert!(host.world().ownership(vehicle).unwrap().generation > lease.generation);
+    assert_eq!(host.unclaimed_character_count(), 1);
+    assert_eq!(
+        host.capture_population_checkpoint(77).unwrap().characters()[0].position,
+        committed
+    );
+    assert!(matches!(
+        host.logout_fixture(a.session()),
+        Err(HostError::World(WorldError::UnknownSession))
+    ));
+    assert!(matches!(
+        host.admit_fixture(
+            AccountId(11),
+            ConnectionId(53),
+            CharacterId(21),
+            0,
+            Vec3::default()
+        ),
+        Err(HostError::SavedCharacterRequired)
+    ));
+
+    let fresh = host
+        .admit_saved_fixture(AccountId(11), ConnectionId(53), CharacterId(21))
+        .unwrap();
+    assert_ne!(fresh.session(), a.session());
+    assert_eq!(
+        host.world()
+            .session(fresh.session())
+            .unwrap()
+            .last_applied_input,
+        0
+    );
+    fresh
+        .try_submit(Command::Input(Input {
+            sequence: 1,
+            x: 1.0,
+            y: 0.0,
+        }))
+        .unwrap();
+    host.disconnect_fixture(b.session()).unwrap();
+    assert_eq!(host.unclaimed_character_count(), 0); // grace still owns the entity
+    let first = host.tick_once().unwrap();
+    assert_eq!(first.expired, 0);
+    let full = fresh.try_receive().unwrap();
+    assert_eq!(full.baseline, None);
+    assert_eq!(full.last_input, 1);
+    let second = host.tick_once().unwrap();
+    assert_eq!(second.expired, 1);
+    assert_eq!(host.unclaimed_character_count(), 1);
+    assert!(host.world().session(b.session()).is_none());
+    assert!(matches!(
+        host.resume_fixture(
+            b.session(),
+            AccountId(12),
+            CharacterId(22),
+            ConnectionId(54)
+        ),
+        Err(HostError::NotSuspended)
+    ));
+    assert_eq!(
+        host.capture_population_checkpoint(77).unwrap().characters()[1].position,
+        Vec3::new(4.0, 5.0, 6.0)
+    );
+    let b2 = host
+        .admit_saved_fixture(AccountId(12), ConnectionId(54), CharacterId(22))
+        .unwrap();
+    host.disconnect_fixture(b2.session()).unwrap();
+    host.logout_fixture(b2.session()).unwrap(); // explicit logout of a suspended session
+    assert_eq!(host.unclaimed_character_count(), 1);
+    let before = host
+        .capture_population_checkpoint(77)
+        .unwrap()
+        .characters()
+        .to_vec();
+    host.shutdown();
+    host.shutdown();
+    assert_eq!(host.unclaimed_character_count(), 2);
+    let after = host.capture_population_checkpoint(77).unwrap();
+    assert_eq!(after.characters(), before);
+    assert_eq!(host.world().entities().len(), 1);
+    assert!(matches!(
+        host.admit_saved_fixture(AccountId(11), ConnectionId(99), CharacterId(21)),
+        Err(HostError::Stopped)
+    ));
+    let dir = Temp::new();
+    let path = dir.0.join("one.flwc");
+    write_population_checkpoint(&path, &after).unwrap();
+    let restored =
+        Host::from_population_checkpoint(&read_population_checkpoint(&path, 77).unwrap(), 77)
+            .unwrap();
+    assert_eq!(restored.unclaimed_character_count(), 2);
+    assert_eq!(
+        restored
+            .capture_population_checkpoint(77)
+            .unwrap()
+            .characters(),
+        before
+    );
+}
+
+#[test]
+fn scoped_implicit_disconnect_discards_queued_input_and_unscoped_behavior_is_unchanged() {
+    assert!(matches!(
+        Host::default().with_population_scope(0),
+        Err(HostError::InvalidPopulationScope)
+    ));
+    let mut host = Host::default().with_population_scope(3).unwrap();
+    let c = host
+        .admit_fixture(
+            AccountId(1),
+            ConnectionId(2),
+            CharacterId(3),
+            9,
+            Vec3::new(1.0, 2.0, 3.0),
+        )
+        .unwrap();
+    c.try_submit(Command::Input(Input {
+        sequence: 1,
+        x: 1.0,
+        y: 0.0,
+    }))
+    .unwrap();
+    drop(c);
+    let tick = host.tick_once().unwrap();
+    assert_eq!((tick.disconnected, tick.movement_applied), (1, 0));
+    assert_eq!(
+        host.capture_population_checkpoint(3).unwrap().characters()[0].position,
+        Vec3::new(1.0, 2.0, 3.0)
+    );
+    assert!(matches!(
+        host.with_population_scope(4),
+        Err(HostError::InvalidPopulationScope)
+    ));
+    let mut plain = Host::default();
+    let c = plain
+        .admit_fixture(
+            AccountId(1),
+            ConnectionId(2),
+            CharacterId(3),
+            0,
+            Vec3::default(),
+        )
+        .unwrap();
+    plain.logout_fixture(c.session()).unwrap();
+    assert_eq!(plain.unclaimed_character_count(), 0);
+    assert!(plain
+        .capture_population_checkpoint(3)
+        .unwrap()
+        .characters()
+        .is_empty());
+    let _new = plain
+        .admit_fixture(
+            AccountId(1),
+            ConnectionId(4),
+            CharacterId(3),
+            0,
+            Vec3::default(),
+        )
+        .unwrap();
+    assert!(matches!(
+        plain.with_population_scope(3),
+        Err(HostError::InvalidPopulationScope)
+    ));
+}
+
+#[test]
+fn scoped_resume_inside_grace_preserves_session_until_explicit_logout() {
+    let mut host = Host::default()
+        .with_population_scope(99)
+        .unwrap()
+        .with_reconnect_grace(4)
+        .unwrap();
+    let old = host
+        .admit_fixture(
+            AccountId(1),
+            ConnectionId(1),
+            CharacterId(1),
+            0,
+            Vec3::default(),
+        )
+        .unwrap();
+    old.try_submit(Command::Input(Input {
+        sequence: 7,
+        x: 1.0,
+        y: 0.0,
+    }))
+    .unwrap();
+    host.tick_once().unwrap();
+    let id = host.world().session(old.session()).unwrap().entity;
+    let before = host.world().entities()[&id].position;
+    host.disconnect_fixture(old.session()).unwrap();
+    assert_eq!(host.unclaimed_character_count(), 0);
+    assert!(matches!(
+        host.admit_saved_fixture(AccountId(1), ConnectionId(2), CharacterId(1)),
+        Err(HostError::SavedCharacterNotFound)
+    ));
+    host.tick_once().unwrap();
+    let resumed = host
+        .resume_fixture(old.session(), AccountId(1), CharacterId(1), ConnectionId(2))
+        .unwrap();
+    assert_eq!(resumed.session(), old.session());
+    assert_eq!(host.world().session(resumed.session()).unwrap().entity, id);
+    assert_eq!(
+        host.world()
+            .session(resumed.session())
+            .unwrap()
+            .last_applied_input,
+        7
+    );
+    assert_eq!(host.world().entities()[&id].position, before);
+    host.logout_fixture(resumed.session()).unwrap();
+    assert_eq!(host.unclaimed_character_count(), 1);
+    let fresh = host
+        .admit_saved_fixture(AccountId(1), ConnectionId(3), CharacterId(1))
+        .unwrap();
+    assert_ne!(fresh.session(), old.session());
+    assert_eq!(
+        host.world()
+            .session(fresh.session())
+            .unwrap()
+            .last_applied_input,
+        0
+    );
+    assert_eq!(
+        host.world().entities()[&host.world().session(fresh.session()).unwrap().entity].position,
+        before
+    );
+}

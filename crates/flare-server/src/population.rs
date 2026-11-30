@@ -5,7 +5,7 @@ use crate::{
 };
 use flare_core::{
     AccountId, CharacterId, CharacterRecord, ConnectionId, PopulationCheckpoint, PopulationError,
-    MAX_POPULATION_BYTES,
+    SessionId, WorldError, MAX_PLAYERS, MAX_POPULATION_BYTES,
 };
 use std::{
     fs::{self, File},
@@ -27,6 +27,54 @@ impl SavedPopulation {
 }
 
 impl Host {
+    /// Enable bounded local character retention before any admission. No
+    /// file I/O, authentication or general account store is introduced.
+    pub fn with_population_scope(mut self, scope: u64) -> Result<Self, HostError> {
+        if self.stopped
+            || scope == 0
+            || self.saved_population.is_some()
+            || !self.peers.is_empty()
+            || !self.suspended.is_empty()
+        {
+            return Err(HostError::InvalidPopulationScope);
+        }
+        self.saved_population = Some(SavedPopulation {
+            scope,
+            unclaimed: Vec::new(),
+        });
+        Ok(self)
+    }
+
+    /// Used by the single writer only, after revoking the local endpoint.
+    /// Transfer an existing reserved active slot to an offline record; the
+    /// total capacity is unchanged. Never copy unapplied commands.
+    pub(super) fn finalize_population_session(&mut self, id: SessionId) -> Result<(), WorldError> {
+        let record = if self.saved_population.is_some() {
+            let session = self.world.session(id).ok_or(WorldError::UnknownSession)?;
+            let entity = self
+                .world
+                .entities()
+                .get(&session.entity)
+                .expect("session owns entity");
+            Some(CharacterRecord {
+                account: session.account,
+                character: session.character,
+                dimension: entity.dimension,
+                position: entity.position,
+            })
+        } else {
+            None
+        };
+        self.world.leave(id)?;
+        if let Some(record) = record {
+            let saved = self.saved_population.as_mut().expect("retained scope");
+            assert!(saved.unclaimed.len() < MAX_PLAYERS);
+            assert!(!saved.conflicts(record.account, record.character));
+            saved.unclaimed.push(record);
+        }
+        Ok(())
+    }
+
     /// A fresh host only. Old endpoints, input sequences, sessions and leases
     /// are not resurrected. The independent scope is a trusted local label.
     pub fn from_population_checkpoint(
@@ -49,8 +97,8 @@ impl Host {
             .map_or(0, |saved| saved.unclaimed.len())
     }
 
-    /// Capture at an explicit tick boundary before shutdown. Unclaimed
-    /// restored positions are carried forward, not dropped by a new capture.
+    /// Capture on an explicit boundary. In scoped hosts, disconnected and
+    /// shutdown-retained positions join the active and unclaimed records.
     pub fn capture_population_checkpoint(
         &self,
         scope: u64,

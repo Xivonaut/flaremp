@@ -233,6 +233,8 @@ jobs:
         run: cargo +stable run --locked --release -p flare-core --example checkpoint_profile
       - name: Combined world and character checkpoint profile
         run: cargo +stable run --locked --release -p flare-server --example population_profile -- 128 10000
+      - name: Scoped character logout and two cold readmission cycles
+        run: cargo +stable run --locked --release -p flare-server --example population_profile -- 128 10000 --logout-cycle
       - name: Offline recovery catalog profile
         run: cargo +stable run --locked --release -p flare-server --example recovery_profile -- 3
       - name: Offline correction evidence profile
