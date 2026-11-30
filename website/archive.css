@@ -6,3 +6,86 @@
   outline: 2px solid #a9ffe7;
   outline-offset: 3px;
 }
+
+.resident-memory-story {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  scroll-margin-top: 150px;
+}
+.resident-memory-story:focus {
+  outline: 2px solid #a9ffe7;
+  outline-offset: 3px;
+}
+.memory-signal {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 10px;
+  padding: clamp(12px,3vw,24px);
+  border: 1px solid #74f9dd45;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at 50% 0,#452d4a,#0d1626 75%);
+}
+.memory-signal > div {
+  display: grid;
+  place-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px 10px;
+  border: 1px solid #ffffff30;
+  border-radius: 8px;
+  background: #101729;
+  text-align: center;
+}
+.memory-signal span {
+  font-size: .875rem;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+.memory-signal i {
+  width: 42px;
+  height: 24px;
+  border: 2px solid #a9ffe7;
+  border-radius: 5px;
+  box-shadow: 0 0 16px #74f9dd35;
+  animation: memory-signal-pulse 3s ease-in-out infinite;
+}
+.memory-signal > div:nth-child(2) i {
+  border-color: #ffc1d2;
+  animation-delay: 1s;
+}
+.memory-signal > div:nth-child(3) i {
+  border-color: #ffcba5;
+  animation-delay: 2s;
+}
+@keyframes memory-signal-pulse {
+  0%,100% { opacity: .6; transform: scale(.92) }
+  50% { opacity: 1; transform: scale(1.05) }
+}
+.memory-chart,.memory-windows {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 10px;
+}
+.memory-windows { grid-template-columns: repeat(2,minmax(0,1fr)) }
+.memory-chart > article,.memory-windows > article {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid #ffffff26;
+  border-radius: 9px;
+  background: #101729;
+}
+.memory-chart strong,.memory-windows strong { color: #a9ffe7; overflow-wrap: anywhere }
+.memory-windows h5,.memory-windows p { margin: 0 }
+.memory-chart .budget-track i { transition: width .45s ease }
+.pause-motion .memory-signal i { animation: none!important }
+.pause-motion .memory-chart .budget-track i { transition: none!important }
+@media (max-width:680px) {
+  .memory-signal,.memory-chart,.memory-windows { grid-template-columns: 1fr }
+}
+@media (prefers-reduced-motion:reduce) {
+  .memory-signal i { animation: none!important }
+  .memory-chart .budget-track i { transition: none!important }
+}
