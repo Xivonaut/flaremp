@@ -113,3 +113,17 @@
   #status .road-row{grid-template-columns:minmax(0,1fr);gap:8px;align-items:start}
   #status .road-row .badge{grid-column:1;justify-self:start;max-width:100%;overflow-wrap:normal}
 }
+
+/* A concise end-of-showcase status, with detailed evidence on its own page. */
+.showcase-update{max-width:1180px;margin:0 auto 72px;padding:clamp(22px,4vw,48px);display:flex;align-items:center;justify-content:space-between;gap:24px;border:1px solid #ff9fba50;border-radius:20px;background:radial-gradient(ellipse at 86% 16%,#c95b8b32,transparent 58%),#12182a}
+.showcase-update h2{margin:.35em 0;font-size:clamp(28px,4vw,48px);line-height:1.04}.showcase-update p{margin:0;color:#d4d8e6;font-size:1rem}.showcase-update>a{flex-shrink:0;text-align:center}.showcase footer>a{color:#a9ffe7;text-decoration:underline;text-underline-offset:4px}
+@media(max-width:700px){.showcase-update{margin:0 20px 48px;display:grid;gap:18px}.showcase-update>a{width:100%}}
+
+/* Natural scroll only: the artwork approaches the viewer as each feature enters.
+   No text or controls are hidden or moved; existing selectable scene animations stay intact. */
+@keyframes showcase-art-approach{from{transform:translateY(12px) scale(.96);filter:saturate(.82)}to{transform:translateY(0) scale(1);filter:saturate(1)}}
+@supports(animation-timeline:view()){
+  @media(prefers-reduced-motion:no-preference){
+    .js:not(.pause-motion) .showcase .atlas-target>.viz,.js:not(.pause-motion) .showcase .system-panel>.client-screen,.js:not(.pause-motion) .showcase .system-panel>.server-screen{animation:showcase-art-approach linear both;animation-timeline:view(block);animation-range:entry 0% cover 35%;transform-origin:center;}
+  }
+}

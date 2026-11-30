@@ -9,7 +9,8 @@ import {makePreview} from './make-preview.mjs';
 import {runInNewContext} from 'node:vm';
 
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
-const html=read('index.html');
+const html=read('development.html');
+const showcaseHtml=read('index.html');
 const snapshot=JSON.parse(read('status.json'));
 const script=read('site.js');
 const css=read('site.css');
@@ -90,7 +91,7 @@ test('local tick journey separates intent, authority, streaming and presentation
   assert.match(technologyCss,/@keyframes tick-packet/);assert.match(technologyCss,/@keyframes tick-packet-vertical/);assert.match(technologyCss,/\.pause-motion \.tick-link i/);assert.match(technologyCss,/prefers-reduced-motion:reduce\)\{\.tick-link i/);
 });
 
-function simulate({failure=false,reduced=false,data=snapshot,embedded}={}){
+function simulate({failure=false,reduced=false,data=snapshot,embedded,showcase=false}={}){
   class Element{
     constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.attrs={};this.events={};this.style={};}
     append(...children){this.children.push(...children)}
@@ -99,6 +100,7 @@ function simulate({failure=false,reduced=false,data=snapshot,embedded}={}){
     addEventListener(k,fn){this.events[k]=fn}
   }
   const ids=Object.fromEntries(['#reallife-story','#life-caption','#build-brief-readout','#release-evidence','#access-path-readout','#motion-toggle','#motion-toggle-mobile','#tick-journey','#tick-caption','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#job-stage','#job-caption','#job-worker-label','#job-reserved','#job-count','#job-result','#demand-stage','#demand-group','#demand-count','#demand-delivery','#demand-result','#demand-caption','#residency-stage','#residency-count','#residency-bytes','#residency-caption','#visibility-stage','#visibility-count','#visibility-revision','#visibility-caption','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#soak-concept','#soak-stage','#soak-caption','#soak-p99','#soak-max','#soak-overruns','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
+  if(showcase){delete ids['#status'];ids['#showcase-status']=new Element('p')}
   const buttons=['a','b','planned'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
   const lifeButtons=['work','civic','home'].map(d=>Object.assign(new Element('button'),{dataset:{life:d}}));
   const tickSteps=['intent','validate','replicate','present'].map(d=>Object.assign(new Element('button'),{dataset:{tickStep:d}}));
@@ -129,6 +131,21 @@ function simulate({failure=false,reduced=false,data=snapshot,embedded}={}){
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
+test('showcase keeps the five interactive chapters but separates the detailed roadmap',async()=>{
+  const ids=[...showcaseHtml.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(ids.length,new Set(ids).size);
+  for(const id of ['tech-streaming','tech-sync','tech-mesh','tech-world','tech-sdk','platform-client','platform-server','platform-creator','reallife-story','creator-blueprint','showcase-status','progress'])assert.ok(ids.includes(id),id);
+  for(const link of showcaseHtml.matchAll(/href="#([^"]+)"/g))assert.ok(ids.includes(link[1]),link[1]);
+  for(const hidden of ['status','build-brief-readout','release-evidence','tick-journey','version-demo','job-concept','soak-concept','language-map-title'])assert.ok(!ids.includes(hidden),hidden);
+  assert.match(showcaseHtml,/href="\.\/development\.html#progress"/);assert.match(html,/href="\.\/index\.html">Return to the FLAREMP experience/);assert.match(showcaseHtml,/Downloads unavailable/);assert.match(showcaseHtml,/Server browser planned/);
+  const local=simulate({showcase:true});await flush();assert.match(local.ids['#showcase-status'].textContent,/status observed 2026-11-30 · release not available/);assert.equal(local.ids['#build-brief-readout'].children.length,0);assert.equal(local.ids['#release-evidence'].children.length,0);
+  const failed=simulate({showcase:true,failure:true});await flush();assert.equal(failed.ids['#showcase-status'].textContent,undefined);
+  assert.match(technologyCss,/\.js:not\(\.pause-motion\) \.showcase \.atlas-target>\.viz/);assert.match(technologyCss,/animation-timeline:view\(block\);animation-range:entry 0% cover 35%/);
+});
+test('portable showcase is self-contained with one compact status and no broken archive links',()=>{
+  const preview=makePreview({html:showcaseHtml,css:{'site.css':css,'evidence.css':evidenceCss,'technology.css':technologyCss},script,snapshot});
+  assert.match(preview,/Private offline preview · saved evidence only/);assert.doesNotMatch(preview,/href="\.\/development\.html/);assert.doesNotMatch(preview,/<div id="status"/);assert.match(preview,/<p id="showcase-status"/);
+  const dir=mkdtempSync(join(tmpdir(),'flaremp-showcase-')),output=join(dir,'preview.html');try{const cli=fileURLToPath(new URL('make-preview.mjs',import.meta.url));assert.equal(spawnSync(process.execPath,[cli,output]).status,0);assert.equal(readFileSync(output,'utf8'),preview);}finally{unlinkSync(output);rmdirSync(dir)}
+});
 test('planned Reallife city scenario remains separate from gameplay, with one active route',async()=>{
   const {ids,lifeButtons}=simulate();await flush();const story=html.split('<section class="life-story"')[1]?.split('</section>')[0];assert.ok(story);assert.match(story,/M13 · planned concept only/);assert.match(story,/CONCEPT · NO LIVE WORLD/);assert.match(story,/id="life-caption" class="demo-caption" aria-live="polite"/);assert.match(story,new RegExp(snapshot.coreCommit+'/ROADMAP.md'));assert.equal(snapshot.milestones.find(x=>x.id==='M13').status,'planned');
   for(const [i,key,phrase] of [[0,'work',/Jobs, qualifications, companies and trade/],[1,'civic',/Government, elections, laws, treasury and taxation/],[2,'home',/Real estate, dynamic weather and persistent world state/]]){lifeButtons[i].events.click();assert.equal(ids['#reallife-story'].dataset.life,key);assert.equal(lifeButtons.filter(x=>x.attrs['aria-pressed']==='true').length,1);assert.equal(lifeButtons[i].attrs['aria-pressed'],'true');assert.match(ids['#life-caption'].textContent,phrase);assert.match(ids['#life-caption'].textContent,/Planned concept:.*not implemented gameplay/);assert.match(story,new RegExp('life-route-'+key));}
@@ -163,7 +180,7 @@ test('portable preview embeds the exact saved snapshot without runtime fetch or 
   const options={html,css:{'site.css':css,'evidence.css':evidenceCss,'technology.css':technologyCss},script,snapshot};const preview=makePreview(options);assert.match(preview,/<title>FLAREMP — Private offline preview<\/title>/);assert.match(preview,/Private offline preview · saved evidence only/);assert.equal((preview.match(/<style>/g)||[]).length,3);assert.doesNotMatch(preview,/<script[^>]+src=|<link rel="stylesheet"/);const embedded=preview.match(/<script type="application\/json" id="embedded-status">([\s\S]*?)<\/script>/)?.[1];assert.deepEqual(JSON.parse(embedded),snapshot);assert.equal((preview.match(/<script(?: |>)/g)||[]).length,2);assert.match(preview,/<meta name="robots" content="noindex,nofollow">/);
   const hostileText={...snapshot,verification:'Text <tag> & text'};const safe=makePreview({...options,snapshot:hostileText});assert.deepEqual(JSON.parse(safe.match(/<script type="application\/json" id="embedded-status">([\s\S]*?)<\/script>/)[1]),hostileText);assert.doesNotMatch(safe,/Text <tag> & text/);assert.throws(()=>makePreview({...options,snapshot:{}}),/Invalid saved snapshot/);assert.throws(()=>makePreview({...options,html:html.replace('<link rel="stylesheet" href=".\/site.css">','')}),/Unexpected preview template/);
   const local=simulate({embedded,failure:true});await flush();assert.equal(local.fetches.length,0);assert.equal(local.ids['#status'].children.find(x=>x.className==='roadmap').children.length,15);assert.equal(local.ids['#build-brief-readout'].children[1].children[0].children[1].children[0].textContent,'215 / 215 passed');const bad=simulate({embedded:'{not json'});await flush();assert.equal(bad.fetches.length,0);assert.match(bad.ids['#status'].children[0].textContent,/unavailable/);assert.equal(bad.ids['#build-brief-readout'].children.length,0);const online=simulate();await flush();assert.equal(online.fetches.length,1);assert.equal(online.fetches[0][0],'./status.json');
-  const dir=mkdtempSync(join(tmpdir(),'flaremp-preview-')),output=join(dir,'preview.html');try{const cli=fileURLToPath(new URL('make-preview.mjs',import.meta.url));assert.equal(spawnSync(process.execPath,[cli,output]).status,0);assert.equal(readFileSync(output,'utf8'),preview);assert.notEqual(spawnSync(process.execPath,[cli,output]).status,0);assert.equal(readFileSync(output,'utf8'),preview);}finally{unlinkSync(output);rmdirSync(dir)}
+  const dir=mkdtempSync(join(tmpdir(),'flaremp-preview-')),output=join(dir,'preview.html');try{const cli=fileURLToPath(new URL('make-preview.mjs',import.meta.url));assert.equal(spawnSync(process.execPath,[cli,output,'--development']).status,0);assert.equal(readFileSync(output,'utf8'),preview);assert.notEqual(spawnSync(process.execPath,[cli,output,'--development']).status,0);assert.equal(readFileSync(output,'utf8'),preview);}finally{unlinkSync(output);rmdirSync(dir)}
 });
 
 test('mobile motion controls mirror desktop state and respect the system preference',async()=>{

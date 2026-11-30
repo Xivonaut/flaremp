@@ -19,17 +19,25 @@ export function makePreview({html,css,script,snapshot}){
   let result=html;
   for(const name of styles){const content=css[name];if(typeof content!=='string'||/<\/style/i.test(content))throw Error('Unsafe inline style template: '+name);result=replaceOnce(result,'<link rel="stylesheet" href="./'+name+'">','<style>\n'+content+'\n</style>');}
   const encoded=JSON.stringify(snapshot).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026');
-  result=replaceOnce(result,'<title>FLAREMP — Multiplayer, reimagined</title>','<title>FLAREMP — Private offline preview</title>');
-  result=replaceOnce(result,'<section class="build-brief" aria-labelledby="build-brief-title">','<section class="build-brief" aria-labelledby="build-brief-title">\n<p class="offline-preview-note">Private offline preview · saved evidence only. No live services, downloads or game integration.</p>');
+  const originalTitle=result.includes('<title>FLAREMP — Development archive</title>')?'<title>FLAREMP — Development archive</title>':'<title>FLAREMP — Multiplayer, reimagined</title>';
+  result=replaceOnce(result,originalTitle,'<title>FLAREMP — Private offline preview</title>');
+  const note='<p class="offline-preview-note">Private offline preview · saved evidence only. No live services, downloads or game integration.</p>';
+  if(result.includes('class="showcase-update"')){
+    result=replaceOnce(result,'<p id="showcase-status" aria-live="polite">Private development · release not available.</p>','<p id="showcase-status" aria-live="polite">Private development · release not available.</p>'+note);
+    result=result.replaceAll('href="./development.html#progress"','href="#progress"').replaceAll('>Development details<','>Development status<').replaceAll('>Engineering and roadmap archive<','>Development status<').replaceAll('>Explore the development details<','>Development status<');
+  }else{
+    result=replaceOnce(result,'<section class="build-brief" aria-labelledby="build-brief-title">','<section class="build-brief" aria-labelledby="build-brief-title">\n'+note);
+    result=result.replaceAll('href="./index.html"','href="#page-top"').replaceAll('>Return to the FLAREMP experience<','>Back to top<').replaceAll('>Showcase<','>Back to top<');
+  }
   result=replaceOnce(result,'<script src="./site.js" defer></script>','<script type="application/json" id="embedded-status">'+encoded+'</script>\n<script>\n'+script+'\n</script>');
   return result;
 }
 
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
   try{
-    if(process.argv.length!==3||!process.argv[2].endsWith('.html'))throw Error('Usage: node make-preview.mjs /path/to/new-preview.html');
+    if(![3,4].includes(process.argv.length)||!process.argv[2].endsWith('.html')||(process.argv.length===4&&process.argv[3]!=='--development'))throw Error('Usage: node make-preview.mjs /path/to/new-preview.html [--development]');
     const output=resolve(process.argv[2]);
-    const preview=makePreview({html:read('index.html'),css:Object.fromEntries(styles.map(name=>[name,read(name)])),script:read('site.js'),snapshot:JSON.parse(read('status.json'))});
+    const preview=makePreview({html:read(process.argv[3]==='--development'?'development.html':'index.html'),css:Object.fromEntries(styles.map(name=>[name,read(name)])),script:read('site.js'),snapshot:JSON.parse(read('status.json'))});
     writeFileSync(output,preview,{encoding:'utf8',flag:'wx'});
     console.log('Private offline preview written: '+output);
   }catch(error){console.error(error.message);process.exitCode=1;}
