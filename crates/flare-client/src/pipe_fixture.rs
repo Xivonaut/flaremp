@@ -59,6 +59,23 @@ pub fn run_crash_first(
     run_segment(reader, writer, ticks, 0, Finish::AwaitStop(diagnostics))
 }
 
+/// Inject a cut after the last input has been sent but before its resulting
+/// view has been read. Only the owned supervisor may withhold that view.
+pub fn run_input_cut_first(
+    reader: &mut impl Read,
+    writer: &mut impl Write,
+    diagnostics: &mut impl Write,
+    ticks: u64,
+) -> Result<Report, String> {
+    run_segment(
+        reader,
+        writer,
+        ticks,
+        0,
+        Finish::AwaitInputStop(diagnostics),
+    )
+}
+
 pub fn run_resumed(
     reader: &mut impl Read,
     writer: &mut impl Write,
@@ -75,6 +92,7 @@ enum Finish<'a> {
     Eof,
     Return,
     AwaitStop(&'a mut dyn Write),
+    AwaitInputStop(&'a mut dyn Write),
 }
 
 fn run_segment(
@@ -82,7 +100,7 @@ fn run_segment(
     writer: &mut impl Write,
     ticks: u64,
     prior: u64,
-    finish: Finish<'_>,
+    mut finish: Finish<'_>,
 ) -> Result<Report, String> {
     if !contract::valid_tick_limit(ticks)
         || (!matches!(finish, Finish::Eof) && ticks == contract::MAX_PIPE_FIXTURE_TICKS)
@@ -135,6 +153,29 @@ fn run_segment(
         }
         command(writer, ClientMessage::Input(input), &mut report)?;
         report.inputs += 1;
+        if index == ticks {
+            if let Finish::AwaitInputStop(diagnostics) = &mut finish {
+                // The last sent input is not reconciled: if a presentation
+                // exists, exactly one prediction remains pending.
+                if let Some(p) = &presentation {
+                    if p.predictor.pending_count() != 1
+                        || p.predictor.acknowledged_sequence() != seq - 1
+                        || p.predictor.position() != expected_position
+                    {
+                        return Err("unexpected input-cut prediction state".into());
+                    }
+                } else if index != 1 {
+                    return Err("input-cut presentation missing".into());
+                }
+                writeln!(diagnostics, "pipe_fixture_input_cut_ready {report}")
+                    .and_then(|()| diagnostics.flush())
+                    .map_err(|e| format!("fixture input-cut output: {:?}", e.kind()))?;
+                let _ = reader.read(&mut [0; 1]);
+                return Err(
+                    "input-cut fixture barrier released without supervisor termination".into(),
+                );
+            }
+        }
         let record = read_fixture_record(reader, RecordKind::Server)
             .map_err(|e| format!("fixture snapshot record: {e:?}"))?;
         let snapshot =
@@ -229,6 +270,7 @@ fn run_segment(
             let _ = reader.read(&mut extra);
             return Err("crash fixture barrier released without supervisor termination".into());
         }
+        Finish::AwaitInputStop(_) => return Err("input-cut fixture barrier not reached".into()),
         _ => {}
     }
     Ok(report)

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { runPipeFixture, runPipeReconnectFixture, runPipeCrashFixture } from "./pipe-transport.ts";
+import { runPipeFixture, runPipeReconnectFixture, runPipeCrashFixture, runPipeInputCutFixture } from "./pipe-transport.ts";
 
 const server = process.env.FLARE_SERVER_FIXTURE_BIN;
 const client = process.env.FLARE_CLIENT_FIXTURE_BIN;
@@ -70,4 +70,21 @@ test("crash injection requires the exact owned child barrier and bounded limits"
     await assert.rejects(runPipeCrashFixture(server!, client!, 1, 3600), /invalid finite/);
     await assert.rejects(runPipeCrashFixture(server!, client! + ".missing-fixture-binary", 1, 1), /local fixture/);
     await assert.rejects(runPipeCrashFixture(server!, server!, 1, 1, 100), /local fixture/);
+});
+
+test("hard stop withholds the final full or delta view after its input was sent", { skip }, async () => {
+    for (const [first, second] of [[1, 1], [16, 17], [17, 16], [31, 35], [1799, 1801]]) {
+        const cut = await runPipeInputCutFixture(server!, client!, first, second);
+        const normal = await runPipeReconnectFixture(server!, client!, first, second);
+        assert.equal(cut.forcedStops, 1);
+        assert.equal(cut.clientViewsApplied, first + second - 1);
+        assert.equal(cut.withheldSnapshotBytes, first === 1 || first % 17 === 0 ? 91 : 66);
+        assert.equal(normal.withheldSnapshotBytes, 0);
+        assert.equal(normal.clientViewsApplied, first + second);
+        for (const key of ["ticks", "full", "delta", "clientBytes", "serverBytes"] as const) {
+            assert.equal(cut[key], normal[key]);
+        }
+    }
+    await assert.rejects(runPipeInputCutFixture(server!, client!, 1, 3600), /invalid finite/);
+    await assert.rejects(runPipeInputCutFixture(server!, server!, 1, 1, 100), /local fixture/);
 });

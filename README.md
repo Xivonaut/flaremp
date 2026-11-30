@@ -38,6 +38,8 @@ Pass two tick counts instead (for example `node examples/transport-fixture/pipe-
 
 Append `--hard-stop` to those two tick counts to inject one real forced stop of the first **owned test process** at its checked unacknowledged-view barrier. The supervisor confirms termination before replacing it. Arbitrary crashes and real network reconnect still require separate acceptance.
 
+Use `--input-cut` instead to stop the first owned client after its last input is sent but before its server-produced view reaches it. The fresh replacement verifies the committed input was not lost or duplicated; the profile reports withheld record bytes separately from server-produced bytes. No real network is involved.
+
 Validate the original data-only gamemode/resource example:
 
 ```sh

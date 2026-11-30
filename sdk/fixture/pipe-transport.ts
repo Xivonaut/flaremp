@@ -3,6 +3,7 @@
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { resolve } from "node:path";
+import { Transform } from "node:stream";
 
 const MAX_TICKS = 3_600;
 const MAX_DIAGNOSTIC_BYTES = 1_024;
@@ -26,7 +27,7 @@ type OwnedChild = {
     terminated: boolean;
 };
 
-function parseReport(role: "server" | "client" | "crash_ready", chunks: Buffer[]): Counters {
+function parseReport(role: "server" | "client" | "crash_ready" | "input_cut_ready", chunks: Buffer[]): Counters {
     const text = Buffer.concat(chunks).toString("utf8");
     const match = new RegExp(
         `^pipe_fixture_${role} ticks=(\\d+) full=(\\d+) delta=(\\d+) inputs=(\\d+) controls=(\\d+) bytes_in=(\\d+) bytes_out=(\\d+)\\r?\\n$`,
@@ -40,13 +41,13 @@ function parseReport(role: "server" | "client" | "crash_ready", chunks: Buffer[]
 }
 
 function segmentCounters(ticks: number): Counters {
-    const full = 1 + Math.floor(ticks / 17);
+    const full = ticks === 0 ? 0 : 1 + Math.floor(ticks / 17);
     const delta = ticks - full;
     // Includes the existing four-byte record prefixes. One static remote object,
     // one moving own record, exact periodic resync and otherwise previous ACK.
-    return { ticks, full, delta, inputs: ticks, controls: ticks - 1,
+    return { ticks, full, delta, inputs: ticks, controls: Math.max(0, ticks - 1),
         bytesIn: 20 + full * 91 + delta * 66,
-        bytesOut: 24 + ticks * 28 + delta * 20 + (full - 1) * 12 };
+        bytesOut: 24 + ticks * 28 + delta * 20 + Math.max(0, full - 1) * 12 };
 }
 
 function assertCounters(actual: Counters, expected: Counters) {
@@ -65,10 +66,28 @@ export function runPipeReconnectFixture(serverPath: string, clientPath: string, 
 
 /** Inject one controlled hard stop of the first owned client at its checked barrier. */
 export function runPipeCrashFixture(serverPath: string, clientPath: string, first: number, second: number, timeoutMs = TIMEOUT_MS) {
-    return runSegments(serverPath, clientPath, [first, second], timeoutMs, true);
+    return runSegments(serverPath, clientPath, [first, second], timeoutMs, "after-view");
 }
 
-async function runSegments(serverPath: string, clientPath: string, segments: number[], timeoutMs: number, crashFirst = false) {
+/** Stop after sending the last input, with its resulting view withheld. */
+export function runPipeInputCutFixture(serverPath: string, clientPath: string, first: number, second: number, timeoutMs = TIMEOUT_MS) {
+    return runSegments(serverPath, clientPath, [first, second], timeoutMs, "before-view");
+}
+
+function waitForBytes(child: OwnedChild, target: number): Promise<void> {
+    if (child.bytes >= target) return Promise.resolve();
+    return new Promise<void>(ready => {
+        const check = () => {
+            if (child.bytes >= target) {
+                child.process.stdout.off("data", check);
+                ready();
+            }
+        };
+        child.process.stdout.on("data", check);
+    });
+}
+
+async function runSegments(serverPath: string, clientPath: string, segments: number[], timeoutMs: number, cut: "none" | "after-view" | "before-view" = "none") {
     const ticks = segments.reduce((a, b) => a + b, 0);
     if (!segments.every(n => Number.isSafeInteger(n) && n >= 1 && n <= MAX_TICKS)
         || ticks > MAX_TICKS || !serverPath || !clientPath
@@ -80,6 +99,7 @@ async function runSegments(serverPath: string, clientPath: string, segments: num
     const full = sum("full"), delta = sum("delta");
     const serverBytes = sum("bytesIn"), clientBytes = sum("bytesOut");
     const owned: OwnedChild[] = [];
+    const gates: Transform[] = [];
     let rejectFailure!: (reason: Error) => void;
     let failure: Error | undefined;
     const failed = new Promise<never>((_, reject) => { rejectFailure = reject; });
@@ -138,27 +158,52 @@ async function runSegments(serverPath: string, clientPath: string, segments: num
             : ["--pipe-fixture", String(ticks)], serverBytes);
         let received = 0;
         let forcedStops = 0;
+        let withheldSnapshotBytes = 0;
         for (let index = 0; index < segments.length; index++) {
             const last = index === segments.length - 1;
-            const inject = crashFirst && index === 0;
+            const inject = cut !== "none" && index === 0;
+            const withhold = cut === "before-view" && index === 0;
             const args = !reconnect ? ["--pipe-fixture", String(ticks)] : index === 0
-                ? [inject ? "--pipe-reconnect-crash" : "--pipe-reconnect-first", String(segments[0])]
+                ? [withhold ? "--pipe-reconnect-input-cut" : inject ? "--pipe-reconnect-crash" : "--pipe-reconnect-first", String(segments[0])]
                 : ["--pipe-reconnect-second", ...segments.map(String)];
             const count = expected[index];
+            const prefix = segmentCounters(count.ticks - 1);
+            const clientCount = withhold ? { ...prefix, inputs: count.inputs, controls: count.controls, bytesOut: count.bytesOut } : count;
             const client = start(clientPath, args, count.bytesOut);
             // No transcript or rewiring before the prior owned process closes.
-            server.process.stdout.pipe(client.process.stdin);
+            let forwarded = 0;
+            let discarded = 0;
+            let gate: Transform | undefined;
+            if (withhold) {
+                // This fixed synthetic phase has an independently known exact
+                // prefix length. Drop only the final complete snapshot span.
+                gate = new Transform({ transform(chunk: Buffer, _encoding, callback) {
+                    const keep = chunk.subarray(0, Math.max(0, prefix.bytesIn - forwarded));
+                    forwarded += keep.length;
+                    discarded += chunk.length - keep.length;
+                    if (discarded > count.bytesIn - prefix.bytesIn) fail("input-cut byte budget exceeded");
+                    callback(null, keep);
+                } });
+                gate.on("error", () => fail("input-cut relay error"));
+                gates.push(gate);
+                server.process.stdout.pipe(gate).pipe(client.process.stdin);
+            } else {
+                server.process.stdout.pipe(client.process.stdin);
+            }
             client.process.stdout.pipe(server.process.stdin, { end: last });
             if (inject) {
-                await Promise.race([client.diagnosticReady, client.completion.then(() => {
+                await Promise.race([Promise.all([client.diagnosticReady, waitForBytes(server, received + count.bytesIn)]), client.completion.then(() => {
                     if (!client.terminationRequested) fail("crash fixture closed before requested stop");
                 }), server.completion.then(() => {
                     if (!client.terminated) fail("server closed before requested client stop");
                 }), failed]);
                 if (failure) throw failure;
-                assertCounters(parseReport("crash_ready", client.diagnostics), count);
+                assertCounters(parseReport(withhold ? "input_cut_ready" : "crash_ready", client.diagnostics), clientCount);
                 if (client.closed || client.bytes !== count.bytesOut || server.bytes !== received + count.bytesIn) {
                     throw new Error("crash fixture barrier byte or process mismatch");
+                }
+                if (withhold && (forwarded !== prefix.bytesIn || discarded !== count.bytesIn - prefix.bytesIn)) {
+                    throw new Error("input-cut relay accounting mismatch");
                 }
                 // Only the locally spawned, checked child can be stopped.
                 client.terminationRequested = true;
@@ -168,9 +213,16 @@ async function runSegments(serverPath: string, clientPath: string, segments: num
                 client.completion, server.completion.then(() => { if (!client.closed) fail("server closed before replacement"); }),
             ]), failed]);
             if (failure) throw failure;
-            server.process.stdout.unpipe(client.process.stdin);
+            if (gate) {
+                server.process.stdout.unpipe(gate);
+                gate.unpipe(client.process.stdin);
+                gate.destroy();
+                withheldSnapshotBytes += discarded;
+            } else {
+                server.process.stdout.unpipe(client.process.stdin);
+            }
             client.process.stdout.unpipe(server.process.stdin);
-            assertCounters(parseReport(inject ? "crash_ready" : "client", client.diagnostics), count);
+            assertCounters(parseReport(withhold ? "input_cut_ready" : inject ? "crash_ready" : "client", client.diagnostics), clientCount);
             if (inject) {
                 if (!client.terminated) throw new Error("owned crash fixture termination not confirmed");
                 forcedStops++;
@@ -182,9 +234,10 @@ async function runSegments(serverPath: string, clientPath: string, segments: num
         }
         const serverReport = parseReport("server", server.diagnostics);
         assertCounters(serverReport, { ticks, full, delta, inputs: ticks, controls: sum("controls"), bytesIn: clientBytes, bytesOut: serverBytes });
-        return { ticks, full, delta, clientBytes, serverBytes, elapsedMs: performance.now() - startTime, clientProcesses: segments.length, forcedStops };
+        return { ticks, full, delta, clientBytes, serverBytes, elapsedMs: performance.now() - startTime, clientProcesses: segments.length, forcedStops, withheldSnapshotBytes, clientViewsApplied: ticks - Number(withheldSnapshotBytes !== 0) };
     } finally {
         clearTimeout(timer);
+        for (const gate of gates) gate.destroy();
         for (const child of owned) {
             if (!child.closed) {
                 child.process.kill("SIGKILL");

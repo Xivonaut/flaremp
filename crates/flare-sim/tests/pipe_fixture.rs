@@ -12,6 +12,50 @@ fn transcript(ticks: u64) -> Vec<u8> {
 }
 
 #[test]
+fn input_cut_does_not_apply_final_view_or_acknowledge_latest_input() {
+    use flare_protocol::record::read_fixture_record;
+    for ticks in [1, 16, 17, 31] {
+        let expected = transcript(ticks);
+        let mut server_output = Vec::new();
+        let server =
+            flare_server::pipe_fixture::run(&mut Cursor::new(&expected), &mut server_output, ticks)
+                .unwrap();
+        let mut stream = Cursor::new(&server_output);
+        read_fixture_record(&mut stream, RecordKind::Negotiation).unwrap();
+        for _ in 1..ticks {
+            read_fixture_record(&mut stream, RecordKind::Server).unwrap();
+        }
+        let prefix = stream.position() as usize;
+        let withheld = server_output.len() - prefix;
+        let final_full = ticks == 1 || contract::resync(ticks);
+        assert_eq!(withheld, if final_full { 91 } else { 66 });
+        let mut diagnostic = Vec::new();
+        let mut output = Vec::new();
+        assert_eq!(
+            flare_client::pipe_fixture::run_input_cut_first(
+                &mut Cursor::new(&server_output[..prefix]),
+                &mut output,
+                &mut diagnostic,
+                ticks
+            )
+            .unwrap_err(),
+            "input-cut fixture barrier released without supervisor termination"
+        );
+        assert_eq!(output, expected);
+        assert_eq!(diagnostic, format!("pipe_fixture_input_cut_ready ticks={} full={} delta={} inputs={} controls={} bytes_in={} bytes_out={}\n", ticks-1, server.full-u64::from(final_full), server.delta-u64::from(!final_full), ticks, ticks-1, prefix, server.bytes_in).as_bytes());
+        diagnostic.clear();
+        assert!(flare_client::pipe_fixture::run_input_cut_first(
+            &mut Cursor::new(&server_output[..prefix - 1]),
+            &mut Vec::new(),
+            &mut diagnostic,
+            ticks
+        )
+        .is_err());
+        assert!(diagnostic.is_empty());
+    }
+}
+
+#[test]
 fn crash_barrier_keeps_exact_unacknowledged_cut_and_never_returns_success() {
     let ticks = 17;
     let expected = transcript(ticks);

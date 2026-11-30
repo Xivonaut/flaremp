@@ -1369,3 +1369,14 @@ Linux x86_64 shared host, Rust 1.85.1 release, Node 24.22.3. One owned server an
 | 1,799 + 1,801 | 1 | 212 | 3,388 | 171,128 | 242,940 | 159.313 |
 
 Repeated the existing 128/10,000 virtual impairment regression in both layouts: 180 virtual ticks, 128/128 converged, 9,685 applied, 12,299 stale, no missing baseline/overflow/backpressure, virtual accepted-view P99 delay 133.333 ms. No new capacity wall-clock/RSS claim, uncontrolled crash handling, physical network or reconnect acceptance.
+
+## In-flight input recovery profile (ADR-128)
+
+Linux x86_64 shared host, Rust 1.85.1 release, Node 24.22.3. One owned server and two successive native clients. First client sends its final input but never applies its resulting full/delta snapshot. Supervisor confirms the server generated the full expected record span, withholds that one record, stops the owned first child, then resumes the same world with a fresh replacement. Counts are independently checked, not network measurements. Timings include startup, replacement and teardown; unpaced.
+
+| Active tick segments | Client-applied views | Full / delta produced | Withheld bytes | Client→server bytes | Server-produced bytes | Whole profile ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 17 + 35 | 51 | 5 / 47 | 91 | 2,480 | 3,597 | 14.975 |
+| 1,799 + 1,801 | 3,599 | 212 / 3,388 | 66 | 171,128 | 242,940 | 173.354 |
+
+The 128/10,000 virtual impairment regression again converged 128/128 in both layouts, 180 virtual ticks, 9,685 applied, 12,299 stale, zero missing baseline/overflow/backpressure, P99 virtual accepted-view delay 133.333 ms. No new capacity wall-clock/RSS result or actual network reconnect claim.
