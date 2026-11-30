@@ -1216,3 +1216,25 @@ ADR-120, Linux x86_64 shared host, Rust 1.85.1 release, original synthetic 128 p
 | 120 / 1024 / 6 | Clustered | 12,960 | 2,528 | 640/0 | 21,111,913/8,819,019 | 6.2/9.3/12.7 |
 
 Age 31 keeps the confirmed baseline (32 recoveries per layout); ages 32 and 33 require full recovery (64 per layout). The short-interval reference has max recovery age five. Other ordinary mandatory or age-expiry full frames are independently counted in total keyframe bytes. No actual network, paced deadline or hardware-specific threshold; these results establish bounded local recovery at capacity, not remediation of previous wall-clock spikes or acceptance of M04/M05.
+
+### Completion-deadline versus tick-work tails (2026-11-30)
+
+ADR-121, Linux x86_64 shared host, Rust 1.85.1 release, 128 original synthetic players/10,000 entities, adaptive 1,024-byte delta cap, fixed-input oscillating motion, one concurrent local consumer. Sequential `paced_profile 1200 1024 --fixed-input --oscillating --phases` then `paced_profile 600 1024 --output-budget 262144 --keyframe-budget 128370 --fixed-input --oscillating --phases`. Timings use 100 µs upper-bound histogram bins. Exact scheduler miss counts and positive completion-excess samples are independent of all-tick work quantiles.
+
+| Run/layout | Work P50/P95/P99 ms | Accepted local view delay P50/P95/P99 ms | Overruns | Failed/complete windows | Applied/matched views |
+|---|---:|---:|---:|---:|---:|
+| Uncapped distributed | 0.9/1.4/4.3 | 1.4/2.2/6.6 | 0 | 0/4 | 153,472 |
+| Uncapped clustered | 8.2/17.0/26.3 | 5.6/11.2/21.4 | 7 | 1/4 | 153,600 |
+| Capped distributed | 0.9/1.8/3.4 | 1.1/2.4/4.0 | 0 | 0/2 | 76,672 |
+| Capped clustered | 7.5/11.1/24.2 | 5.4/9.4/19.0 | 1 | 1/2 | 76,024 |
+
+| Dense run | Work over full period | Late start exhausted period | Both | Combined | Positive excess P50/P95/P99 upper ms |
+|---|---:|---:|---:|---:|---:|
+| 1,200 ticks | 6 | 1 | 0 | 0 | 27.6/72.6/72.6 (7 samples) |
+| 600 ticks, capped | 1 | 0 | 0 | 0 | 22.2/22.2/22.2 (1 sample) |
+
+Distributed runs had no misses, so excess quantiles are unobserved, not zero. Uncapped dense worst completion excess 72.597910 ms at tick 167 (work 105.829661 ms, start lateness 0.101583 ms); phase replication wall time 105.489 ms. Tick 238 was second worst by excess (51.441231 ms) despite work only 12.638823 ms and was absent from the largest-work list: start lateness 72.135741 ms alone exhausted the nominal period. Capped dense tick 172 excess 22.121251 ms (work 55.321320 ms, lateness 0.133264 ms; replication phase 55.011 ms). These relationships do not establish CPU time or preemption causes. Dense uncapped 17 ticks >=25 ms and capped 6; first uncapped window P99 <=36.1 ms and capped last window <=26.4 ms, both failed the exact work threshold. Two of twelve complete 300-tick windows missed the P99 target; the whole uncapped dense run also missed it.
+
+Elapsed distributed/dense 39.967/40.418 s uncapped and 19.967/20.030 s capped. Observed upstream/downstream encoded bytes: 6,138,880/9,428,214; 6,137,856/151,292,078; 3,066,880/4,742,689; 3,059,584/76,527,292 respectively (1.23/1.89, 1.21/29.95, 1.23/1.90, 1.22/30.57 Mbit/s, local payload, not wire overhead). Whole-child peak RSS (Python `RUSAGE_CHILDREN`) 75,184 KiB after first process and cumulative across both, including local client views. All 128 observed a view, maximum final age <=1 tick; zero missing/stale views, host pressure/skips, ingress pressure and unmatched start samples. Capped dense peak total/keyframe 236,745/128,370 bytes within caps, 756 startup keyframe deferrals, first view by tick 13, maximum subsequent gap one tick. Shutdown can leave last queued views unobserved. Different run durations, workloads and shared-host scheduling mean this is not a causal comparison or a performance optimization. Real network, controlled-hardware and sustained deadline/72-hour evidence remain open.
+
+Fresh rebuilt full-capacity virtual impairment run `impairment_profile -- 128 10000 120 1024` also passed both layouts: each 180 virtual ticks including recovery, 128/128 converged, 9,685 applied, 12,299 stale discarded, no missing baseline, overflow or backpressure; upstream 1,254/25,045 and downstream 1,152/23,040 periodic drops, 0–250 ms jitter/duplicates/reordering, virtual accepted-frame latency P99 133.333 ms. This is not physical network evidence.

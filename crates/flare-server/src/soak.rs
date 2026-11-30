@@ -297,6 +297,94 @@ impl Histogram {
 pub struct TimingSummary {
     pub work: Histogram,
     pub start_lateness: Histogram,
+    pub deadlines: DeadlineSummary,
+}
+
+impl TimingSummary {
+    pub fn record(&mut self, timing: TickTiming) {
+        self.work.record(timing.work);
+        self.start_lateness.record(timing.start_lateness);
+        self.deadlines.record(timing);
+    }
+}
+
+pub const DEADLINE_SAMPLE_LIMIT: usize = 8;
+
+/// Observable timing relationships only, not OS scheduling or CPU attribution.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeadlineClass {
+    WorkOverBudget,
+    LateStartExhaustedBudget,
+    Both,
+    Combined,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeadlineMiss {
+    pub tick: u64,
+    pub work: Duration,
+    pub start_lateness: Duration,
+    pub budget: Duration,
+    pub excess: Duration,
+    pub class: DeadlineClass,
+}
+
+/// Fixed-memory deadline evidence for misses only. Retain the largest exact
+/// completion excesses independently of the largest observed work samples.
+#[derive(Debug, Default)]
+pub struct DeadlineSummary {
+    pub excess: Box<Histogram>,
+    pub work_over_budget: u64,
+    pub late_start_exhausted: u64,
+    pub both: u64,
+    pub combined: u64,
+    worst: [Option<DeadlineMiss>; DEADLINE_SAMPLE_LIMIT],
+}
+
+impl DeadlineSummary {
+    pub fn record(&mut self, timing: TickTiming) {
+        debug_assert_eq!(timing.overrun, !timing.deadline_excess.is_zero());
+        if timing.deadline_excess.is_zero() {
+            return;
+        }
+        let (class, count) = match (
+            timing.work > timing.deadline_budget,
+            timing.start_lateness >= timing.deadline_budget,
+        ) {
+            (true, false) => (DeadlineClass::WorkOverBudget, &mut self.work_over_budget),
+            (false, true) => (
+                DeadlineClass::LateStartExhaustedBudget,
+                &mut self.late_start_exhausted,
+            ),
+            (true, true) => (DeadlineClass::Both, &mut self.both),
+            (false, false) => (DeadlineClass::Combined, &mut self.combined),
+        };
+        *count = count.saturating_add(1);
+        self.excess.record(timing.deadline_excess);
+        let sample = DeadlineMiss {
+            tick: timing.tick,
+            work: timing.work,
+            start_lateness: timing.start_lateness,
+            budget: timing.deadline_budget,
+            excess: timing.deadline_excess,
+            class,
+        };
+        if let Some(index) = self.worst.iter().position(|entry| {
+            entry.is_none_or(|old| {
+                sample.excess > old.excess
+                    || (sample.excess == old.excess && sample.tick < old.tick)
+            })
+        }) {
+            self.worst
+                .copy_within(index..DEADLINE_SAMPLE_LIMIT - 1, index + 1);
+            self.worst[index] = Some(sample);
+        }
+    }
+
+    /// Descending exact excess, then ascending tick.
+    pub fn worst(&self) -> impl Iterator<Item = &DeadlineMiss> {
+        self.worst.iter().flatten()
+    }
 }
 
 pub const SLOW_TICK_LIMIT: usize = 8;
@@ -415,9 +503,8 @@ impl PhaseTimingSummary {
             .saturating_add(phases.spatial_index)
             .saturating_add(phases.replication);
         let unattributed = timing.work.saturating_sub(measured);
-        self.timing.work.record(timing.work);
+        self.timing.record(timing);
         self.work_windows.record(timing);
-        self.timing.start_lateness.record(timing.start_lateness);
         self.commands.record(phases.commands);
         self.simulation.record(phases.simulation);
         self.spatial_index.record(phases.spatial_index);

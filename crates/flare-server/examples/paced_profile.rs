@@ -4,7 +4,7 @@ use flare_protocol::{decode_snapshot, encode_client};
 use flare_server::{
     checkpoint::PeriodicCheckpoints,
     soak::{
-        fixture_movement, tick_start_clock, Bound, FixtureInputClock, Histogram,
+        fixture_movement, tick_start_clock, Bound, DeadlineSummary, FixtureInputClock, Histogram,
         PhaseTimingSummary, TickStartReader, TimingSummary, ViewLatencySummary, WorkWindow,
         WORK_WINDOW_TICKS,
     },
@@ -313,6 +313,11 @@ fn report(profile: PacedProfile, observed: Observed, ticks: usize, layout: &str)
             .map(|s| s.start_lateness.as_micros())
             .collect(),
     );
+    let mut deadlines = DeadlineSummary::default();
+    for sample in &profile.samples {
+        deadlines.record(*sample);
+    }
+    print_deadlines(&deadlines, profile.run.overruns);
     print_distribution(
         "tick_start_to_applied_view",
         observed
@@ -389,6 +394,20 @@ fn print_histogram(label: &str, histogram: &Histogram) {
         histogram.max().map_or(0, |d| d.as_micros()),
         histogram.overflow()
     );
+}
+
+fn print_deadlines(summary: &DeadlineSummary, overruns: u64) {
+    assert_eq!(summary.excess.count(), overruns);
+    assert_eq!(
+        summary.work_over_budget + summary.late_start_exhausted + summary.both + summary.combined,
+        overruns
+    );
+    println!("deadline_misses count={overruns} work_over_budget={} late_start_exhausted={} both={} combined={} (observable timing relationships, not CPU attribution)", summary.work_over_budget, summary.late_start_exhausted, summary.both, summary.combined);
+    print_histogram("deadline_excess_misses_only", &summary.excess);
+    for miss in summary.worst() {
+        println!("deadline_miss tick={} class={:?} budget_ns={} excess_ns={} work_ns={} start_lateness_ns={}",
+            miss.tick, miss.class, miss.budget.as_nanos(), miss.excess.as_nanos(), miss.work.as_nanos(), miss.start_lateness.as_nanos());
+    }
 }
 
 fn print_window(label: &str, window: WorkWindow) {
@@ -611,6 +630,7 @@ fn report_summary(
     println!("layout={layout} players={MAX_PLAYERS} entities={MAX_ENTITIES} ticks={} elapsed_ms={} overruns={} host_backpressure={} replication_skipped={} (fixed-memory summary; no per-frame transcript)", run.ticks, run.elapsed.as_millis(), run.overruns, run.backpressure,run.replication_skipped);
     print_histogram("tick_work", &timing.work);
     print_histogram("start_lateness", &timing.start_lateness);
+    print_deadlines(&timing.deadlines, run.overruns);
     print_histogram("tick_start_to_applied_view", &latency.latency);
     println!(
         "view_latency_coverage matched={} unmatched={} applied={}",

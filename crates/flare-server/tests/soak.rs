@@ -1,6 +1,7 @@
 use flare_server::{
     soak::{
-        fixture_movement, Bound, Histogram, PhaseTimingSummary, SLOW_TICK_LIMIT, WORK_WINDOW_TICKS,
+        fixture_movement, Bound, DeadlineClass, DeadlineSummary, Histogram, PhaseTimingSummary,
+        DEADLINE_SAMPLE_LIMIT, SLOW_TICK_LIMIT, WORK_WINDOW_TICKS,
     },
     Host, HostError, TickPhases, TickTiming, MAX_SOAK_TICKS,
 };
@@ -72,6 +73,12 @@ fn phase_summary_keeps_exact_threshold_counts_and_bounded_slowest_samples() {
                 started_at: now,
                 work: Duration::from_millis(14 + tick),
                 start_lateness: Duration::from_micros(tick),
+                deadline_budget: Duration::from_millis(33),
+                deadline_excess: if tick >= 19 {
+                    Duration::from_micros((tick - 19) * 1000 + tick)
+                } else {
+                    Duration::ZERO
+                },
                 overrun: tick >= 19,
             },
             phases,
@@ -84,6 +91,8 @@ fn phase_summary_keeps_exact_threshold_counts_and_bounded_slowest_samples() {
             started_at: now,
             work: Duration::from_millis(34),
             start_lateness: Duration::ZERO,
+            deadline_budget: Duration::from_millis(35),
+            deadline_excess: Duration::ZERO,
             overrun: false,
         },
         phases,
@@ -94,12 +103,17 @@ fn phase_summary_keeps_exact_threshold_counts_and_bounded_slowest_samples() {
             started_at: now,
             work: Duration::from_millis(5),
             start_lateness: Duration::ZERO,
+            deadline_budget: Duration::from_millis(33),
+            deadline_excess: Duration::ZERO,
             overrun: false,
         },
         phases,
     );
     assert_eq!(summary.target_misses, 11);
     assert_eq!(summary.overruns, 2);
+    assert_eq!(summary.timing.deadlines.excess.count(), 2);
+    assert_eq!(summary.timing.deadlines.combined, 1);
+    assert_eq!(summary.timing.deadlines.work_over_budget, 1);
     assert_eq!(summary.timing.work.count(), 22);
     assert_eq!(summary.unattributed.count(), 22);
     assert_eq!(
@@ -133,6 +147,7 @@ fn phase_summary_paces_real_host_and_obeys_limits() {
     assert_eq!(run.ticks, 3);
     assert_eq!(summary.timing.work.max(), Some(run.max_tick_time));
     assert_eq!(summary.overruns, run.overruns);
+    assert_eq!(summary.timing.deadlines.excess.count(), run.overruns);
     for histogram in [
         &summary.timing.work,
         &summary.timing.start_lateness,
@@ -157,6 +172,7 @@ fn phase_summary_paces_real_host_and_obeys_limits() {
         .unwrap();
     assert_eq!(stopped.ticks, 0);
     assert_eq!(empty.timing.work.count(), 0);
+    assert_eq!(empty.timing.deadlines.excess.count(), 0);
     assert_eq!(empty.slowest().count(), 0);
     assert_eq!(empty.work_windows.partial(), None);
 }
@@ -217,6 +233,8 @@ fn windowed_summary_keeps_exact_threshold_and_excludes_partial_tail() {
                 started_at: now,
                 work,
                 start_lateness: Duration::ZERO,
+                deadline_budget: Duration::from_millis(33),
+                deadline_excess: work.saturating_sub(Duration::from_millis(33)),
                 overrun: work > Duration::from_millis(33),
             },
             TickPhases::default(),
@@ -246,6 +264,63 @@ fn windowed_summary_keeps_exact_threshold_and_excludes_partial_tail() {
     assert!(!partial.p99_target_met());
     assert_eq!(summary.target_misses, 13);
     assert_eq!(summary.overruns, 6);
+}
+
+#[test]
+fn deadline_misses_keep_exact_classes_and_largest_excess_not_largest_work() {
+    let mut summary = DeadlineSummary::default();
+    let budget = Duration::from_nanos(33_333_334);
+    let now = Instant::now();
+    let sample = |tick, work: Duration, late: Duration| {
+        let excess = (work + late).saturating_sub(budget);
+        TickTiming {
+            tick,
+            started_at: now,
+            work,
+            start_lateness: late,
+            deadline_budget: budget,
+            deadline_excess: excess,
+            overrun: !excess.is_zero(),
+        }
+    };
+    let ns = Duration::from_nanos;
+    summary.record(sample(1, budget, Duration::ZERO));
+    assert_eq!(summary.excess.count(), 0);
+    assert_eq!(summary.worst().count(), 0);
+    summary.record(sample(2, budget + ns(1), Duration::ZERO));
+    summary.record(sample(3, ns(1), budget));
+    summary.record(sample(4, budget + ns(1), budget));
+    summary.record(sample(5, budget, ns(1)));
+    assert_eq!(summary.work_over_budget, 1);
+    assert_eq!(summary.late_start_exhausted, 1);
+    assert_eq!(summary.both, 1);
+    assert_eq!(summary.combined, 1);
+    assert_eq!(summary.excess.count(), 4);
+    let classes: Vec<_> = summary.worst().map(|s| (s.tick, s.class)).collect();
+    assert_eq!(
+        classes,
+        [
+            (4, DeadlineClass::Both),
+            (2, DeadlineClass::WorkOverBudget),
+            (3, DeadlineClass::LateStartExhaustedBudget),
+            (5, DeadlineClass::Combined),
+        ]
+    );
+    for tick in (10..=100).rev() {
+        summary.record(sample(tick, ns(1), Duration::from_millis(150)));
+    }
+    assert_eq!(summary.excess.count(), 95);
+    assert_eq!(summary.late_start_exhausted, 92);
+    assert_eq!(summary.excess.overflow(), 91);
+    assert_eq!(summary.worst().count(), DEADLINE_SAMPLE_LIMIT);
+    assert_eq!(
+        summary.worst().map(|s| s.tick).collect::<Vec<_>>(),
+        (10..18).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        summary.excess.max(),
+        Some(Duration::from_millis(150) + ns(1) - budget)
+    );
 }
 
 #[test]
@@ -281,6 +356,7 @@ fn summary_has_one_sample_per_completed_tick_and_matches_run_max() {
     assert_eq!(summary.work.count(), 3);
     assert_eq!(summary.start_lateness.count(), 3);
     assert_eq!(summary.work.max(), Some(run.max_tick_time));
+    assert_eq!(summary.deadlines.excess.count(), run.overruns);
     assert!(matches!(
         host.run_summary(&AtomicBool::new(false), 1),
         Err(HostError::Stopped)
@@ -302,6 +378,8 @@ fn bounds_and_preexisting_stop_are_enforced() {
     assert_eq!(run.ticks, 0);
     assert_eq!(summary.work.count(), 0);
     assert_eq!(summary.work.percentile(99), None);
+    assert_eq!(summary.deadlines.excess.count(), 0);
+    assert_eq!(summary.deadlines.worst().count(), 0);
 }
 #[test]
 fn fixture_input_clock_has_exact_30hz_boundaries_and_coalesces_missed_slots() {

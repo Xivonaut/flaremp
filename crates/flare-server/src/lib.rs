@@ -226,6 +226,10 @@ pub struct TickTiming {
     pub started_at: Instant,
     pub work: Duration,
     pub start_lateness: Duration,
+    /// Exact rational period before any overrun reanchor.
+    pub deadline_budget: Duration,
+    /// Completion past the original next deadline, zero if met.
+    pub deadline_excess: Duration,
     pub overrun: bool,
 }
 
@@ -251,17 +255,18 @@ impl TickSchedule {
         self.deadline += Duration::from_nanos(u64::from(1_000_000_000 / TICK_HZ + extra));
     }
 
-    fn complete(&mut self, completed: Duration) -> bool {
+    fn complete(&mut self, completed: Duration) -> (Duration, Duration) {
+        let started_deadline = self.deadline;
         self.advance();
-        if completed > self.deadline {
+        let budget = self.deadline - started_deadline;
+        let excess = completed.saturating_sub(self.deadline);
+        if !excess.is_zero() {
             // Never run a burst of catch-up ticks after an overrun.
             self.deadline = completed;
             self.remainder = 0;
             self.advance();
-            true
-        } else {
-            false
         }
+        (budget, excess)
     }
 }
 
@@ -775,10 +780,7 @@ impl Host {
             tick_limit,
             clock,
             |_| Ok::<_, HostError>(()),
-            |sample, _| {
-                summary.work.record(sample.work);
-                summary.start_lateness.record(sample.start_lateness);
-            },
+            |sample, _| summary.record(sample),
         )?;
         Ok((run, summary))
     }
@@ -875,7 +877,8 @@ impl Host {
                 report.max_keyframe_bytes = report.max_keyframe_bytes.max(tick.keyframe_bytes);
                 report.movement_accepted += tick.movement_accepted as u64;
                 report.movement_applied += tick.movement_applied as u64;
-                let overrun = schedule.complete(completed);
+                let (deadline_budget, deadline_excess) = schedule.complete(completed);
+                let overrun = !deadline_excess.is_zero();
                 if overrun {
                     report.overruns += 1;
                 }
@@ -885,6 +888,8 @@ impl Host {
                         started_at: start,
                         work,
                         start_lateness,
+                        deadline_budget,
+                        deadline_excess,
                         overrun,
                     },
                     phases,
@@ -920,7 +925,7 @@ mod tests {
     fn schedule_is_exact_at_thirty_hz() {
         let mut schedule = TickSchedule::default();
         for _ in 0..30 {
-            assert!(!schedule.complete(schedule.deadline));
+            assert_eq!(schedule.complete(schedule.deadline).1, Duration::ZERO);
         }
         assert_eq!(schedule.deadline, Duration::from_secs(1));
     }
@@ -928,8 +933,35 @@ mod tests {
     #[test]
     fn overrun_reanchors_without_catch_up() {
         let mut schedule = TickSchedule::default();
-        assert!(schedule.complete(Duration::from_millis(100)));
+        assert_eq!(
+            schedule.complete(Duration::from_millis(100)),
+            (
+                Duration::from_nanos(33_333_333),
+                Duration::from_nanos(66_666_667)
+            )
+        );
         assert_eq!(schedule.deadline, Duration::from_nanos(133_333_333));
-        assert!(!schedule.complete(Duration::from_millis(140)));
+        assert_eq!(
+            schedule.complete(Duration::from_millis(140)).1,
+            Duration::ZERO
+        );
+    }
+
+    #[test]
+    fn exact_deadline_and_one_nanosecond_late_preserve_period_accounting() {
+        let mut schedule = TickSchedule::default();
+        assert_eq!(
+            schedule.complete(Duration::from_nanos(33_333_333)),
+            (Duration::from_nanos(33_333_333), Duration::ZERO)
+        );
+        assert_eq!(
+            schedule.complete(Duration::from_nanos(66_666_666)),
+            (Duration::from_nanos(33_333_333), Duration::ZERO)
+        );
+        assert_eq!(
+            schedule.complete(Duration::from_nanos(100_000_001)),
+            (Duration::from_nanos(33_333_334), Duration::from_nanos(1))
+        );
+        assert_eq!(schedule.deadline, Duration::from_nanos(133_333_334));
     }
 }

@@ -420,6 +420,10 @@ fn paced_profile_has_one_bounded_sample_per_completed_tick() {
         .samples
         .windows(2)
         .all(|pair| pair[0].started_at <= pair[1].started_at));
+    assert!(profile.samples.iter().all(|sample| {
+        (33_333_333..=33_333_334).contains(&sample.deadline_budget.as_nanos())
+            && sample.overrun != sample.deadline_excess.is_zero()
+    }));
     assert_eq!(
         profile.samples.iter().map(|sample| sample.work).max(),
         Some(profile.run.max_tick_time)
