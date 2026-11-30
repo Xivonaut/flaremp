@@ -20,7 +20,7 @@ pub enum CheckpointError {
 }
 
 // Standard CRC-32/ISO-HDLC, for accidental corruption only, not authentication.
-fn crc32(bytes: &[u8]) -> u32 {
+pub(super) fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = u32::MAX;
     for byte in bytes {
         crc ^= u32::from(*byte);

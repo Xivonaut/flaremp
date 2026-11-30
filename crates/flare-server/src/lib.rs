@@ -3,6 +3,7 @@ pub mod authority;
 pub mod checkpoint;
 pub mod framed;
 pub mod pipe_fixture;
+pub mod population;
 pub mod resources;
 pub mod soak;
 use flare_core::{
@@ -148,6 +149,8 @@ pub enum HostError {
     InvalidProfileLimit,
     InvalidOutputBudget,
     InvalidKeyframeBudget,
+    SavedCharacterRequired,
+    SavedCharacterNotFound,
 }
 
 impl From<WorldError> for HostError {
@@ -282,6 +285,7 @@ pub struct Host {
     output_cursor: Option<SessionId>,
     reconnect_grace: u64,
     suspended: BTreeMap<SessionId, u64>,
+    saved_population: Option<population::SavedPopulation>,
 }
 
 impl Host {
@@ -358,6 +362,11 @@ impl Host {
         if self.stopped {
             return Err(HostError::Stopped);
         }
+        if self.world.entities().len() + self.unclaimed_character_count()
+            >= flare_core::MAX_ENTITIES
+        {
+            return Err(WorldError::Capacity.into());
+        }
         Ok(self.world.spawn_dynamic(kind, dimension, position)?)
     }
 
@@ -403,6 +412,11 @@ impl Host {
         if self.stopped {
             return Err(HostError::Stopped);
         }
+        if self.world.entities().len() + self.unclaimed_character_count()
+            >= flare_core::MAX_ENTITIES
+        {
+            return Err(WorldError::Capacity.into());
+        }
         Ok(self.world.spawn_object(dimension, position)?)
     }
 
@@ -417,6 +431,19 @@ impl Host {
     ) -> Result<LocalClient, HostError> {
         if self.stopped {
             return Err(HostError::Stopped);
+        }
+        if self
+            .saved_population
+            .as_ref()
+            .is_some_and(|saved| saved.conflicts(account, character))
+        {
+            return Err(HostError::SavedCharacterRequired);
+        }
+        let reserved = self.unclaimed_character_count();
+        if self.world.entities().len() + reserved >= flare_core::MAX_ENTITIES
+            || self.peers.len() + self.suspended.len() + reserved >= MAX_PLAYERS
+        {
+            return Err(WorldError::Capacity.into());
         }
         let session = self
             .world

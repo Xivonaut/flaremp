@@ -1,10 +1,14 @@
 use std::collections::BTreeMap;
 
 mod checkpoint;
+mod population;
 pub use checkpoint::{
     CheckpointCapture, CheckpointChange, CheckpointDiff, CheckpointEntity, CheckpointError,
     CorrectionError, CorrectionPlan, CorrectionReceipt, SpatialCorrection, MAX_CHECKPOINT_BYTES,
     MAX_CORRECTION_ENTITIES,
+};
+pub use population::{
+    CharacterRecord, PopulationCheckpoint, PopulationError, MAX_POPULATION_BYTES,
 };
 
 pub const TICK_HZ: u32 = 30;
@@ -219,8 +223,27 @@ impl World {
         {
             return Err(WorldError::DuplicateLogin);
         }
-        let session = SessionId(self.allocate()?);
-        let entity = self.spawn(EntityKind::Player, dimension, position)?;
+        // Admission is one transaction: failed validation/capacity must not
+        // consume half of the two required identities.
+        if !position.valid_position() {
+            return Err(WorldError::InvalidPosition);
+        }
+        if self.entities.len() >= MAX_ENTITIES {
+            return Err(WorldError::Capacity);
+        }
+        let end = self.next_id.checked_add(2).ok_or(WorldError::IdExhausted)?;
+        let session = SessionId(end - 1);
+        let entity = EntityId(end);
+        self.next_id = end;
+        self.entities.insert(
+            entity,
+            Entity {
+                id: entity,
+                kind: EntityKind::Player,
+                dimension,
+                position,
+            },
+        );
         self.sessions.insert(
             session,
             PlayerSession {
