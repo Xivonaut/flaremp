@@ -1,7 +1,7 @@
-use flare_core::{Entity, EntityId, EntityKind, Input, Vec3};
+use flare_core::{Entity, EntityId, EntityKind, Input, OwnedInput, OwnershipGeneration, Vec3};
 use flare_protocol::{
-    decode_client, decode_snapshot, encode_client, encode_snapshot, ClientMessage, CodecError,
-    MAX_FRAME_BYTES,
+    decode_client, decode_owned_input, decode_snapshot, encode_client, encode_owned_input,
+    encode_snapshot, ClientMessage, CodecError, MAX_FRAME_BYTES, OWNED_INPUT_FRAME_BYTES,
 };
 use flare_sync::{ApplyStatus, ClientView, Snapshot, MAX_VISIBLE};
 
@@ -31,6 +31,100 @@ fn input_ack_and_resync_round_trip_with_stable_header() {
         ClientMessage::Resync,
     ] {
         assert_eq!(decode_client(&encode_client(message).unwrap()), Ok(message));
+    }
+}
+
+#[test]
+fn optional_owned_input_has_exact_fixed_encoding_and_preserves_legacy_codec() {
+    let command = OwnedInput {
+        entity: EntityId(0x0102_0304_0506_0708),
+        generation: OwnershipGeneration(u64::MAX),
+        input: Input {
+            sequence: 42,
+            x: 0.5,
+            y: -1.0,
+        },
+    };
+    let bytes = encode_owned_input(command).unwrap();
+    assert_eq!(bytes.len(), OWNED_INPUT_FRAME_BYTES);
+    assert_eq!(&bytes[..8], b"FLMP\x01\x00\x05\x00");
+    assert_eq!(&bytes[8..16], &command.entity.0.to_le_bytes());
+    assert_eq!(&bytes[16..24], &command.generation.0.to_le_bytes());
+    assert_eq!(&bytes[24..32], &42u64.to_le_bytes());
+    assert_eq!(decode_owned_input(&bytes), Ok(command));
+    assert_eq!(decode_client(&bytes), Err(CodecError::Direction));
+    assert_eq!(
+        decode_owned_input(&encode_client(ClientMessage::Input(command.input)).unwrap()),
+        Err(CodecError::Direction)
+    );
+    for len in 0..bytes.len() {
+        assert_eq!(decode_owned_input(&bytes[..len]), Err(CodecError::Length));
+    }
+    let mut extra = bytes.clone();
+    extra.push(0);
+    assert_eq!(decode_owned_input(&extra), Err(CodecError::Length));
+}
+
+#[test]
+fn owned_input_rejects_invalid_structural_values_on_both_codec_directions() {
+    let valid = OwnedInput {
+        entity: EntityId(1),
+        generation: OwnershipGeneration(1),
+        input: Input {
+            sequence: 1,
+            x: 1.0,
+            y: 0.0,
+        },
+    };
+    let bytes = encode_owned_input(valid).unwrap();
+    for (offset, invalid) in [(8, 0u64), (16, 0), (24, 0)] {
+        let mut malformed = bytes.clone();
+        malformed[offset..offset + 8].copy_from_slice(&invalid.to_le_bytes());
+        assert_eq!(
+            decode_owned_input(&malformed),
+            Err(CodecError::InvalidValue)
+        );
+    }
+    for malformed in [
+        OwnedInput {
+            entity: EntityId(0),
+            ..valid
+        },
+        OwnedInput {
+            generation: OwnershipGeneration(0),
+            ..valid
+        },
+        OwnedInput {
+            input: Input {
+                sequence: 0,
+                ..valid.input
+            },
+            ..valid
+        },
+        OwnedInput {
+            input: Input {
+                x: f32::NAN,
+                ..valid.input
+            },
+            ..valid
+        },
+        OwnedInput {
+            input: Input {
+                y: 2.0,
+                ..valid.input
+            },
+            ..valid
+        },
+    ] {
+        assert_eq!(encode_owned_input(malformed), Err(CodecError::InvalidValue));
+    }
+    for value in [f32::NAN, f32::INFINITY, 2.0] {
+        let mut malformed = bytes.clone();
+        malformed[32..36].copy_from_slice(&value.to_le_bytes());
+        assert_eq!(
+            decode_owned_input(&malformed),
+            Err(CodecError::InvalidValue)
+        );
     }
 }
 

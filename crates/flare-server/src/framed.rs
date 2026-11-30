@@ -3,8 +3,13 @@
 use crate::{FrameError, Host, HostError, LocalClient};
 use flare_core::{AccountId, CharacterId, ConnectionId, SessionId, Vec3};
 use flare_protocol::{
-    negotiation::{decode_offer, encode_accept, negotiate, NegotiationError, ACCEPT_BYTES},
+    decode_owned_input,
+    negotiation::{
+        decode_offer, encode_accept, negotiate, Accepted, NegotiationError, ACCEPT_BYTES,
+        CAP_OWNED_INPUT,
+    },
     record::{encode_record, RecordDecoder, RecordError, RecordKind},
+    OWNED_INPUT_FRAME_BYTES,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +44,7 @@ pub struct FramedLocalClient {
     endpoint: Option<LocalClient>,
     decoder: RecordDecoder,
     pending: Option<Vec<u8>>,
+    owned_input: bool,
 }
 
 impl Host {
@@ -58,7 +64,7 @@ impl Host {
         let endpoint = self
             .resume_fixture(session, account, character, connection)
             .map_err(FramedAdmissionError::Host)?;
-        Ok((FramedLocalClient::new(endpoint), answer))
+        Ok((FramedLocalClient::new(endpoint, accepted), answer))
     }
 
     /// Only trusted fixture code may call this. The offer contains no identity proof;
@@ -78,17 +84,23 @@ impl Host {
         let endpoint = self
             .admit_fixture(account, connection, character, dimension, position)
             .map_err(FramedAdmissionError::Host)?;
-        Ok((FramedLocalClient::new(endpoint), answer))
+        Ok((FramedLocalClient::new(endpoint, accepted), answer))
     }
 }
 
 impl FramedLocalClient {
-    fn new(endpoint: LocalClient) -> Self {
+    fn new(endpoint: LocalClient, accepted: Accepted) -> Self {
+        let owned_input = accepted.capabilities & CAP_OWNED_INPUT != 0;
         Self {
             session: endpoint.session(),
             endpoint: Some(endpoint),
-            decoder: RecordDecoder::new(RecordKind::Client),
+            decoder: RecordDecoder::new(if owned_input {
+                RecordKind::ClientWithOwnership
+            } else {
+                RecordKind::Client
+            }),
             pending: None,
+            owned_input,
         }
     }
 
@@ -107,7 +119,21 @@ impl FramedLocalClient {
         consumed: usize,
     ) -> Result<SubmitProgress, StreamError> {
         let endpoint = self.endpoint.as_ref().ok_or(StreamError::Closed)?;
-        match endpoint.try_submit_frame(&payload) {
+        let result = if self.owned_input && payload.len() == OWNED_INPUT_FRAME_BYTES {
+            decode_owned_input(&payload)
+                .map_err(FrameError::Codec)
+                .and_then(|input| {
+                    endpoint
+                        .try_submit_owned(input)
+                        .map_err(|error| match error {
+                            std::sync::mpsc::TrySendError::Full(_) => FrameError::Backpressure,
+                            std::sync::mpsc::TrySendError::Disconnected(_) => FrameError::Closed,
+                        })
+                })
+        } else {
+            endpoint.try_submit_frame(&payload)
+        };
+        match result {
             Ok(()) => Ok(SubmitProgress {
                 consumed,
                 state: SubmitState::Submitted,

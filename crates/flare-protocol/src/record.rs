@@ -2,7 +2,7 @@
 //! No socket, cryptography, authentication or transport implementation.
 use crate::{
     negotiation::{ACCEPT_BYTES, OFFER_BYTES},
-    MAX_FRAME_BYTES,
+    MAX_FRAME_BYTES, OWNED_INPUT_FRAME_BYTES,
 };
 use flare_sync::SNAPSHOT_FRAME_OVERHEAD;
 use std::io::{self, Read};
@@ -11,6 +11,8 @@ use std::io::{self, Read};
 pub enum RecordKind {
     Negotiation,
     Client,
+    /// Only after successful optional owned-input capability negotiation.
+    ClientWithOwnership,
     Server,
 }
 
@@ -19,6 +21,9 @@ impl RecordKind {
         match self {
             Self::Negotiation => size == OFFER_BYTES || size == ACCEPT_BYTES,
             Self::Client => matches!(size, 8 | 16 | 24),
+            Self::ClientWithOwnership => {
+                Self::Client.permits(size) || size == OWNED_INPUT_FRAME_BYTES
+            }
             Self::Server => (SNAPSHOT_FRAME_OVERHEAD..=MAX_FRAME_BYTES).contains(&size),
         }
     }

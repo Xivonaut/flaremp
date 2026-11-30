@@ -1,7 +1,12 @@
-use flare_core::{AccountId, CharacterId, ConnectionId, Input, Vec3, MAX_ENTITIES, MAX_PLAYERS};
+use flare_core::{
+    AccountId, CharacterId, ConnectionId, EntityId, EntityKind, Input, OwnedInput,
+    OwnershipGeneration, Vec3, MAX_ENTITIES, MAX_PLAYERS,
+};
 use flare_protocol::{
-    decode_snapshot, encode_client,
-    negotiation::{decode_accept, encode_offer, NegotiationError, Offer, CORE_CAPABILITIES},
+    decode_snapshot, encode_client, encode_owned_input,
+    negotiation::{
+        decode_accept, encode_offer, NegotiationError, Offer, CAP_OWNED_INPUT, CORE_CAPABILITIES,
+    },
     record::{encode_record, RecordDecoder, RecordError, RecordKind},
     CodecError,
 };
@@ -30,6 +35,50 @@ fn admit(host: &mut Host, id: u64) -> FramedLocalClient {
     client
 }
 
+fn admit_owned(host: &mut Host, id: u64) -> FramedLocalClient {
+    let offer = Offer {
+        optional: CAP_OWNED_INPUT,
+        ..Offer::default()
+    };
+    let (client, accepted) = host
+        .admit_framed_fixture(
+            &encode_offer(offer).unwrap(),
+            AccountId(id),
+            ConnectionId(id),
+            CharacterId(id),
+            0,
+            Vec3::default(),
+        )
+        .unwrap();
+    assert_eq!(
+        decode_accept(offer, &accepted).unwrap().capabilities,
+        CORE_CAPABILITIES | CAP_OWNED_INPUT
+    );
+    client
+}
+
+fn owned_record(
+    entity: EntityId,
+    generation: OwnershipGeneration,
+    sequence: u64,
+    x: f32,
+) -> Vec<u8> {
+    let input = OwnedInput {
+        entity,
+        generation,
+        input: Input {
+            sequence,
+            x,
+            y: 0.0,
+        },
+    };
+    encode_record(
+        RecordKind::ClientWithOwnership,
+        &encode_owned_input(input).unwrap(),
+    )
+    .unwrap()
+}
+
 fn record(command: Command) -> Vec<u8> {
     encode_record(RecordKind::Client, &encode_client(command).unwrap()).unwrap()
 }
@@ -48,6 +97,291 @@ fn snapshot(client: &FramedLocalClient) -> flare_sync::Snapshot {
     let progress = decoder.push(&record).unwrap();
     assert_eq!(progress.consumed, record.len());
     decode_snapshot(&progress.payload.unwrap()).unwrap()
+}
+
+#[test]
+fn negotiated_owned_inputs_use_authoritative_generation_and_session_fences() {
+    let mut host = Host::default();
+    let mut a = admit_owned(&mut host, 1);
+    let mut b = admit_owned(&mut host, 2);
+    let entity = host
+        .spawn_fixture_dynamic(EntityKind::Vehicle, 0, Vec3::default())
+        .unwrap();
+    let initial = host.world().ownership(entity).unwrap();
+    let first = host
+        .assign_fixture_owner(entity, initial.generation, a.session(), 5)
+        .unwrap();
+    let bytes = owned_record(entity, first.generation, 1, 1.0);
+    assert_eq!(
+        a.push_client_bytes(&bytes[..7]).unwrap().state,
+        SubmitState::NeedMore
+    );
+    assert_eq!(
+        a.push_client_bytes(&bytes[7..]).unwrap().state,
+        SubmitState::Submitted
+    );
+    let report = host.tick_once().unwrap();
+    assert_eq!((report.commands, report.rejected, report.sent), (1, 0, 2));
+    assert_eq!(host.world().entities()[&entity].position.x, 0.2);
+    for client in [&a, &b] {
+        assert!(snapshot(client)
+            .upserts
+            .iter()
+            .any(|e| e.id == entity && e.position.x == 0.2));
+    }
+    a.push_client_bytes(&owned_record(entity, first.generation, 2, 1.0))
+        .unwrap();
+    let second = host
+        .assign_fixture_owner(entity, first.generation, b.session(), 5)
+        .unwrap();
+    a.push_client_bytes(&owned_record(entity, second.generation, 1, 1.0))
+        .unwrap();
+    b.push_client_bytes(&owned_record(entity, second.generation, 1, -1.0))
+        .unwrap();
+    b.push_client_bytes(&owned_record(entity, second.generation, 1, 1.0))
+        .unwrap();
+    let report = host.tick_once().unwrap();
+    assert_eq!((report.commands, report.rejected, report.sent), (4, 3, 2));
+    assert_eq!(
+        host.world().ownership(entity).unwrap().last_applied_input,
+        1
+    );
+    assert_eq!(host.world().entities()[&entity].position.x, 0.0);
+    for client in [&a, &b] {
+        assert!(snapshot(client)
+            .upserts
+            .iter()
+            .any(|e| e.id == entity && e.position.x == 0.0));
+    }
+    let revoked = host
+        .revoke_fixture_owner(entity, second.generation)
+        .unwrap();
+    b.push_client_bytes(&owned_record(entity, second.generation, 2, 1.0))
+        .unwrap();
+    let report = host.tick_once().unwrap();
+    assert_eq!((report.commands, report.rejected), (1, 1));
+    assert_eq!(host.world().ownership(entity).unwrap(), revoked);
+    assert_eq!(host.world().entities()[&entity].position.x, 0.0);
+}
+
+#[test]
+fn core_only_endpoint_never_admits_optional_owned_record() {
+    let mut host = Host::default();
+    let mut legacy = admit(&mut host, 1);
+    let session = legacy.session();
+    let entity = host
+        .spawn_fixture_dynamic(EntityKind::Npc, 0, Vec3::default())
+        .unwrap();
+    let lease = host
+        .assign_fixture_owner(
+            entity,
+            host.world().ownership(entity).unwrap().generation,
+            session,
+            5,
+        )
+        .unwrap();
+    let bytes = owned_record(entity, lease.generation, 1, 1.0);
+    // The legacy record decoder rejects the length prefix before any body is admitted.
+    assert_eq!(
+        legacy.push_client_bytes(&bytes[..4]),
+        Err(StreamError::Record(RecordError::Length))
+    );
+    assert_eq!(
+        legacy.push_client_bytes(&bytes[4..]),
+        Err(StreamError::Closed)
+    );
+    let report = host.tick_once().unwrap();
+    assert_eq!((report.commands, report.disconnected), (0, 1));
+    assert_eq!(host.world().entities()[&entity].position.x, 0.0);
+    assert_eq!(host.world().ownership(entity).unwrap().owner, None);
+}
+
+#[test]
+fn resumed_endpoint_renegotiates_optional_ownership_records() {
+    let mut host = Host::default().with_reconnect_grace(6).unwrap();
+    let mut old = admit_owned(&mut host, 1);
+    let session = old.session();
+    let entity = host
+        .spawn_fixture_dynamic(EntityKind::Npc, 0, Vec3::default())
+        .unwrap();
+    let first = host
+        .assign_fixture_owner(
+            entity,
+            host.world().ownership(entity).unwrap().generation,
+            session,
+            5,
+        )
+        .unwrap();
+    host.disconnect_fixture(session).unwrap();
+    assert_eq!(host.world().ownership(entity).unwrap().owner, None);
+    let offer = Offer::default();
+    let (mut resumed, answer) = host
+        .resume_framed_fixture(
+            &encode_offer(offer).unwrap(),
+            session,
+            AccountId(1),
+            CharacterId(1),
+            ConnectionId(2),
+        )
+        .unwrap();
+    assert_eq!(
+        decode_accept(offer, &answer).unwrap().capabilities,
+        CORE_CAPABILITIES
+    );
+    let second = host
+        .assign_fixture_owner(
+            entity,
+            host.world().ownership(entity).unwrap().generation,
+            session,
+            5,
+        )
+        .unwrap();
+    assert_ne!(first.generation, second.generation);
+    assert_eq!(
+        old.push_client_bytes(&owned_record(entity, first.generation, 1, 1.0)),
+        Err(StreamError::Frame(FrameError::Closed))
+    );
+    assert_eq!(
+        resumed.push_client_bytes(&owned_record(entity, second.generation, 1, 1.0)),
+        Err(StreamError::Record(RecordError::Length))
+    );
+    let report = host.tick_once().unwrap();
+    assert_eq!((report.commands, report.disconnected), (0, 1));
+    assert_eq!(host.world().entities()[&entity].position.x, 0.0);
+}
+
+#[test]
+fn owned_record_uses_same_bounded_pending_mailbox_and_ordered_retry() {
+    let mut host = Host::default();
+    let mut client = admit_owned(&mut host, 1);
+    let entity = host
+        .spawn_fixture_dynamic(EntityKind::Npc, 0, Vec3::default())
+        .unwrap();
+    let lease = host
+        .assign_fixture_owner(
+            entity,
+            host.world().ownership(entity).unwrap().generation,
+            client.session(),
+            30,
+        )
+        .unwrap();
+    for sequence in 1..=INPUT_CAPACITY as u64 {
+        assert_eq!(
+            client
+                .push_client_bytes(&owned_record(entity, lease.generation, sequence, 0.0))
+                .unwrap()
+                .state,
+            SubmitState::Submitted
+        );
+    }
+    let pending = owned_record(entity, lease.generation, INPUT_CAPACITY as u64 + 1, 0.0);
+    let progress = client.push_client_bytes(&pending).unwrap();
+    assert_eq!(
+        progress,
+        SubmitProgress {
+            consumed: pending.len(),
+            state: SubmitState::Backpressure
+        }
+    );
+    let next = record(input(1));
+    assert_eq!(
+        client.push_client_bytes(&next).unwrap(),
+        SubmitProgress {
+            consumed: 0,
+            state: SubmitState::Backpressure
+        }
+    );
+    let report = host.tick_once().unwrap();
+    assert_eq!(
+        (report.commands, report.rejected),
+        (flare_server::COMMANDS_PER_SESSION_TICK, 0)
+    );
+    snapshot(&client);
+    assert_eq!(
+        client.push_client_bytes(&next).unwrap(),
+        SubmitProgress {
+            consumed: 0,
+            state: SubmitState::Submitted
+        }
+    );
+    assert_eq!(
+        client.push_client_bytes(&next).unwrap(),
+        SubmitProgress {
+            consumed: next.len(),
+            state: SubmitState::Submitted
+        }
+    );
+    for _ in 0..4 {
+        let report = host.tick_once().unwrap();
+        assert_eq!(report.rejected, 0);
+        snapshot(&client);
+    }
+    assert_eq!(
+        host.world().ownership(entity).unwrap().last_applied_input,
+        INPUT_CAPACITY as u64 + 1
+    );
+    assert_eq!(
+        host.world()
+            .session(client.session())
+            .unwrap()
+            .last_applied_input,
+        1
+    );
+    assert_eq!(client.finish_input(), Ok(false));
+}
+
+#[test]
+fn pending_owned_record_is_revalidated_after_generation_change() {
+    let mut host = Host::default();
+    let mut client = admit_owned(&mut host, 1);
+    let entity = host
+        .spawn_fixture_dynamic(EntityKind::Npc, 0, Vec3::default())
+        .unwrap();
+    let initial = host.world().ownership(entity).unwrap();
+    let first = host
+        .assign_fixture_owner(entity, initial.generation, client.session(), 30)
+        .unwrap();
+    for sequence in 1..=INPUT_CAPACITY as u64 {
+        client
+            .push_client_bytes(&owned_record(entity, first.generation, sequence, 1.0))
+            .unwrap();
+    }
+    let pending = owned_record(entity, first.generation, INPUT_CAPACITY as u64 + 1, 1.0);
+    assert_eq!(
+        client.push_client_bytes(&pending).unwrap().state,
+        SubmitState::Backpressure
+    );
+    let second = host
+        .assign_fixture_owner(entity, first.generation, client.session(), 30)
+        .unwrap();
+    let mut rejected = host.tick_once().unwrap().rejected;
+    snapshot(&client);
+    assert_eq!(host.world().entities()[&entity].position.x, 0.0);
+    let current = owned_record(entity, second.generation, 1, -1.0);
+    assert_eq!(
+        client.push_client_bytes(&current).unwrap(),
+        SubmitProgress {
+            consumed: 0,
+            state: SubmitState::Submitted
+        }
+    );
+    assert_eq!(
+        client.push_client_bytes(&current).unwrap(),
+        SubmitProgress {
+            consumed: current.len(),
+            state: SubmitState::Submitted
+        }
+    );
+    for _ in 0..4 {
+        rejected += host.tick_once().unwrap().rejected;
+        snapshot(&client);
+    }
+    assert_eq!(rejected, INPUT_CAPACITY + 1);
+    assert_eq!(
+        host.world().ownership(entity).unwrap().last_applied_input,
+        1
+    );
+    assert_eq!(host.world().entities()[&entity].position.x, -0.2);
 }
 
 #[test]

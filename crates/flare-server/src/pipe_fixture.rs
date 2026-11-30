@@ -6,10 +6,22 @@ use crate::{
 use flare_core::{AccountId, CharacterId, ConnectionId, Vec3};
 use flare_protocol::{
     decode_client, decode_snapshot,
+    negotiation::{decode_offer, encode_offer, CAP_OWNED_INPUT, OFFER_BYTES},
     pipe_fixture::{self as contract, Report},
     record::{encode_record, read_fixture_record, RecordKind},
 };
 use std::io::{Read, Write};
+
+fn core_pipe_offer(bytes: &[u8]) -> Result<[u8; OFFER_BYTES], String> {
+    let mut offer = decode_offer(bytes).map_err(|e| format!("fixture negotiation: {e:?}"))?;
+    // The finite lockstep pipe contract has only player input/control frames.
+    // Do not announce optional ingress that this particular fixture lacks.
+    if offer.required & CAP_OWNED_INPUT != 0 {
+        return Err("fixture negotiation: owned input unsupported by core pipe contract".into());
+    }
+    offer.optional &= !CAP_OWNED_INPUT;
+    encode_offer(offer).map_err(|e| format!("fixture negotiation: {e:?}"))
+}
 
 fn read_command(
     reader: &mut impl Read,
@@ -71,6 +83,7 @@ fn run_segments(
     let offer = read_fixture_record(reader, RecordKind::Negotiation)
         .map_err(|e| format!("fixture offer record: {e:?}"))?;
     report.bytes_in += offer.len();
+    let offer = core_pipe_offer(&offer[4..])?;
     let mut host = Host::default()
         .with_reconnect_grace(if second.is_some() {
             contract::RECONNECT_GRACE
@@ -83,7 +96,7 @@ fn run_segments(
         // not from the offer or any peer command.
         let (mut endpoint, accepted) = host
             .admit_framed_fixture(
-                &offer[4..],
+                &offer,
                 AccountId(1),
                 ConnectionId(1),
                 CharacterId(1),
@@ -201,9 +214,10 @@ fn run_segments(
             let offer = read_fixture_record(reader, RecordKind::Negotiation)
                 .map_err(|e| format!("fixture resume offer: {e:?}"))?;
             report.bytes_in += offer.len();
+            let offer = core_pipe_offer(&offer[4..])?;
             let (mut resumed, accepted) = host
                 .resume_framed_fixture(
-                    &offer[4..],
+                    &offer,
                     session,
                     AccountId(1),
                     CharacterId(1),
@@ -237,4 +251,52 @@ fn run_segments(
     })();
     host.shutdown();
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use flare_protocol::{
+        encode_client,
+        negotiation::{decode_accept, Offer, CORE_CAPABILITIES},
+    };
+    use std::io::Cursor;
+
+    #[test]
+    fn finite_core_pipe_declines_optional_ownership_and_rejects_required_ownership() {
+        let offer = Offer {
+            optional: CAP_OWNED_INPUT,
+            ..Offer::default()
+        };
+        let mut input =
+            encode_record(RecordKind::Negotiation, &encode_offer(offer).unwrap()).unwrap();
+        input.extend(
+            encode_record(
+                RecordKind::Client,
+                &encode_client(Command::Input(contract::input(1))).unwrap(),
+            )
+            .unwrap(),
+        );
+        let mut output = Vec::new();
+        let report = run(&mut Cursor::new(input), &mut output, 1).unwrap();
+        assert_eq!(report.ticks, 1);
+        let mut reader = Cursor::new(output);
+        let answer = read_fixture_record(&mut reader, RecordKind::Negotiation).unwrap();
+        assert_eq!(
+            decode_accept(offer, &answer[4..]).unwrap().capabilities,
+            CORE_CAPABILITIES
+        );
+        let snapshot = read_fixture_record(&mut reader, RecordKind::Server).unwrap();
+        assert_eq!(decode_snapshot(&snapshot[4..]).unwrap().last_input, 1);
+
+        let required = Offer {
+            required: CORE_CAPABILITIES | CAP_OWNED_INPUT,
+            ..Offer::default()
+        };
+        let bytes =
+            encode_record(RecordKind::Negotiation, &encode_offer(required).unwrap()).unwrap();
+        let mut output = Vec::new();
+        assert!(run(&mut Cursor::new(bytes), &mut output, 1).is_err());
+        assert!(output.is_empty());
+    }
 }

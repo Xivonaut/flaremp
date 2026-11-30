@@ -11,9 +11,11 @@ pub const ACCEPT_BYTES: usize = 16;
 pub const CAP_CONFIRMED_BASELINES: u32 = 1 << 0;
 pub const CAP_RESYNC: u32 = 1 << 1;
 pub const CAP_SEQUENCED_INPUT: u32 = 1 << 2;
+/// Optional generation-fenced synthetic vehicle/NPC movement input.
+pub const CAP_OWNED_INPUT: u32 = 1 << 3;
 pub const CORE_CAPABILITIES: u32 = CAP_CONFIRMED_BASELINES | CAP_RESYNC | CAP_SEQUENCED_INPUT;
 // Only advertise implemented v1 semantics.
-pub const SUPPORTED_CAPABILITIES: u32 = CORE_CAPABILITIES;
+pub const SUPPORTED_CAPABILITIES: u32 = CORE_CAPABILITIES | CAP_OWNED_INPUT;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Offer {
@@ -120,7 +122,10 @@ pub fn decode_offer(bytes: &[u8]) -> Result<Offer, NegotiationError> {
 }
 
 pub fn encode_accept(accepted: Accepted) -> Result<[u8; ACCEPT_BYTES], NegotiationError> {
-    if accepted.version != VERSION || accepted.capabilities != CORE_CAPABILITIES {
+    if accepted.version != VERSION
+        || accepted.capabilities & CORE_CAPABILITIES != CORE_CAPABILITIES
+        || accepted.capabilities & !SUPPORTED_CAPABILITIES != 0
+    {
         return Err(NegotiationError::InvalidAccept);
     }
     let mut bytes = [0; ACCEPT_BYTES];
@@ -139,7 +144,14 @@ pub fn decode_accept(offer: Offer, bytes: &[u8]) -> Result<Accepted, Negotiation
         version: u16::from_le_bytes(bytes[8..10].try_into().unwrap()),
         capabilities: u32::from_le_bytes(bytes[12..16].try_into().unwrap()),
     };
-    if accepted != negotiate(offer)? {
+    let supported = negotiate(offer)?;
+    let required = offer.required | CORE_CAPABILITIES;
+    // A compatible older peer may decline optional capabilities. It may
+    // neither omit required/core capabilities nor introduce unoffered bits.
+    if accepted.version != supported.version
+        || accepted.capabilities & required != required
+        || accepted.capabilities & !supported.capabilities != 0
+    {
         return Err(NegotiationError::InvalidAccept);
     }
     Ok(accepted)

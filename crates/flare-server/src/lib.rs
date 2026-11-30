@@ -99,7 +99,8 @@ impl LocalClient {
             })
     }
 
-    /// Typed local fixture only; the version-one frame codec does not carry ownership.
+    /// Typed local fixture ingress; optional framed ingress delegates here
+    /// only after negotiation and structural validation.
     pub fn try_submit_owned(&self, command: OwnedInput) -> Result<(), TrySendError<OwnedInput>> {
         if !self.open.load(Ordering::Acquire) {
             return Err(TrySendError::Disconnected(command));

@@ -2,7 +2,9 @@
 pub mod negotiation;
 pub mod pipe_fixture;
 pub mod record;
-use flare_core::{Entity, EntityId, EntityKind, Input, Vec3, WORLD_LIMIT};
+use flare_core::{
+    Entity, EntityId, EntityKind, Input, OwnedInput, OwnershipGeneration, Vec3, WORLD_LIMIT,
+};
 use flare_sync::{
     Snapshot, MAX_DELTA_FRAME_BYTES, MAX_VISIBLE, REMOVE_BYTES, SNAPSHOT_FRAME_OVERHEAD,
     UPSERT_BYTES,
@@ -17,6 +19,8 @@ const INPUT: u8 = 1;
 const ACK: u8 = 2;
 const RESYNC: u8 = 3;
 const SNAPSHOT: u8 = 4;
+const OWNED_INPUT: u8 = 5;
+pub const OWNED_INPUT_FRAME_BYTES: usize = HEADER + 32;
 pub const MAX_FRAME_BYTES: usize = MAX_DELTA_FRAME_BYTES;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -146,6 +150,45 @@ pub fn decode_client(bytes: &[u8]) -> Result<ClientMessage, CodecError> {
     };
     reader.finish()?;
     Ok(message)
+}
+
+/// Optional v1 frame. Only a transport that negotiated CAP_OWNED_INPUT may
+/// admit it. No session identity, authority grant, or position is encoded.
+pub fn encode_owned_input(command: OwnedInput) -> Result<Vec<u8>, CodecError> {
+    validate_owned_input(&command)?;
+    let mut bytes = header(OWNED_INPUT, OWNED_INPUT_FRAME_BYTES - HEADER);
+    bytes.extend(command.entity.0.to_le_bytes());
+    bytes.extend(command.generation.0.to_le_bytes());
+    bytes.extend(command.input.sequence.to_le_bytes());
+    bytes.extend(command.input.x.to_le_bytes());
+    bytes.extend(command.input.y.to_le_bytes());
+    Ok(bytes)
+}
+
+fn validate_owned_input(command: &OwnedInput) -> Result<(), CodecError> {
+    if command.entity.0 == 0 || command.generation.0 == 0 {
+        return Err(CodecError::InvalidValue);
+    }
+    validate_input(&command.input)
+}
+
+pub fn decode_owned_input(bytes: &[u8]) -> Result<OwnedInput, CodecError> {
+    let (kind, mut reader) = Reader::frame(bytes)?;
+    if kind != OWNED_INPUT {
+        return Err(CodecError::Direction);
+    }
+    let command = OwnedInput {
+        entity: EntityId(reader.u64()?),
+        generation: OwnershipGeneration(reader.u64()?),
+        input: Input {
+            sequence: reader.u64()?,
+            x: reader.f32()?,
+            y: reader.f32()?,
+        },
+    };
+    reader.finish()?;
+    validate_owned_input(&command)?;
+    Ok(command)
 }
 
 fn validate_snapshot(snapshot: &Snapshot) -> Result<(), CodecError> {

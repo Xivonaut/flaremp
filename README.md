@@ -26,7 +26,7 @@ Profile the bounded asynchronous remote entity placeholder lifecycle (no asset I
 cargo run --locked --release -p flare-sim --example entity_stream_profile -- 60 100
 ```
 
-Original dynamic vehicle/NPC fixtures support server-issued, generation-fenced movement leases with controlled handover, expiry, disconnect recovery and validated local inputs. This is a typed in-process capability only; the v1 wire format is unchanged and no real game physics or external ownership transport is present.
+Original dynamic vehicle/NPC fixtures support server-issued, generation-fenced movement leases with controlled handover, expiry, disconnect recovery and validated local inputs. The optional local framed v1 capability `CAP_OWNED_INPUT` now carries a bounded 40-byte generation-fenced movement command into the same server validator; core frame/snapshot bytes remain unchanged and the finite player-only pipe fixture declines that capability. No lease-grant command, outgoing lease metadata, real game physics or external ownership transport is present. See [protocol](docs/protocol.md#optional-generation-fenced-owned-input-adr-142).
 
 The local host also supports opt-in reconnect grace (up to 300 simulation ticks) through `Host::with_reconnect_grace`. During a trusted local disconnect the player remains stationary and retains identity and committed state until expiry. Resume binds a new endpoint with a complete snapshot and fresh client presentation; queued movement and ownership from the previous endpoint are discarded. This is not network authentication, automatic network reconnect or live server migration.
 

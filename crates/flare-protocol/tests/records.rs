@@ -1,15 +1,15 @@
-use flare_core::Input;
+use flare_core::{EntityId, Input, OwnedInput, OwnershipGeneration};
 use flare_protocol::{
-    decode_client, encode_client,
+    decode_client, decode_owned_input, encode_client, encode_owned_input,
     negotiation::{
         decode_accept, decode_offer, encode_accept, encode_offer, negotiate, Accepted,
-        NegotiationError, Offer, CAP_RESYNC, CORE_CAPABILITIES,
+        NegotiationError, Offer, CAP_OWNED_INPUT, CAP_RESYNC, CORE_CAPABILITIES,
     },
     record::{
         encode_record, read_fixture_record, FixtureReadError, RecordDecoder, RecordError,
         RecordKind,
     },
-    ClientMessage, MAX_FRAME_BYTES,
+    ClientMessage, MAX_FRAME_BYTES, OWNED_INPUT_FRAME_BYTES,
 };
 
 #[test]
@@ -95,6 +95,77 @@ fn negotiation_selects_only_implemented_version_and_capabilities() {
         ..Offer::default()
     };
     assert_eq!(negotiate(flexible), Ok(accepted));
+}
+
+#[test]
+fn owned_input_capability_is_optional_and_required_fails_closed() {
+    let optional = Offer {
+        optional: CAP_OWNED_INPUT,
+        ..Offer::default()
+    };
+    let accepted = negotiate(optional).unwrap();
+    assert_eq!(accepted.capabilities, CORE_CAPABILITIES | CAP_OWNED_INPUT);
+    let bytes = encode_accept(accepted).unwrap();
+    assert_eq!(decode_accept(optional, &bytes), Ok(accepted));
+    assert_eq!(
+        decode_accept(Offer::default(), &bytes),
+        Err(NegotiationError::InvalidAccept)
+    );
+    // An older compatible peer can decline a purely optional capability.
+    let legacy = negotiate(Offer::default()).unwrap();
+    let legacy_bytes = encode_accept(legacy).unwrap();
+    assert_eq!(decode_accept(optional, &legacy_bytes), Ok(legacy));
+    let required = Offer {
+        required: CORE_CAPABILITIES | CAP_OWNED_INPUT,
+        ..Offer::default()
+    };
+    assert_eq!(negotiate(required), Ok(accepted));
+    assert_eq!(
+        decode_accept(required, &legacy_bytes),
+        Err(NegotiationError::InvalidAccept)
+    );
+    assert_eq!(
+        encode_accept(Accepted {
+            capabilities: CORE_CAPABILITIES | (1 << 31),
+            ..legacy
+        }),
+        Err(NegotiationError::InvalidAccept)
+    );
+}
+
+#[test]
+fn owned_record_size_is_admitted_only_in_negotiated_record_mode() {
+    let command = OwnedInput {
+        entity: EntityId(1),
+        generation: OwnershipGeneration(2),
+        input: Input {
+            sequence: 3,
+            x: 1.0,
+            y: 0.0,
+        },
+    };
+    let payload = encode_owned_input(command).unwrap();
+    assert_eq!(payload.len(), OWNED_INPUT_FRAME_BYTES);
+    assert_eq!(
+        encode_record(RecordKind::Client, &payload),
+        Err(RecordError::Length)
+    );
+    let record = encode_record(RecordKind::ClientWithOwnership, &payload).unwrap();
+    let mut legacy = RecordDecoder::new(RecordKind::Client);
+    assert_eq!(legacy.push(&record[..4]), Err(RecordError::Length));
+    for split in 0..record.len() {
+        let mut decoder = RecordDecoder::new(RecordKind::ClientWithOwnership);
+        assert!(decoder.push(&record[..split]).unwrap().payload.is_none());
+        let progress = decoder.push(&record[split..]).unwrap();
+        assert_eq!(decode_owned_input(&progress.payload.unwrap()), Ok(command));
+        assert_eq!(progress.consumed, record.len() - split);
+    }
+    // Core records are still legal in the extended mode.
+    let core = encode_client(ClientMessage::Resync).unwrap();
+    assert_eq!(
+        encode_record(RecordKind::ClientWithOwnership, &core),
+        encode_record(RecordKind::Client, &core)
+    );
 }
 
 #[test]
