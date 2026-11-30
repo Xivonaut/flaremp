@@ -207,6 +207,8 @@ To reproduce saturated output deterministically, run `cargo run --locked --relea
 
 The profiles run 128 synthetic players and 10,000 total entities in distributed and clustered layouts. They report simulation/replication tick percentiles, actual encoded frame bytes and virtual-time replication age with deterministic 5% frame loss, jitter up to 250 ms, duplicates and reordering. See [local benchmark results](docs/performance.md) for measured results and limitations. Actual wire bandwidth and network latency remain unmeasured. Linux and Windows CI target the same Rust workspace; artifacts are configured for the headless simulator, local host and local client fixture, not a production client or server.
 
+The exact spatial index uses compact internal ordered cell keys (full dimension and two signed coarse axes) for contiguous range construction. All relevance, refinement, hysteresis and tie rules remain unchanged. [Measured old/new comparison](docs/performance.md#compact-spatial-cell-sorting-comparison-adr-136) distinguishes index work from total tick tails; a faster median index is not itself proof of stable capacity.
+
 `flare-core` owns world state and simulation; `flare-sync` owns interest and replication; `flare-protocol` owns the original [versioned fixture frame schema](docs/protocol.md); `flare-server` owns local host scheduling and bounded channels; `flare-client` owns presentation-only prediction and interpolation; `flare-sim` is the standalone verification harness. The production network transport, authentication, visual client and scripting runtime are subsequent milestones. See [architecture](docs/architecture.md), [roadmap](ROADMAP.md) and [security](SECURITY.md).
 
 ## Development

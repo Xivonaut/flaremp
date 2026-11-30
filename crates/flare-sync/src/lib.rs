@@ -9,6 +9,14 @@ const EXIT_RADIUS: f32 = 210.0;
 // Power-of-two cell size keeps integer cell boundaries exact at world coordinates.
 const CELL_SIZE: f32 = 16.0;
 const QUERY_SPAN: i32 = 14; // ceil(EXIT_RADIUS / CELL_SIZE)
+                            // A valid world coordinate is within ±20,000, so floor(coordinate / 16)
+                            // lies inside signed 12-bit space. Preserve the full unsigned dimension.
+const CELL_AXIS_BITS: u32 = 12;
+const CELL_AXIS_BIAS: i32 = 1 << (CELL_AXIS_BITS - 1);
+const CELL_AXIS_MASK: u64 = (1 << CELL_AXIS_BITS) - 1;
+const _: () = assert!(
+    CELL_SIZE == 16.0 && flare_core::WORLD_LIMIT <= (CELL_AXIS_BIAS - 1) as f32 * CELL_SIZE
+);
 pub const MAX_VISIBLE: usize = 512;
 // Shared with the original v1 fixture codec: 8-byte header and 29-byte prefix.
 pub const SNAPSHOT_FRAME_OVERHEAD: usize = 37;
@@ -210,8 +218,35 @@ pub struct ClientReplica {
 // Contiguous buffers instead of a tree and one Vec allocation per cell.
 // Each entry carries its cell key only to build the sorted index; ranges are
 // immutable and borrow the same authoritative world for the entire tick.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct CellKey(u64);
+
+impl CellKey {
+    fn pack((dimension, x, y): (u32, i32, i32)) -> Self {
+        debug_assert!((-CELL_AXIS_BIAS..CELL_AXIS_BIAS).contains(&x));
+        debug_assert!((-CELL_AXIS_BIAS..CELL_AXIS_BIAS).contains(&y));
+        Self(
+            (u64::from(dimension) << (2 * CELL_AXIS_BITS))
+                | (((x + CELL_AXIS_BIAS) as u64) << CELL_AXIS_BITS)
+                | (y + CELL_AXIS_BIAS) as u64,
+        )
+    }
+
+    fn unpack(self) -> (u32, i32, i32) {
+        (
+            (self.0 >> (2 * CELL_AXIS_BITS)) as u32,
+            ((self.0 >> CELL_AXIS_BITS) & CELL_AXIS_MASK) as i32 - CELL_AXIS_BIAS,
+            (self.0 & CELL_AXIS_MASK) as i32 - CELL_AXIS_BIAS,
+        )
+    }
+
+    fn row(self) -> u64 {
+        self.0 >> CELL_AXIS_BITS
+    }
+}
+
 struct SpatialEntry<'world> {
-    key: (u32, i32, i32),
+    key: CellKey,
     entity: &'world Entity,
 }
 
@@ -307,13 +342,14 @@ impl<'world> SpatialIndex<'world> {
             .entities()
             .values()
             .map(|entity| SpatialEntry {
-                key: cell(entity),
+                key: CellKey::pack(cell(entity)),
                 entity,
             })
             .collect();
         // Within a cell the traversal order is irrelevant: candidate selection
         // has a total identity tie-breaker and prunes only strict distance bounds.
-        // Sorting only cell keys also avoids comparing IDs for dense equal keys.
+        // Sorting one packed integer preserves tuple order (dimension, x, y)
+        // and avoids comparing IDs or decoding coordinates for equal keys.
         entries.sort_unstable_by_key(|entry| entry.key);
         let mut cell_count = usize::from(!entries.is_empty());
         let mut row_count = cell_count;
@@ -321,29 +357,32 @@ impl<'world> SpatialIndex<'world> {
             let a = pair[0].key;
             let b = pair[1].key;
             cell_count += usize::from(a != b);
-            row_count += usize::from((a.0, a.1) != (b.0, b.1));
+            row_count += usize::from(a.row() != b.row());
         }
         let mut cells: Vec<SpatialCell> = Vec::with_capacity(cell_count);
         let mut rows: Vec<SpatialRow> = Vec::with_capacity(row_count);
-        for (i, entry) in entries.iter().enumerate() {
-            let (dimension, x, y) = entry.key;
+        let mut first = 0;
+        while first < entries.len() {
+            let packed = entries[first].key;
+            let mut end = first + 1;
+            while end < entries.len() && entries[end].key == packed {
+                end += 1;
+            }
+            let (dimension, x, y) = packed.unpack();
             let key = (dimension, x);
-            let new_row = rows.last().is_none_or(|row| row.key != key);
-            if new_row {
+            if rows.last().is_none_or(|row| row.key != key) {
                 rows.push(SpatialRow {
                     key,
                     cells: cells.len()..cells.len(),
                 });
             }
-            if new_row || cells.last().is_none_or(|cell| cell.y != y) {
-                cells.push(SpatialCell {
-                    y,
-                    entries: i..i,
-                    blocks: 0..0,
-                });
-                rows.last_mut().expect("row exists").cells.end = cells.len();
-            }
-            cells.last_mut().expect("cell exists").entries.end = i + 1;
+            cells.push(SpatialCell {
+                y,
+                entries: first..end,
+                blocks: 0..0,
+            });
+            rows.last_mut().expect("row exists").cells.end = cells.len();
+            first = end;
         }
         let mut coincident = Vec::new();
         let mut blocks: Vec<SpatialBlock> = Vec::new();
@@ -2271,6 +2310,75 @@ mod spatial_tests {
     }
 
     #[test]
+    fn packed_cell_key_preserves_full_dimension_and_signed_axis_order() {
+        let mut tuples = Vec::new();
+        let mut keys = Vec::new();
+        for dim in [u32::MAX, 0, 1, 0x8000_0000, 0x00ff_ffff] {
+            for x in (-CELL_AXIS_BIAS..CELL_AXIS_BIAS).rev() {
+                for y in [CELL_AXIS_BIAS - 1, -CELL_AXIS_BIAS, -1, 0, 1] {
+                    let tuple = (dim, x, y);
+                    let key = CellKey::pack(tuple);
+                    assert_eq!(key.unpack(), tuple);
+                    assert_eq!(key.row(), CellKey::pack((dim, x, 0)).row());
+                    tuples.push(tuple);
+                    keys.push(key);
+                }
+            }
+        }
+        tuples.sort_unstable();
+        keys.sort_unstable();
+        assert_eq!(keys.len(), tuples.len());
+        assert!(keys.windows(2).all(|w| w[0] < w[1]));
+        assert!(keys.into_iter().map(CellKey::unpack).eq(tuples));
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(std::mem::size_of::<SpatialEntry<'_>>(), 16);
+    }
+
+    #[test]
+    fn packed_index_preserves_floor_at_every_world_cell_boundary() {
+        let limit = (flare_core::WORLD_LIMIT / CELL_SIZE) as i32;
+        let mut world = World::default();
+        for coordinate in -limit..=limit {
+            let exact = coordinate as f32 * CELL_SIZE;
+            let bits = exact.to_bits();
+            // Adjacent representable floats, including the negative
+            // subnormal next to zero, which f32 division could round away.
+            let positions = if exact == 0.0 {
+                [f32::from_bits(0x8000_0001), exact, f32::from_bits(1)]
+            } else if exact < 0.0 {
+                [f32::from_bits(bits + 1), exact, f32::from_bits(bits - 1)]
+            } else {
+                [f32::from_bits(bits - 1), exact, f32::from_bits(bits + 1)]
+            };
+            for value in positions {
+                if value.abs() > flare_core::WORLD_LIMIT {
+                    continue;
+                }
+                let id = world
+                    .spawn_object(u32::MAX, Vec3::new(value, -value, 0.0))
+                    .unwrap();
+                let entity = &world.entities()[&id];
+                assert_eq!(
+                    CellKey::pack(cell(entity)).unpack(),
+                    (
+                        u32::MAX,
+                        (f64::from(value) / 16.0).floor() as i32,
+                        (f64::from(-value) / 16.0).floor() as i32,
+                    )
+                );
+            }
+        }
+        world.spawn_object(0, Vec3::new(-0.0, 0.0, 0.0)).unwrap();
+        let index = SpatialIndex::build(&world);
+        assert_eq!(index.entries.len(), world.entities().len());
+        assert!(index.entries.windows(2).all(|w| w[0].key <= w[1].key));
+        assert!(index
+            .entries
+            .iter()
+            .all(|e| e.key.unpack() == cell(e.entity)));
+    }
+
+    #[test]
     fn shared_query_reuses_capacity_without_leaking_observer_membership() {
         let mut world = World::default();
         let sessions = [
@@ -2486,7 +2594,7 @@ mod spatial_tests {
                 assert!(!cell.entries.is_empty());
                 let entries = &index.entries[cell.entries.clone()];
                 for e in entries {
-                    assert_eq!(e.key, (row.key.0, row.key.1, cell.y));
+                    assert_eq!(e.key.unpack(), (row.key.0, row.key.1, cell.y));
                     assert!(std::ptr::eq(e.entity, &world.entities()[&e.entity.id]));
                 }
                 next_entry = cell.entries.end;

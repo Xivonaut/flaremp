@@ -1483,3 +1483,35 @@ Same shared host and tested code with `paced_profile -- 1800 1024 --output-budge
 | Scheduler elapsed (ms) | 60,234 | 60,209 |
 
 Both 128/128 views observed, zero missing baselines/stale views/backpressure, final captured tick 1800, all 120 files verified. Whole pair peak child RSS 77,248 KiB. All budget peaks respected; the dense cap defers initial full views. Both overall P99 bounds meet target but three complete windows fail and ten deadline overruns occur. Slow distributed work was largely in index/replication wall-clock phases (e.g. tick 76: 26.713/25.265 ms); dense slow work primarily replication (tick 831: 50.076 ms). Do not infer CPU or storage causality from elapsed phase attribution or compare the two runs as controlled overhead experiments. Separate full-capacity virtual 5% loss/0–250 ms jitter regression again converged 128/128 both layouts, virtual P99 133.333 ms, zero missing baselines/pressure. Stable 30 Hz/72-hour acceptance and physical network tests remain open.
+
+## Compact spatial cell sorting comparison (ADR-136)
+
+2026-11-30, shared Linux x86_64 host, Rust 1.85.1 release. Copied the exact parent (`71d08d7`) release host profile executable before editing, rebuilt with the packed cell key, and alternated before/after, after/before, before/after for each policy (`host_profile -- 300 eager`, `-- 300 1024`). Each of the 12 process runs covers both 128/10,000 layouts. The table is the median of three per-run percentile measurements, **not** a pooled percentile; wall-clock unpaced tick/phase work, consumer encode/decode outside measurement.
+
+| Policy / layout | Index P50 before→after (µs) | Index P95 before→after | Index P99 before→after | Tick P99 before→after |
+|---|---:|---:|---:|---:|
+| eager / distributed | 407 → 245 | 707 → 409 | 1,431 → 668 | 1,773 → 781 |
+| eager / clustered | 230 → 146 | 426 → 263 | 572 → 473 | 8,531 → 9,421 |
+| 1,024 / distributed | 410 → 245 | 646 → 427 | 798 → 538 | 1,502 → 785 |
+| 1,024 / clustered | 238 → 148 | 385 → 259 | 437 → 686 | 9,727 → 12,090 |
+
+All three after index P50 samples are lower than all three before samples in each policy/layout; 36.5–40.2% reduction of median index P50. Dense tail timing varies and dense overall tick P99 worsened in these medians; do not claim a universal or causal end-to-end improvement. Worst after dense tick was 51.752 ms (adaptive). Exact deterministic totals across all six runs per policy/layout, including per-client min/max, full-frame/delta maxima and upstream bytes, independently compared. All had 128 full snapshots and zero backpressure; upstream 1,536,000 bytes/layout. Distributed both policies 2,418,275 downstream bytes, 39,899 upserts, zero removals. Dense eager 54,347,719 downstream bytes, 2,085,679 upserts, 98,118 removals; adaptive 40,252,819 bytes, 1,521,883 upserts, 98,118 removals. Aggregate parity does not prove exact individual frames; existing full-scan and shared-query exact-state tests independently constrain correctness. No wire, actual network or long-term acceptance.
+
+One additional sequential before/after moving test with the exact parent and rebuilt `paced_profile -- 600 1024 --fixed-input --oscillating --population-checkpoints --phases`:
+
+| Metric | Distributed before→after | Clustered before→after |
+|---|---:|---:|
+| Work P50/P95/P99 bounds (ms) | 1.0/1.4/2.2 → 0.9/1.8/7.5 | 6.4/9.6/12.1 → 6.4/8.7/11.7 |
+| Index P50/P95/P99 bounds (ms) | 0.7/0.9/1.3 → 0.5/0.9/5.4 | 0.4/0.6/1.1 → 0.3/0.5/0.8 |
+| Work max (ms) / overruns | 5.503/0 → 22.813/0 | 21.225/0 → 87.620/1 |
+| Worst 300-tick P99 bound (ms) | 3.1 → 7.5 | 13.7 → 15.6 |
+| Local applied-view P99 bound (ms) | 2.9 → 8.2 | 10.1 → 11.0 |
+| Applied views | 76,672 → 76,695 | 76,786 → 76,785 |
+| Observed downstream bytes | 4,588,564 → 4,516,990 | 72,555,603 → 77,188,409 |
+| Submitted / applied movement | 76,800/69,074 → 76,800/66,154 | 76,800/69,108 → 76,672/76,288 |
+| Checkpoints written/verified | 20/20 → 20/20 | 20/20 → 20/20 |
+| Latest/final roster parity / fresh recovered full views | yes/128 → yes/128 | yes/128 → yes/128 |
+
+All four layouts observed 128/128 clients, zero missing/stale views or queue backpressure, respectively 0/23 and 114/113 exact same-tick client position matches (coverage not inferred). Different wall-clock input application counts explain why this is not deterministic byte parity or a controlled timing improvement. Combined cumulative child peak RSS 76,992 KiB over both sequential processes, not per-version RSS or memory trend. The after dense tick 4 measured 85.430 ms in replication; earlier/new shared-host tails remain unstable, despite all overall and complete-window P99 bounds in this specific pair meeting 25 ms. No real network/production durability or sustained capacity acceptance.
+
+After the comparisons Clippy required explicit precedence parentheses on the packed key expression (no semantic change). Reran the complete tests/build and both 300-tick deterministic profiles on that final source. Exact aggregate signatures remained identical. Final-source index P50/P95/P99 µs: eager distributed 350/416/548, clustered 133/202/325; adaptive distributed 238/301/521, clustered 149/246/1,468. Tick P99 1.034/8.650 ms eager, 1.008/27.070 ms adaptive, dense adaptive maximum 69.844 ms; the final dense P99 misses the target. Separate full-capacity virtual 5% loss/0–250 ms jitter regression remained at 128/128 convergence per layout and virtual accepted-view P99 133.333 ms, zero baseline misses/pressure. These local results justify the compact index optimization only, not stable whole-system timing.

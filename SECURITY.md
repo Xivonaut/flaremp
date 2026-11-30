@@ -2,6 +2,8 @@
 
 The server is the authority. Clients are untrusted input sources. Never trust client-provided identity, entity creation, money, inventory, ownership or dimension. Validate message length, version, permissions, numeric values, freshness and rate. Reject invalid commands before world mutation. Bound all network queues, session counts, entity counts and replay history. Fail closed on invalid authorization or missing protocol compatibility.
 
+The spatial index packs only already validated authoritative coarse-cell coordinates into an internal order-preserving key. Its compile-time world-range guard and full 32-bit dimension preserve exact dimension separation, including negative coordinates and edge/subnormal values. No packed-key input is accepted from a client, no wire format or relevance policy changes, and no references outlive the immutable tick index.
+
 The local host has no external network listener, authorization tokens, database or third-party code execution; identities are synthetic fixtures. Admission is a trusted in-process operation, and each returned endpoint is bound to one session with bounded command and snapshot queues. This is a development simulation, not a public server. An externally reachable deployment requires a vetted authenticated encrypted transport, per-session authorization, rate limits, robust shutdown and limits tested under load. Do not implement custom cryptography.
 
 Resources must use isolated runtimes with explicit capabilities, limits and audit logs. Do not execute arbitrary code in the tick loop. Sensitive persistent transactions require atomicity and idempotency.
