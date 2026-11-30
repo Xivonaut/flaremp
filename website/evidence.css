@@ -18,6 +18,9 @@
 .pipe-replacement-scene[data-stage=first] .pipe-client-unit:first-child .pipe-client-orb,.pipe-replacement-scene:is([data-stage=replacement],[data-stage=delta]) .pipe-client-unit:last-child .pipe-client-orb{opacity:1;transform:scale(1);box-shadow:0 0 24px #74f9dd80}
 .pipe-replacement-scene .pipe-server-grid i{background:linear-gradient(145deg,#6bcbbf,#285664);box-shadow:0 0 10px #74f9dd50}
 .pipe-replacement-scene[data-stage=suspended] .pipe-channel{border-style:dashed;background:#292438}
+.pipe-replacement-scene[data-mode=injected][data-stage=first] .pipe-client-unit:first-child{border-color:#ffc4a9;background:#483347}
+.pipe-replacement-scene[data-mode=injected][data-stage=suspended] .pipe-client-unit:first-child{border-color:#ffc4a9;background:#392638}
+.pipe-replacement-scene[data-mode=injected][data-stage=suspended] .pipe-client-unit:first-child .pipe-client-orb{opacity:.23;box-shadow:none;transform:scale(.72)}
 .pipe-replacement-scene:is([data-stage=first],[data-stage=delta]) .pipe-lane:first-child i::before{opacity:1;transform:translateX(162%)}
 .pipe-replacement-scene:is([data-stage=first],[data-stage=replacement],[data-stage=delta]) .pipe-lane:nth-child(2) i::before{opacity:1;transform:translateX(-162%)}
 .pause-motion .pipe-replacement-scene .pipe-client-unit,.pause-motion .pipe-replacement-scene .pipe-client-orb{transition:none!important}
