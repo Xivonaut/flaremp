@@ -3,7 +3,7 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
-const styles=['site.css','evidence.css','technology.css'];
+const styles=['site.css','evidence.css','technology.css','archive.css'];
 
 function replaceOnce(source,needle,replacement){
   const first=source.indexOf(needle);
@@ -17,7 +17,7 @@ export function makePreview({html,css,script,snapshot}){
   if(!snapshot||!Array.isArray(snapshot.milestones)||typeof snapshot.updated!=='string'||!Number.isFinite(Date.parse(snapshot.updated))||!(/^[a-f0-9]{40}$/).test(snapshot.coreCommit||''))throw Error('Invalid saved snapshot');
   if(typeof script!=='string'||/<\/script/i.test(script))throw Error('Unsafe inline script template');
   let result=html;
-  for(const name of styles){const content=css[name];if(typeof content!=='string'||/<\/style/i.test(content))throw Error('Unsafe inline style template: '+name);result=replaceOnce(result,'<link rel="stylesheet" href="./'+name+'">','<style>\n'+content+'\n</style>');}
+  for(const name of styles){const link='<link rel="stylesheet" href="./'+name+'">';if(name==='archive.css'&&!result.includes(link))continue;const content=css[name];if(typeof content!=='string'||/<\/style/i.test(content))throw Error('Unsafe inline style template: '+name);result=replaceOnce(result,link,'<style>\n'+content+'\n</style>');}
   const encoded=JSON.stringify(snapshot).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026');
   const originalTitle=result.includes('<title>FLAREMP — Development archive</title>')?'<title>FLAREMP — Development archive</title>':'<title>FLAREMP — Multiplayer, reimagined</title>';
   result=replaceOnce(result,originalTitle,'<title>FLAREMP — Private offline preview</title>');

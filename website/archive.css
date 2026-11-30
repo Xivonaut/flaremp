@@ -1,0 +1,8 @@
+.relevant-reuse-story {
+  scroll-margin-top: 150px;
+}
+
+.relevant-reuse-story:focus {
+  outline: 2px solid #a9ffe7;
+  outline-offset: 3px;
+}
