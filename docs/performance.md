@@ -1570,3 +1570,40 @@ Both complete 300-tick windows per layout meet P99 target; worst window bounds 1
 Both layouts: 128 full initial views, 0 missing/stale, 0 host/ingress backpressure; upstream encoded bytes 3,069,952/3,071,840, downstream 4,416,464/75,866,326, elapsed 19,967/20,101 ms. 76,800 offered and submitted each, 62,190/74,115 applied movement inputs. Each layout verified 20/20 checkpoints (6,598,640 bytes) and exact final roster, 128 fresh recovered views; exact same-tick observed client position samples 0/118. Whole child peak RSS 77,084 KiB across both layouts including consumer/worker, not a memory trend. These are local logical bytes and applied-view delays, not wire bandwidth or RTT. Stable sustained tick capacity and physical network acceptance remain open.
 
 Separate virtual impairment regression repeated convergence of 128/128 per layout with virtual accepted-view P99 133.333 ms at 5% periodic loss and 0–250 ms jitter, duplicates/reordering, zero missing baselines and queues overflowing. This is not the combined paced persistence test or a physical network measurement.
+
+### Tick-local relevant-state allocation reuse (ADR-139)
+
+2026-11-30, shared Linux x86_64 host, Rust 1.85.1 release. Preserved exact ADR-138 parent `ee1217c` executable; two separate experiments, each with four alternating before/after, after/before, before/after, after/before `host_profile -- 300 1024` pairs, both layouts at 128/10,000. First candidate recycled one retired-history allocation per adaptive replica. All deterministic signatures matched but median dense P50 and whole-process CPU regressed; discarded rather than retaining extra per-peer memory. Second candidate reuses just one exact-capacity cleared temporary relevant-state allocation per tick query, with no change to staging output allocation. Pointer-identity tests show actual reuse in a dense two-replica query, independent advertised storage, exact signed-zero bits, and no dense-capacity transfer to a sparse/eager observer. The buffer may be released or transferred into a full frame, so no universal allocation-count claim.
+
+Median of four individual unpaced runs per version (not pooled percentiles), µs except process CPU in ms. CPU includes both layouts and consumer codec work; tick measurement excludes consumer encode/decode. The two experiments have independent baselines and should not be compared as controlled equivalents.
+
+| Experiment and metric | Before | After |
+|---|---:|---:|
+| Rejected retired-history: dense work P50/P95/P99 | 5,984.5 / 9,208 / 24,241 | 6,321 / 9,186.5 / 24,771 |
+| Rejected: dense replication P50 | 5,652 | 5,991.5 |
+| Rejected: process CPU | 2,271.784 | 2,370.348 |
+| Retained tick-query: distributed work P50/P95/P99 | 475 / 649.5 / 895.5 | 407 / 628 / 825 |
+| Retained tick-query: dense work P50/P95/P99 | 5,190 / 7,752.5 / 16,484 | 5,287 / 7,213 / 13,259 |
+| Retained: dense replication P50/P95/P99 | 4,944 / 7,486 / 14,210 | 5,048.5 / 6,819 / 11,955 |
+| Retained: process CPU | 2,036.616 | 1,961.154 |
+
+Rejected CPU pairs (ms): 2,421.003→2,499.712; 2,278.526→2,528.261; 2,265.041→2,240.984; 2,070.665→2,233.691. Retained CPU pairs: 2,106.107→1,916.742; 1,967.124→1,923.057; 1,872.181→1,999.251; 2,113.657→2,075.926. Median retained CPU 3.7% lower but one pair regressed; dense replication P50 2.1% higher; worst dense work before/after 59.408/74.735 ms. No consistent causal speedup. Across all sixteen processes, each layout had identical event/encoded-byte/limit signatures: distributed 39,899 upserts, 0 removals, 2,418,275 downstream bytes; dense 1,521,883 upserts, 98,118 removals, 40,252,819 downstream bytes. Both had 128 full frames, 1,536,000 upstream bytes and zero backpressure. Whole child peak RSS (all eight processes of retained experiment) 8,576 KiB; not per-version RSS or growth evidence.
+
+One sequential exact-parent/retained candidate pair also ran `paced_profile 600 1024 --fixed-input --oscillating --population-checkpoints --phases` in both layouts. All percentile values are histogram upper bounds (ms), maxima exact, and timings include instrumentation and scheduling.
+
+| Metric | Distributed before → after | Clustered before → after |
+|---|---:|---:|
+| Tick work P50/P95/P99 | 0.9/1.4/3.8 → 0.9/3.8/14.2 | 6.8/10.1/19.1 → 6.0/9.6/14.2 |
+| Tick work max | 33.342 → 55.330 | 50.461 → 30.017 |
+| Relevance P50/P95/P99 | 0.2/0.3/0.7 → 0.2/0.5/1.3 | 4.2/6.0/8.2 → 3.6/5.0/8.5 |
+| Staging P50/P95/P99 | 0.1/0.1/0.2 → 0.1/0.1/0.3 | 0.8/1.7/6.1 → 0.8/1.2/4.5 |
+| Staging max | 1.710 → 0.691 | 15.481 → 5.377 |
+| Local tick-start-to-applied-view P99 | 5.3 → 17.2 | 14.2 → 11.5 |
+| Deadline overruns | 1 → 1 | 2 → 0 |
+| Downstream encoded bytes | 4,530,489 → 4,711,889 | 74,983,117 → 72,074,524 |
+| Applied movement | 66,751 → 73,879 | 72,895 → 68,311 |
+| Checkpoints verified | 20 → 20 | 20 → 20 |
+
+All eight complete 300-tick windows meet P99 target. All four layouts: 128 full initial views, all 128 fresh recovered views and exact final roster, zero missing/stale views and host/ingress backpressure. One closed submission in candidate dense at termination. Actual input application, byte totals and client position coverage (0/128→0/125 exact same-tick matches) differ with wall-clock scheduling; not deterministic parity or causal comparison. Peak child RSS 77,228 KiB across both processes including client consumer/checkpoint worker; whole process CPU 7,606.399→7,580.032 ms; no memory trend. No physical network or sustained 30 Hz/72-hour acceptance.
+
+Final separate virtual impairment profile with 128 players and 10,000 entities per layout (5% periodic loss, jitter 0–250 ms, duplicates/reordering): all 128 converge in both layouts, virtual accepted-view P99 133.333 ms, no missing baseline or pressure. This is not a physical network or combined paced impairment measurement.

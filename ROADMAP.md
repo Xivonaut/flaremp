@@ -486,17 +486,25 @@ Final source after lint-only parentheses: both 300-tick original deterministic a
 
 ADR-137 constructs the existing confirmed-only staged intersection and optional candidate set in one ordered pass, preserving old equal bits, mandatory own/removal cost, candidate age/cadence/priority and one-upsert adjustment. Admission still precedes any age mutation; fallback/deferral clears temporary offsets. Unconfirmed state retains existing mixed-cost general path. Independent previous two-pass and full-sort/map reference tests cover all entity kinds, varying membership/ages/budgets, signed-zero and same-tick deferral retry. No protocol, authority or budget change. Sustained timing and native Windows still open.
 
-### Replication subphase diagnostics (M04/M05/M10; local code)
-
-ADR-138 extends opt-in phase profiling with bounded relevance, staging, selection, frame, enqueue and residual histograms and the corresponding slow-tick details. Normal tick execution has no additional clock reads. Profiled and unprofiled snapshot transactions remain equivalent. These wall-clock measurements do not establish CPU attribution, physical network performance or sustained 30 Hz acceptance. Windows native CI remains a merge gate.
-
-600 ticks/layout at 128/10,000 with movement and population persistence: work P99 bounds 13.7/20.7 ms (distributed/clustered), max 28.851/72.574 ms, 0/2 deadline overruns. All four 300-tick windows meet P99 target and 40/40 checkpoints verified. Clustered slow tick 214 spent 43.219 ms in staging and 16.762 ms in relevance; elapsed attribution only. Next evaluate staging tails and bounded allocations with repeatable independent reference parity, then sustained capacity and exact native CI. No acceptance advancement.
-
 Four alternating 300-tick original adaptive before/after pairs (128/10,000) show median dense replication P50 5.240→4.929 ms (5.9% lower), tick P99 medians 12.078→10.952 ms dense and 0.802→1.768 ms distributed; dense maximum after 99.614 ms. Median whole-process CPU 1,958.673→1,894.968 ms (3.3% lower, one pair regressed). Exact deterministic aggregate byte/event signatures unchanged, including eager control. No universal or sustained speed claim.
 
 Local Linux x86_64 2026-11-30: 309 Rust and 215 strict Node tests, no failures/skips; format, Clippy, all-target check, release builds, 46 native and 25 Node smoke commands passed. Separate full-capacity virtual 5% loss/0–250 ms jitter repeated 128/128 convergence per layout, virtual accepted-view P99 133.333 ms, zero baseline misses/pressure. Windows/physical network and stable capacity remain open.
 
 Two 600-tick moving/persistence comparison pairs: reverse-order repeat before→after overall P99 13.8→16.0/13.6→17.7 ms distributed/dense, but after max 48.327/130.902 ms, one overrun each and distributed worst 300-tick P99 27.0 ms. All 80 reverse-order files verified with exact final rosters, 128 fresh recovered views and zero baseline misses/backpressure per layout. Combined peak child RSS 76,992 KiB. Timing stability not accepted; complete evidence and first-pair limitations recorded in docs/performance.md.
+
+### Replication subphase diagnostics (M04/M05/M10; local code)
+
+ADR-138 extends opt-in phase profiling with bounded relevance, staging, selection, frame, enqueue and residual histograms and the corresponding slow-tick details. Normal tick execution has no additional clock reads. Profiled and unprofiled snapshot transactions remain equivalent. These wall-clock measurements do not establish CPU attribution, physical network performance or sustained 30 Hz acceptance. Windows native CI remains a merge gate.
+
+600 ticks/layout at 128/10,000 with movement and population persistence: work P99 bounds 13.7/20.7 ms (distributed/clustered), max 28.851/72.574 ms, 0/2 deadline overruns. All four 300-tick windows meet P99 target and 40/40 checkpoints verified. Clustered slow tick 214 spent 43.219 ms in staging and 16.762 ms in relevance; elapsed attribution only. No acceptance advancement.
+
+### Tick-local temporary relevant-state storage (M04/M05/M10; local code)
+
+ADR-139 keeps one cleared exact-capacity relevant-state buffer across sequential adaptive observers within the existing tick query. Published baselines never alias it, and sparse or eager observers do not inherit dense history capacity. No additional per-replica retention or change to authority, budgets, age or protocol. Rejected per-peer retired-history allocation experiment after three of four CPU regressions. The retained candidate has exact deterministic byte/event parity in four alternating 128/10,000 pairs; median dense work P99 16.484→13.259 ms, replication P50 4.944→5.049 ms and whole-process CPU 2,036.616→1,961.154 ms (one CPU pair regressed). This does not establish a stable speedup. Sustained capacity and native Windows remain open.
+
+600-tick moving persistence before→after: P99 3.8→14.2 / 19.1→14.2 ms distributed/dense, overruns 1→1 / 2→0, staging dense P99 6.1→4.5 ms. All eight complete windows meet target; 80/80 checkpoints verified, all views recovered and no queue backpressure. Differing applied movement counts and shared-host variation prevent causal timing inference. Next: repeat longer bounded paced persistence and inspect allocation/tail stability; exact CI and the later physical transport gate remain open.
+
+Final local Linux: 311 Rust and 215 strict Node tests; 46 native and 25 Node smoke commands, format, Clippy, all-target check, release builds pass. Separate full virtual impairment still converges all 128 clients per layout, P99 133.333 ms (virtual), zero baseline misses or pressure. No production capacity or Windows acceptance advanced.
 
 ## Performance acceptance
 

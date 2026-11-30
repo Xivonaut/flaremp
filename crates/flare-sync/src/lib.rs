@@ -101,10 +101,20 @@ struct State(Vec<Entity>);
 impl State {
     // Selection has already established the exact relevant, unique set.
     // Canonicalize the smaller borrowed records before copying full entities.
-    fn from_selected(candidates: &mut [(f32, &Entity)]) -> Self {
+    fn from_selected(candidates: &mut [(f32, &Entity)], spare: Option<&mut State>) -> Self {
         debug_assert!(candidates.len() <= MAX_VISIBLE);
         candidates.sort_unstable_by_key(|(_, entity)| entity.id);
         debug_assert!(candidates.windows(2).all(|w| w[0].1.id < w[1].1.id));
+        // Only reuse an exact-capacity buffer: even mandatory full-frame
+        // fallback must not inflate retained history for a sparse observer.
+        if let Some(spare) = spare.filter(|s| s.0.capacity() == candidates.len()) {
+            let mut state = std::mem::take(spare);
+            debug_assert!(state.0.is_empty());
+            state
+                .0
+                .extend(candidates.iter().map(|(_, entity)| **entity));
+            return state;
+        }
         Self(candidates.iter().map(|(_, entity)| **entity).collect())
     }
 
@@ -304,6 +314,19 @@ struct QueryScratch<'index, 'world> {
     nearby: Vec<(f32, &'index SpatialCell)>,
     near_blocks: Vec<(f32, &'index SpatialBlock)>,
     adaptive: Vec<Candidate>,
+    // Temporary relevant-state storage, reused only between observers of
+    // this immutable tick. It never contains an advertised baseline.
+    relevant: State,
+}
+
+impl QueryScratch<'_, '_> {
+    fn recycle_relevant(&mut self, mut state: State) {
+        let capacity = state.0.capacity();
+        if capacity <= MAX_VISIBLE && capacity >= self.relevant.0.capacity() {
+            state.0.clear();
+            self.relevant = state;
+        }
+    }
 }
 
 /// Reusable temporary buffers bound to one immutable tick index. The owned
@@ -315,9 +338,10 @@ pub struct SpatialQuery<'index, 'world> {
 }
 
 impl SpatialQuery<'_, '_> {
+    #[cfg(test)]
     fn relevant(&mut self, observer: &Entity, visible: impl Fn(&EntityId) -> bool) -> State {
         self.index
-            .relevant_with_scratch(observer, visible, &mut self.scratch)
+            .relevant_with_scratch(observer, visible, &mut self.scratch, false)
     }
 }
 
@@ -468,11 +492,13 @@ impl<'world> SpatialIndex<'world> {
         observer: &Entity,
         visible: impl Fn(&EntityId) -> bool,
         scratch: &mut QueryScratch<'index, 'world>,
+        reuse_relevant: bool,
     ) -> State {
         let QueryScratch {
             candidates,
             nearby,
             near_blocks,
+            relevant,
             ..
         } = scratch;
         // Never carry candidates or visibility decisions across observers.
@@ -576,7 +602,7 @@ impl<'world> SpatialIndex<'world> {
             candidates.select_nth_unstable_by(MAX_VISIBLE - 1, priority);
             candidates.truncate(MAX_VISIBLE);
         }
-        State::from_selected(candidates)
+        State::from_selected(candidates, reuse_relevant.then_some(relevant))
     }
 
     fn append_block(
@@ -776,9 +802,12 @@ impl ClientReplica {
         // Resync clears both. Do not use the older delta baseline for hysteresis.
         let latest = self.sent.back().or(self.acknowledged.as_ref());
         let mut start = PROFILE.then(Instant::now);
-        let current = query.relevant(observer, |id| {
-            latest.is_some_and(|(_, state)| state.get(id).is_some())
-        });
+        let current = query.index.relevant_with_scratch(
+            observer,
+            |id| latest.is_some_and(|(_, state)| state.get(id).is_some()),
+            &mut query.scratch,
+            self.policy.is_some() && self.usable_baseline(tick).is_some(),
+        );
         phase_mark::<PROFILE>(&mut start, &mut phases.relevance);
         let (current, force_full) = if let Some(policy) = self.policy {
             self.schedule_state::<PROFILE>(
@@ -786,7 +815,7 @@ impl ClientReplica {
                 (observer, tick),
                 policy,
                 keyframe_bytes,
-                &mut query.scratch.adaptive,
+                &mut query.scratch,
                 phases,
             )?
         } else {
@@ -848,10 +877,11 @@ impl ClientReplica {
         observer_tick: (&Entity, u64),
         policy: ReplicationPolicy,
         keyframe_bytes: usize,
-        scratch: &mut Vec<Candidate>,
+        query_scratch: &mut QueryScratch<'_, '_>,
         phases: &mut ReplicaPhases,
     ) -> Result<(State, bool), KeyframeDeferred> {
         let (observer, tick) = observer_tick;
+        let scratch = &mut query_scratch.adaptive;
         let mut start = PROFILE.then(Instant::now);
         let Some((base_tick, base)) = self
             .acknowledged
@@ -859,6 +889,7 @@ impl ClientReplica {
             .filter(|(base_tick, _)| tick.saturating_sub(*base_tick) < HISTORY as u64)
         else {
             if full_size(&current) > keyframe_bytes {
+                query_scratch.recycle_relevant(current);
                 phase_mark::<PROFILE>(&mut start, &mut phases.staging);
                 return Err(KeyframeDeferred);
             }
@@ -889,6 +920,7 @@ impl ClientReplica {
             // stale entries and remains within the independently bounded full-frame cap.
             scratch.clear();
             if full_size(&current) > keyframe_bytes {
+                query_scratch.recycle_relevant(current);
                 phase_mark::<PROFILE>(&mut start, &mut phases.staging);
                 return Err(KeyframeDeferred);
             }
@@ -929,6 +961,7 @@ impl ClientReplica {
                 positive,
             );
         }
+        query_scratch.recycle_relevant(current);
         phase_mark::<PROFILE>(&mut start, &mut phases.selection);
         Ok((staged, false))
     }
@@ -1413,12 +1446,101 @@ mod adaptive_selection_tests {
                 .iter()
                 .map(|e| (e.position.x * e.position.x, e))
                 .collect();
-            check(State::from_selected(&mut candidates));
+            check(State::from_selected(&mut candidates, None));
             candidates.reverse();
-            check(State::from_selected(&mut candidates));
+            check(State::from_selected(&mut candidates, None));
             candidates.sort_unstable_by_key(|(_, e)| e.id.0.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-            check(State::from_selected(&mut candidates));
+            check(State::from_selected(&mut candidates, None));
         }
+    }
+
+    #[test]
+    fn query_relevant_buffer_reuses_exact_capacity_without_retaining_records() {
+        let originals: Vec<_> = (1..=MAX_VISIBLE as u64).map(|id| entity(id, 1.0)).collect();
+        let mut refs: Vec<_> = originals.iter().map(|e| (1.0, e)).collect();
+        let mut scratch = QueryScratch::default();
+        let first = State::from_selected(&mut refs, Some(&mut scratch.relevant));
+        let ptr = first.0.as_ptr();
+        scratch.recycle_relevant(first);
+        assert!(scratch.relevant.0.is_empty());
+        assert_eq!(scratch.relevant.0.capacity(), MAX_VISIBLE);
+        let changed: Vec<_> = originals.iter().map(|e| entity(e.id.0, -0.0)).collect();
+        let mut refs: Vec<_> = changed.iter().rev().map(|e| (0.0, e)).collect();
+        // A sparse intervening observer must not consume or inflate its history
+        // from the dense scratch allocation.
+        let sparse = State::from_selected(&mut refs[..3], Some(&mut scratch.relevant));
+        assert_eq!(sparse.0.capacity(), 3);
+        assert_eq!(scratch.relevant.0.as_ptr(), ptr);
+        scratch.recycle_relevant(sparse);
+        let second = State::from_selected(&mut refs, Some(&mut scratch.relevant));
+        assert_eq!(second.0.as_ptr(), ptr);
+        assert_eq!(scratch.relevant.0.capacity(), 0);
+        assert_eq!(second.0, changed);
+        assert!(second
+            .0
+            .iter()
+            .all(|e| e.position.x.to_bits() == (-0.0f32).to_bits()));
+    }
+
+    #[test]
+    fn shared_adaptive_query_recycles_only_the_temporary_relevant_state() {
+        use flare_core::{AccountId, CharacterId, ConnectionId};
+        let mut world = World::default();
+        let sessions: Vec<_> = (1..=2)
+            .map(|id| {
+                world
+                    .join(
+                        AccountId(id),
+                        ConnectionId(id),
+                        CharacterId(id),
+                        0,
+                        Vec3::default(),
+                    )
+                    .unwrap()
+            })
+            .collect();
+        for _ in 0..MAX_VISIBLE {
+            world.spawn_object(0, Vec3::default()).unwrap();
+        }
+        let mut replicas = [
+            ClientReplica::with_policy(ReplicationPolicy::default()),
+            ClientReplica::with_policy(ReplicationPolicy::default()),
+        ];
+        for (replica, session) in replicas.iter_mut().zip(&sessions) {
+            let first = replica
+                .snapshot(&SpatialIndex::build(&world), *session)
+                .unwrap();
+            assert!(replica.acknowledge(first.tick));
+        }
+        world.step();
+        let index = SpatialIndex::build(&world);
+        let mut query = index.query();
+        let first = replicas[0]
+            .snapshot_with_query_budget(&mut query, sessions[0], MAX_FULL_FRAME_BYTES)
+            .unwrap()
+            .unwrap();
+        assert!(first.baseline.is_some());
+        assert_eq!(query.scratch.relevant.0.capacity(), MAX_VISIBLE);
+        assert!(query.scratch.relevant.0.is_empty());
+        let ptr = query.scratch.relevant.0.as_ptr();
+        assert_ne!(replicas[0].sent.back().unwrap().1 .0.as_ptr(), ptr);
+        let second = replicas[1]
+            .snapshot_with_query_budget(&mut query, sessions[1], MAX_FULL_FRAME_BYTES)
+            .unwrap()
+            .unwrap();
+        assert!(second.baseline.is_some());
+        assert_eq!(query.scratch.relevant.0.as_ptr(), ptr);
+        assert!(query.scratch.relevant.0.is_empty());
+        assert_ne!(replicas[1].sent.back().unwrap().1 .0.as_ptr(), ptr);
+        // Eager full publication does not consume the adaptive scratch.
+        let mut eager = ClientReplica::default();
+        let frame = eager
+            .snapshot_with_query_budget(&mut query, sessions[1], MAX_FULL_FRAME_BYTES)
+            .unwrap()
+            .unwrap();
+        assert!(frame.baseline.is_none());
+        assert_eq!(query.scratch.relevant.0.as_ptr(), ptr);
+        assert_ne!(eager.sent.back().unwrap().1 .0.as_ptr(), ptr);
     }
 
     #[test]
@@ -2169,6 +2291,8 @@ mod adaptive_selection_tests {
             Err(KeyframeDeferred)
         );
         assert!(query.scratch.adaptive.is_empty());
+        assert!(query.scratch.relevant.0.is_empty());
+        assert!(query.scratch.relevant.0.capacity() <= MAX_VISIBLE);
         assert_eq!(
             (
                 replica.session,
@@ -2822,6 +2946,8 @@ mod spatial_tests {
                 assert_eq!(shared[i].acknowledged, independent[i].acknowledged);
                 assert_eq!(shared[i].sent, independent[i].sent);
                 assert_eq!(shared[i].selected_at, independent[i].selected_at);
+                assert!(query.scratch.relevant.0.is_empty());
+                assert!(query.scratch.relevant.0.capacity() <= MAX_VISIBLE);
             }
         }
     }

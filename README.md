@@ -211,6 +211,8 @@ The exact spatial index uses compact internal ordered cell keys (full dimension 
 
 For adaptive replication with an acknowledged baseline and no newer advertised state, confirmed-state staging and optional candidate discovery share one ordered scan. The existing general unconfirmed/refund path and transactional full-frame admission remain. [Measured old/new comparison](docs/performance.md#fused-confirmed-only-staging-comparison-adr-137) and independent reference tests document the local improvement and remaining timing variability.
 
+Adaptive tick queries also reuse one cleared exact-capacity temporary relevant-state allocation across observers (up to 512 records); published states still own independent storage, and sparse/eager histories cannot inherit dense spare capacity. [Allocation experiment and measured comparison](docs/performance.md#tick-local-relevant-state-allocation-reuse-adr-139) distinguish structural reuse from elapsed performance and document the discarded per-peer variant.
+
 `flare-core` owns world state and simulation; `flare-sync` owns interest and replication; `flare-protocol` owns the original [versioned fixture frame schema](docs/protocol.md); `flare-server` owns local host scheduling and bounded channels; `flare-client` owns presentation-only prediction and interpolation; `flare-sim` is the standalone verification harness. The production network transport, authentication, visual client and scripting runtime are subsequent milestones. See [architecture](docs/architecture.md), [roadmap](ROADMAP.md) and [security](SECURITY.md).
 
 ## Development
