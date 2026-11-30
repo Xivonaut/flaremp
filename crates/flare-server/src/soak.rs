@@ -605,10 +605,18 @@ pub struct RssSummary {
     /// First and most recent *observed* 10-second windows, possibly partial.
     pub first_window: Option<RssWindow>,
     pub last_window: Option<RssWindow>,
+    /// Most recent observed window whose time boundary has been crossed by
+    /// a later sample attempt, including a failed read. Not a claim of full
+    /// sample coverage within that window.
+    pub last_closed_window: Option<RssWindow>,
 }
 
 impl RssSummary {
     fn record(&mut self, elapsed: Duration, kib: Option<u64>) {
+        let index = elapsed.as_secs() / RSS_WINDOW.as_secs();
+        if let Some(window) = self.last_window.filter(|window| window.index < index) {
+            self.last_closed_window = Some(window);
+        }
         let Some(kib) = kib else {
             self.unavailable = self.unavailable.saturating_add(1);
             return;
@@ -619,7 +627,6 @@ impl RssSummary {
         self.last = Some(sample);
         self.min_kib = Some(self.min_kib.map_or(kib, |value| value.min(kib)));
         self.max_kib = Some(self.max_kib.map_or(kib, |value| value.max(kib)));
-        let index = elapsed.as_secs() / RSS_WINDOW.as_secs();
         let window = self
             .last_window
             .get_or_insert_with(|| RssWindow::new(index, sample));
@@ -634,6 +641,55 @@ impl RssSummary {
         if self.first_window.is_none_or(|first| first.index == index) {
             self.first_window = Some(*window);
         }
+    }
+}
+
+/// Layout selection for finite owned local summary fixtures only. A single
+/// layout can run in its own process without allocator carryover from the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SoakLayout {
+    #[default]
+    Both,
+    Distributed,
+    Clustered,
+}
+
+impl SoakLayout {
+    pub fn clustered_flags(self) -> &'static [bool] {
+        match self {
+            Self::Both => &[false, true],
+            Self::Distributed => &[false],
+            Self::Clustered => &[true],
+        }
+    }
+}
+
+/// Trailing options following --summary or --phases. No arbitrary paths,
+/// duplicate options or unknown values are admitted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SoakOptions {
+    pub memory: bool,
+    pub layout: SoakLayout,
+}
+
+impl SoakOptions {
+    pub fn parse(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Self, &'static str> {
+        let mut options = Self::default();
+        let mut args = args.into_iter();
+        while let Some(arg) = args.next() {
+            match arg.to_str() {
+                Some("--memory") if !options.memory => options.memory = true,
+                Some("--layout") if options.layout == SoakLayout::Both => {
+                    options.layout = match args.next().as_deref().and_then(|value| value.to_str()) {
+                        Some("distributed") => SoakLayout::Distributed,
+                        Some("clustered") => SoakLayout::Clustered,
+                        _ => return Err("layout must be distributed or clustered"),
+                    };
+                }
+                _ => return Err("duplicate or unknown summary option"),
+            }
+        }
+        Ok(options)
     }
 }
 
@@ -733,6 +789,7 @@ mod memory_tests {
         summary.record(Duration::ZERO, None);
         assert_eq!(summary.samples, 0);
         assert_eq!(summary.min_kib, None);
+        assert_eq!(summary.last_closed_window, None);
         for (second, kib) in [
             (1, 100),
             (5, 120),
@@ -759,7 +816,83 @@ mod memory_tests {
             (last.index, last.samples, last.min_kib, last.max_kib),
             (3, 2, 115, 140)
         );
+        assert_eq!(summary.last_closed_window, Some(last));
         assert!(std::mem::size_of::<RssSummary>() < 512);
+    }
+
+    #[test]
+    fn terminal_partial_window_does_not_replace_closed_rss_evidence() {
+        let mut summary = RssSummary::default();
+        for second in 0..20 {
+            summary.record(Duration::from_secs(second), Some(100 + second));
+        }
+        // The latest window is only one sample, but the prior observed
+        // closed window remains available, with no fabricated coverage.
+        summary.record(Duration::from_secs(20), Some(120));
+        let closed = summary.last_closed_window.unwrap();
+        assert_eq!(
+            (closed.index, closed.samples, closed.min_kib, closed.max_kib),
+            (1, 10, 110, 119)
+        );
+        assert_eq!(summary.last_window.unwrap().samples, 1);
+        summary.record(Duration::from_secs(40), None);
+        assert_eq!(summary.last_closed_window.unwrap().index, 2);
+        assert_eq!(summary.last_closed_window.unwrap().samples, 1);
+        assert_eq!(summary.unavailable, 1);
+        assert_eq!(summary.last_window.unwrap().index, 2);
+    }
+
+    #[test]
+    fn summary_options_select_exact_layouts_and_reject_ambiguous_values() {
+        let parse =
+            |values: &[&str]| SoakOptions::parse(values.iter().map(std::ffi::OsString::from));
+        assert_eq!(parse(&[]).unwrap().layout.clustered_flags(), &[false, true]);
+        assert_eq!(
+            parse(&["--memory"]).unwrap(),
+            SoakOptions {
+                memory: true,
+                layout: SoakLayout::Both
+            }
+        );
+        assert_eq!(
+            parse(&["--layout", "distributed"]).unwrap(),
+            SoakOptions {
+                memory: false,
+                layout: SoakLayout::Distributed,
+            }
+        );
+        for (args, layout, flags) in [
+            (
+                ["--memory", "--layout", "distributed"],
+                SoakLayout::Distributed,
+                &[false][..],
+            ),
+            (
+                ["--layout", "clustered", "--memory"],
+                SoakLayout::Clustered,
+                &[true][..],
+            ),
+        ] {
+            let options = parse(&args).unwrap();
+            assert_eq!(
+                options,
+                SoakOptions {
+                    memory: true,
+                    layout
+                }
+            );
+            assert_eq!(options.layout.clustered_flags(), flags);
+        }
+        for invalid in [
+            &["--layout"][..],
+            &["--layout", "both"],
+            &["--layout", "external"],
+            &["--memory", "--memory"],
+            &["--layout", "distributed", "--layout", "clustered"],
+            &["--unknown"],
+        ] {
+            assert!(parse(invalid).is_err());
+        }
     }
 
     #[test]

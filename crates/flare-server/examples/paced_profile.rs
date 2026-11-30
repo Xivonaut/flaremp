@@ -12,8 +12,9 @@ use flare_server::{
     },
     soak::{
         fixture_movement, tick_start_clock, Bound, DeadlineSummary, FixtureInputClock, Histogram,
-        PhaseTimingSummary, ProcessMemorySampler, RssSummary, TickStartReader, TimingSummary,
-        ViewLatencySummary, WorkWindow, RSS_SAMPLE_INTERVAL, RSS_WINDOW, WORK_WINDOW_TICKS,
+        PhaseTimingSummary, ProcessMemorySampler, RssSummary, SoakOptions, TickStartReader,
+        TimingSummary, ViewLatencySummary, WorkWindow, RSS_SAMPLE_INTERVAL, RSS_WINDOW,
+        WORK_WINDOW_TICKS,
     },
     Command, FrameError, Host, LocalClient, PacedProfile, PopulationPhaseProfile, RunReport,
     MAX_SOAK_TICKS, OUTPUT_CAPACITY,
@@ -483,6 +484,7 @@ fn report_memory(layout: &str, summary: Option<RssSummary>) {
         summary.last.map(|s| s.kib), summary.last.map(|s| s.elapsed.as_millis()), summary.min_kib, summary.max_kib);
     for (label, window) in [
         ("first", summary.first_window),
+        ("last_closed", summary.last_closed_window),
         ("last", summary.last_window),
     ] {
         if let Some(window) = window {
@@ -937,13 +939,10 @@ fn main() {
     }
     let phase_summary = third.as_deref().is_some_and(|v| v == "--phases");
     let summary = phase_summary || third.as_deref().is_some_and(|v| v == "--summary");
-    let memory = if summary {
-        args.next().is_some_and(|arg| {
-            assert_eq!(arg, "--memory", "unknown summary option");
-            true
-        })
+    let options = if summary {
+        SoakOptions::parse(args.by_ref()).expect("valid summary options")
     } else {
-        false
+        SoakOptions::default()
     };
     let root = if summary {
         None
@@ -962,31 +961,24 @@ fn main() {
     if let Some(root) = &root {
         assert!(root.is_dir(), "existing private checkpoint root required");
     }
-    println!("paced original fixture; one concurrent local consumer, no network; budget={:?}, output_budget={output_budget:?}, keyframe_budget={keyframe_budget:?}, fixed_input={fixed_input}, checkpoints={}, population_checkpoints={population}, phase_summary={phase_summary}", policy.map(ReplicationPolicy::delta_bytes), root.is_some() || population);
+    println!("paced original fixture; one concurrent local consumer, no network; budget={:?}, output_budget={output_budget:?}, keyframe_budget={keyframe_budget:?}, fixed_input={fixed_input}, checkpoints={}, population_checkpoints={population}, phase_summary={phase_summary}, layout={:?}, memory={}", policy.map(ReplicationPolicy::delta_bytes), root.is_some() || population, options.layout, options.memory);
     let mode = ProfileMode {
         summary,
         phase_summary,
         fixed_input,
         oscillating,
         population,
-        memory,
+        memory: options.memory,
     };
-    run(
-        false,
-        ticks,
-        policy,
-        root.as_deref(),
-        mode,
-        output_budget,
-        keyframe_budget,
-    );
-    run(
-        true,
-        ticks,
-        policy,
-        root.as_deref(),
-        mode,
-        output_budget,
-        keyframe_budget,
-    );
+    for &clustered in options.layout.clustered_flags() {
+        run(
+            clustered,
+            ticks,
+            policy,
+            root.as_deref(),
+            mode,
+            output_budget,
+            keyframe_budget,
+        );
+    }
 }

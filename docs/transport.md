@@ -40,4 +40,6 @@ Design gates:
 
 The workspace currently has no third-party dependency. `cargo info quinn --offline` and `cargo info rustls --offline` both report the crate absent from the available registry cache. The authorized environment has restricted network access. No dependency version is pinned or claimed vetted yet; no listener, credentials, authentication or TLS implementation is added as a workaround.
 
+Rechecked on 2026-11-30 with the normal offline Cargo package workflow; both crates remain unavailable. Continue transport-independent protocol/ownership generation and bounded local integration evidence, without adding unauthenticated networking or substituting custom cryptography. The encrypted transport dependency gate remains open.
+
 Before proceeding, make approved dependencies available through the normal package workflow, select and review locked versions/licenses/advisories, compile/test exact commit on Linux x86_64 and Windows x86_64, and prove encrypted independent localhost clients with certificate and application authorization checks. Verify controlled loss/jitter, rate limits, boundedness, resumed identities and metrics before any later external listener is considered. Actual wire bandwidth, latency and loss remain unmeasured. Existing local simulations stay runnable while this dependency gate is open.

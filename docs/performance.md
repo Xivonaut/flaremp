@@ -1634,3 +1634,34 @@ Final separate virtual impairment profile with 128 players and 10,000 entities p
 Last valid timestamp 119,047/120,050 ms; elapsed host loop 120,002/120,220 ms. Distributed last observed window spans 110,046–119,047 ms; clustered last observed window contains only one sample, so it cannot establish a stable late-window range. Initial warm-up, retained history and allocator behavior can influence these measurements; RSS numbers alone cannot localize allocations or establish cause. Peak here is sampled maximum, not OS high-water; no claim of leak absence. All 240 checkpoints verified (39,591,840 bytes per layout); final roster exact, 128 fresh recovered views each, same-tick matching client positions 0/128; 460,800 offered/accepted movement inputs each, 446,337/452,578 applied. Applied-view clock coverage 460,672/460,800, zero unmatched, missing or stale, zero host/ingress backpressure. Dense sent 153 complete frames (distributed 128), not assumed a defect; no real link or packet-loss impairment in this paced run. All observed P99 windows meet 25 ms but six deadline overruns remain; 72-hour, isolated-process memory, Windows RSS and physical network acceptance are not reached.
 
 Separate 128/10,000 virtual impairment profile repeated 128/128 client convergence in both layouts with 5% periodic loss, 0–250 ms jitter, duplicates and reordering; accepted-view virtual P99 133.333 ms, zero missing baselines and queue pressure. No combined paced impairment or physical network claim.
+
+### Isolated layout memory and extended paced persistence (ADR-141)
+
+2026-11-30, shared Linux x86_64 environment, Rust 1.85.1 release. Two separate fresh invocations of `paced_profile 3600 1024 --fixed-input --oscillating --population-checkpoints --phases --memory --layout distributed` and `... --layout clustered`, sequential rather than concurrent. Exactly one layout appears in each report. 128 original players and 10,000 entities per invocation. No allocator carryover from the other layout, but RSS includes host, synthetic consumer and worker. Percentile values are histogram upper bounds (ms), maxima exact, RSS approximate sampled KiB.
+
+| Metric | Distributed | Clustered |
+|---|---:|---:|
+| Work P50/P95/P99 (ms) | 0.8 / 1.3 / 5.8 | 5.9 / 8.0 / 11.7 |
+| Work max (ms) | 22.080 | 79.877 |
+| Work ≥25 ms / deadline overruns | 0 / 0 | 13 / 12 |
+| Complete 300-tick windows meeting P99 target | 12 / 12 | 11 / 12 |
+| Worst 300-tick P99 bound (ms) | 11.0 | 35.7 |
+| Relevance P50/P95/P99 (ms) | 0.2 / 0.3 / 0.6 | 3.7 / 4.9 / 7.4 |
+| Staging P50/P95/P99 (ms) | 0.1 / 0.1 / 0.2 | 0.8 / 1.0 / 2.2 |
+| Local tick-start-to-applied-view P50/P95/P99 (ms) | 1.3 / 2.4 / 7.7 | 4.0 / 7.1 / 9.6 |
+| Encoded upstream / downstream bytes | 18,432,000 / 27,282,350 | 18,431,664 / 455,463,245 |
+| Downstream encoded MiB/s (aggregate, not wire) | 0.217 | 3.605 |
+| Valid / unavailable RSS samples | 120 / 0 | 121 / 0 |
+| First / last / sampled max RSS (KiB) | 3,268 / 8,036 / 8,044 | 3,304 / 77,260 / 77,260 |
+| First observed 10-s window RSS min/max (KiB) | 3,268 / 7,912 | 3,304 / 77,112 |
+| Last closed window index / valid samples | 10 / 10 | 11 / 10 |
+| Last closed window RSS min/max (KiB) | 8,036 / 8,036 | 77,260 / 77,260 |
+| Last observed window index / valid samples | 11 / 10 | 12 / 1 |
+| Last observed window RSS min/max (KiB) | 8,036 / 8,036 | 77,260 / 77,260 |
+| Checkpoints verified / expected | 120 / 120 | 120 / 120 |
+
+Elapsed 119,967/120,492 ms. Last closed windows span 100,026–109,028 ms and 110,042–119,043 ms; dense last window is still only one sample at 120,044 ms. The two ten-sample closed windows provide late evidence independent of the partial tail, not full coverage or proof of leak absence. Distributed last 20 samples all 8,036 KiB, dense last 11 samples all 77,260 KiB. No per-resource or server-only heap claim. All 240 checkpoints verified, 39,591,840 bytes per layout, exact final roster and 128 fresh recovered views each, same-tick matching client positions 128/107. Both offered 460,800 moves, accepted 460,672/460,800, applied 408,075/458,504. Both 128 full bootstrap frames, all 460,800/460,779 accepted views correlated, zero unmatched/missing/stale/queue pressure. Different wall-clock input application and shared-host scheduling prevent causal timing comparison with ADR-140.
+
+Dense slowest tick 28: 79.877 ms work including 60.879 ms replication (35.137 ms staging, 16.665 ms relevance); clustered ticks 301–600 P99 bound 35.7 ms and five overruns. Wall-clock phase attribution is not CPU or preemption attribution. Overall P99 passes, but one complete dense window misses and 12 deadline overruns remain; stable 30 Hz and 72-hour acceptance do not advance. Linux whole-process RSS measured at one-second intervals only; Windows measurement and physical transport remain open.
+
+Final separate virtual impairment with 128/10,000 per layout again converged 128/128 clients each, 5% periodic loss, 0–250 ms jitter, duplicates/reordering, accepted-view virtual P99 133.333 ms, zero missing baselines and queue pressure. No combined paced impairment or physical network claim.

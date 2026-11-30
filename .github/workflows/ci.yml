@@ -245,6 +245,10 @@ jobs:
         run: cargo +stable run --locked --release -p flare-server --example population_periodic_profile -- 5 2
       - name: Moving population checkpoint phase summary smoke test
         run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 30 1024 --fixed-input --oscillating --population-checkpoints --phases --memory
+      - name: Isolated distributed local memory profile
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5 eager --summary --layout distributed --memory
+      - name: Isolated clustered moving population memory profile
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 30 1024 --fixed-input --oscillating --population-checkpoints --phases --memory --layout clustered
       - name: Offline recovery catalog profile
         run: cargo +stable run --locked --release -p flare-server --example recovery_profile -- 3
       - name: Offline correction evidence profile
