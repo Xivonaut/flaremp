@@ -70,12 +70,14 @@ jobs:
             server_binary: target/release/flare-server
             client_binary: target/release/flare-client-fixture
             authority_fixture: target/release/examples/authority_approval_fixture
+            checkpoint_restart_fixture: target/release/examples/checkpoint_restart_fixture
           - os: windows-latest
             artifact: windows-x86_64
             binary: target/release/flare-sim.exe
             server_binary: target/release/flare-server.exe
             client_binary: target/release/flare-client-fixture.exe
             authority_fixture: target/release/examples/authority_approval_fixture.exe
+            checkpoint_restart_fixture: target/release/examples/checkpoint_restart_fixture.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -118,6 +120,17 @@ jobs:
         run: cargo +stable build --locked --release --workspace
       - name: Build native test-only authority approval fixture
         run: cargo +stable build --locked --release -p flare-server --example authority_approval_fixture
+      - name: Build native test-only checkpoint restart fixture
+        run: cargo +stable build --locked --release -p flare-server --example checkpoint_restart_fixture
+      - name: Native hard-stop checkpoint restart verification
+        env:
+          FLARE_CHECKPOINT_RESTART_BIN: ${{ matrix.checkpoint_restart_fixture }}
+          FLARE_REQUIRE_CHECKPOINT_RESTART: '1'
+        run: node --test sdk/fixture/checkpoint-restart.test.ts
+      - name: Full-capacity owned server restart profile
+        env:
+          FLARE_CHECKPOINT_RESTART_BIN: ${{ matrix.checkpoint_restart_fixture }}
+        run: node examples/transport-fixture/checkpoint-restart-profile.ts 9999
       - name: Signed local handover approval and native exact-byte claim
         env:
           FLARE_AUTHORITY_FIXTURE_BIN: ${{ matrix.authority_fixture }}
