@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-30T00:31:28Z",
+  "updated": "2026-11-30T01:30:33Z",
   "source": "foundation/streaming-core · ROADMAP.md",
   "localTests": 275,
   "localTestsContext": "fresh local Linux build",
@@ -9,10 +9,20 @@
     "skipped": 0,
     "scope": "ADR-121 revision 4dfc274 (Node 24.22.3, Linux x86_64 Rust 1.85.1 release build); strict native integrations including offline destination checkpoint staging passed, zero skipped. 41 native and 19 Node smoke commands passed per verification report. Windows/stable CI and artifact acceptance remain pending."
   },
-  "verification": "Observed Core revision 4dfc274 and exact CI on 2026-11-30; website did not rerun Core checks or measurements. ADR-121 reports fresh local Linux 275 native Rust and 201 strict Node tests passed, zero skipped/failed; format, warning-denied Clippy, all-target check, release, 41 native and 19 Node smoke commands passed. Separate paced 128/10,000 fixtures report eight deadline overruns: seven work-over-period and one late-start-exhausted-period observation, with zero combined/both. Two of twelve complete windows missed the P99 target and all 459,768 observed views matched exact starts. A miss-only excess is distinct from all-tick work; no causal OS/CPU attribution or stable cadence claim. No real transport, controlled hardware, 72-hour soak or deployment acceptance. Exact-commit CI run 46327617467 failed all four jobs; no artifacts listed. No milestone is verified.",
+  "verification": "Re-observed unchanged Core revision 4dfc274 and exact CI on 2026-11-30; website did not rerun Core checks or measurements. ADR-121 reports fresh local Linux 275 native Rust and 201 strict Node tests passed, zero skipped/failed; format, warning-denied Clippy, all-target check, release, 41 native and 19 Node smoke commands passed. Separate paced 128/10,000 fixtures report eight deadline overruns: seven work-over-period and one late-start-exhausted-period observation, with zero combined/both. Two of twelve complete windows missed the P99 target and all 459,768 observed views matched exact starts. A miss-only excess is distinct from all-tick work; no causal OS/CPU attribution or stable cadence claim. No real transport, controlled hardware, 72-hour soak or deployment acceptance. Exact-commit CI run 46327617467 returned four new job IDs; all four still failed, and no artifacts were listed. No milestone is verified.",
   "latestIncrement": {
     "key": "deadline-tail",
     "sourceCommit": "4dfc274ca2ce3e86cff6f5c173d2b6a5e96d6449"
+  },
+  "accessPathEvidence": {
+    "sourceCommit":"4dfc274ca2ce3e86cff6f5c173d2b6a5e96d6449",
+    "roadmapBlob":"3badd4e7e35abced93deecf74ec235f0b0bdd7d1",
+    "roles":[
+      {"id":"client","milestones":["M03","M04","M07","M11","M14"],"precursor":"Headless local presentation, prediction and accepted-view fixtures.","remaining":"Native client and launcher, authenticated transport, rendered presentation, signed updates and an authorized game interface.","access":"Windows client / launcher","destination":"#platform-client"},
+      {"id":"server","milestones":["M02","M03","M05","M06","M11","M12"],"precursor":"Single-writer synthetic server, bounded replication and local world fixtures.","remaining":"Authenticated transport, controlled-hardware and 72-hour validation, persistent world services and production registry acceptance.","access":"Dedicated Linux server","destination":"#platform-server"},
+      {"id":"creator","milestones":["M08","M09","M10","M11","M13"],"precursor":"Internal TypeScript data-only fixture authoring and typed local resource validation.","remaining":"Public TypeScript runtime SDK, permission-scoped isolation, distinct gamemode and plugin targets, package review and acceptance.","access":"Public creator SDK / runtime","destination":"#platform-creator"}
+    ],
+    "boundary":"Private release and creator access remain unavailable. Green CI and listed private artifacts alone never authorize distribution or game integration."
   },
   "deadlineTailEvidence": {
     "sourceCommit":"4dfc274ca2ce3e86cff6f5c173d2b6a5e96d6449","architectureBlob":"17eb514fba6ccc61f6b596f369163130317fc19f","performanceBlob":"9e2cfe6dc14aa802ff13d249e3f8b8e6d2993115","verificationBlob":"ae8941e009ed55ad8527ebb0786f4e5ffc3345a0",
@@ -631,7 +641,7 @@
     "conclusion": "failure",
     "runId": "46327617467",
     "workflow": "Rust foundation",
-    "note": "Exact-commit Rust foundation run 46327617467 completed with failure. All four jobs failed; step queries returned no summaries, log endpoints returned 404 BlobNotFound and no artifacts were listed. The cause is not established.",
+    "note": "Exact-commit Rust foundation run 46327617467 completed with failure. Latest returned job identifiers differ from the earlier observation; all four jobs still failed. Step queries returned no summaries, log endpoints returned 404 BlobNotFound and no artifacts were listed. The cause is not established.",
     "matrix": {
       "sourceCommit": "4dfc274ca2ce3e86cff6f5c173d2b6a5e96d6449",
       "runId": "46327617467",
@@ -640,7 +650,7 @@
       "expectedNativeArtifacts": 6,
       "jobs": [
         {
-          "id": "141549936461",
+          "id": "141566002473",
           "suite": "native",
           "os": "linux",
           "status": "completed",
@@ -649,7 +659,7 @@
           "logs": "not_found"
         },
         {
-          "id": "141549936449",
+          "id": "141566003925",
           "suite": "native",
           "os": "windows",
           "status": "completed",
@@ -658,7 +668,7 @@
           "logs": "not_found"
         },
         {
-          "id": "141549936429",
+          "id": "141566059285",
           "suite": "node",
           "os": "linux",
           "status": "completed",
@@ -667,7 +677,7 @@
           "logs": "not_found"
         },
         {
-          "id": "141549936266",
+          "id": "141566003460",
           "suite": "node",
           "os": "windows",
           "status": "completed",
