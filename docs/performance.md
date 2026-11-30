@@ -1607,3 +1607,30 @@ One sequential exact-parent/retained candidate pair also ran `paced_profile 600 
 All eight complete 300-tick windows meet P99 target. All four layouts: 128 full initial views, all 128 fresh recovered views and exact final roster, zero missing/stale views and host/ingress backpressure. One closed submission in candidate dense at termination. Actual input application, byte totals and client position coverage (0/128→0/125 exact same-tick matches) differ with wall-clock scheduling; not deterministic parity or causal comparison. Peak child RSS 77,228 KiB across both processes including client consumer/checkpoint worker; whole process CPU 7,606.399→7,580.032 ms; no memory trend. No physical network or sustained 30 Hz/72-hour acceptance.
 
 Final separate virtual impairment profile with 128 players and 10,000 entities per layout (5% periodic loss, jitter 0–250 ms, duplicates/reordering): all 128 converge in both layouts, virtual accepted-view P99 133.333 ms, no missing baseline or pressure. This is not a physical network or combined paced impairment measurement.
+
+### Bounded resident-memory sampling and extended paced persistence (ADR-140)
+
+2026-11-30, shared Linux x86_64 environment (9 available logical processors reported by `nproc`; CPU model unavailable from `lscpu`), Rust 1.85.1 release. `paced_profile 3600 1024 --fixed-input --oscillating --population-checkpoints --phases --memory`, 128 original synthetic players and 10,000 entities in each sequential layout. One second RSS samples on a separate local thread; no retained sample transcript. Both layout runs use the same process, so the clustered layout can inherit allocator state from the distributed one. Timing values below are histogram percentile upper bounds (ms), maxima exact. Process RSS is approximate Linux `VmRSS`, includes synthetic consumer and worker, not a per-server or allocator measurement.
+
+| Metric | Distributed | Clustered |
+|---|---:|---:|
+| Tick work P50/P95/P99 (ms) | 0.9 / 1.5 / 4.6 | 6.4 / 9.9 / 14.1 |
+| Tick work max (ms) | 34.482 | 59.000 |
+| Work ≥25 ms / deadline overruns | 3 / 1 | 10 / 5 |
+| Complete 300-tick windows meeting P99 target | 12 / 12 | 12 / 12 |
+| Worst 300-tick P99 bound (ms) | 18.0 | 19.0 |
+| Relevance P50/P95/P99 (ms) | 0.2 / 0.3 / 0.7 | 3.9 / 6.3 / 9.4 |
+| Staging P50/P95/P99 (ms) | 0.1 / 0.1 / 0.2 | 0.8 / 1.3 / 3.7 |
+| Local tick-start-to-applied-view P50/P95/P99 (ms) | 1.4 / 2.8 / 6.3 | 4.3 / 8.0 / 11.5 |
+| Encoded upstream / downstream bytes | 18,429,952 / 28,231,339 | 18,432,000 / 453,790,650 |
+| Downstream encoded MiB/s (aggregate, not wire) | 0.224 | 3.600 |
+| Checkpoints verified / expected | 120 / 120 | 120 / 120 |
+| Valid / unavailable RSS samples | 120 / 0 | 121 / 0 |
+| First / last / sampled max RSS (KiB) | 3,376 / 7,984 / 7,984 | 6,824 / 77,916 / 77,916 |
+| First window 0 (10 samples), RSS min/max (KiB) | 3,376 / 7,928 | 6,824 / 77,668 |
+| Last observed window index / valid samples | 11 / 10 | 12 / 1 |
+| Last observed window, RSS min/max (KiB) | 7,972 / 7,984 | 77,916 / 77,916 |
+
+Last valid timestamp 119,047/120,050 ms; elapsed host loop 120,002/120,220 ms. Distributed last observed window spans 110,046–119,047 ms; clustered last observed window contains only one sample, so it cannot establish a stable late-window range. Initial warm-up, retained history and allocator behavior can influence these measurements; RSS numbers alone cannot localize allocations or establish cause. Peak here is sampled maximum, not OS high-water; no claim of leak absence. All 240 checkpoints verified (39,591,840 bytes per layout); final roster exact, 128 fresh recovered views each, same-tick matching client positions 0/128; 460,800 offered/accepted movement inputs each, 446,337/452,578 applied. Applied-view clock coverage 460,672/460,800, zero unmatched, missing or stale, zero host/ingress backpressure. Dense sent 153 complete frames (distributed 128), not assumed a defect; no real link or packet-loss impairment in this paced run. All observed P99 windows meet 25 ms but six deadline overruns remain; 72-hour, isolated-process memory, Windows RSS and physical network acceptance are not reached.
+
+Separate 128/10,000 virtual impairment profile repeated 128/128 client convergence in both layouts with 5% periodic loss, 0–250 ms jitter, duplicates and reordering; accepted-view virtual P99 133.333 ms, zero missing baselines and queue pressure. No combined paced impairment or physical network claim.

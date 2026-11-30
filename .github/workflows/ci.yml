@@ -216,7 +216,7 @@ jobs:
       - name: Paced synthetic host profile
         run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5
       - name: Fixed-memory paced summary smoke test
-        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5 eager --summary
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5 eager --summary --memory
       - name: Fixed-memory paced phase attribution smoke test
         run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5 1024 --phases
       - name: Deterministic output pressure smoke test
@@ -244,7 +244,7 @@ jobs:
       - name: Paced periodic combined world and character checkpoints
         run: cargo +stable run --locked --release -p flare-server --example population_periodic_profile -- 5 2
       - name: Moving population checkpoint phase summary smoke test
-        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 30 1024 --fixed-input --oscillating --population-checkpoints --phases
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 30 1024 --fixed-input --oscillating --population-checkpoints --phases --memory
       - name: Offline recovery catalog profile
         run: cargo +stable run --locked --release -p flare-server --example recovery_profile -- 3
       - name: Offline correction evidence profile

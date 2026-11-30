@@ -552,3 +552,223 @@ impl PhaseTimingSummary {
         self.slowest.iter().flatten()
     }
 }
+
+/// Process-wide sampled resident memory, not allocator or per-resource memory.
+/// Fixed-space observation only: the sampler retains no process transcript.
+pub const RSS_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
+pub const RSS_WINDOW: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RssSample {
+    pub elapsed: Duration,
+    pub kib: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RssWindow {
+    pub index: u64,
+    pub samples: u64,
+    pub first: RssSample,
+    pub last: RssSample,
+    pub min_kib: u64,
+    pub max_kib: u64,
+}
+
+impl RssWindow {
+    fn new(index: u64, sample: RssSample) -> Self {
+        Self {
+            index,
+            samples: 1,
+            first: sample,
+            last: sample,
+            min_kib: sample.kib,
+            max_kib: sample.kib,
+        }
+    }
+
+    fn record(&mut self, sample: RssSample) {
+        self.samples = self.samples.saturating_add(1);
+        self.last = sample;
+        self.min_kib = self.min_kib.min(sample.kib);
+        self.max_kib = self.max_kib.max(sample.kib);
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RssSummary {
+    pub samples: u64,
+    pub unavailable: u64,
+    pub first: Option<RssSample>,
+    pub last: Option<RssSample>,
+    pub min_kib: Option<u64>,
+    pub max_kib: Option<u64>,
+    /// First and most recent *observed* 10-second windows, possibly partial.
+    pub first_window: Option<RssWindow>,
+    pub last_window: Option<RssWindow>,
+}
+
+impl RssSummary {
+    fn record(&mut self, elapsed: Duration, kib: Option<u64>) {
+        let Some(kib) = kib else {
+            self.unavailable = self.unavailable.saturating_add(1);
+            return;
+        };
+        let sample = RssSample { elapsed, kib };
+        self.samples = self.samples.saturating_add(1);
+        self.first.get_or_insert(sample);
+        self.last = Some(sample);
+        self.min_kib = Some(self.min_kib.map_or(kib, |value| value.min(kib)));
+        self.max_kib = Some(self.max_kib.map_or(kib, |value| value.max(kib)));
+        let index = elapsed.as_secs() / RSS_WINDOW.as_secs();
+        let window = self
+            .last_window
+            .get_or_insert_with(|| RssWindow::new(index, sample));
+        // The first sample has already been counted by `new`.
+        if self.samples > 1 {
+            if window.index == index {
+                window.record(sample);
+            } else {
+                *window = RssWindow::new(index, sample);
+            }
+        }
+        if self.first_window.is_none_or(|first| first.index == index) {
+            self.first_window = Some(*window);
+        }
+    }
+}
+
+/// Explicit opt-in local sampling worker. Reads only this process's Linux
+/// procfs status, never a caller-selected PID/path. No work on tick thread.
+pub struct ProcessMemorySampler {
+    stop: std::sync::mpsc::SyncSender<()>,
+    worker: std::thread::JoinHandle<RssSummary>,
+}
+
+impl ProcessMemorySampler {
+    /// Unsupported platforms report `None`, rather than a synthetic zero.
+    pub fn start() -> Option<Self> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        let (stop, receiver) = std::sync::mpsc::sync_channel(0);
+        let origin = Instant::now();
+        let worker = std::thread::spawn(move || {
+            let mut summary = RssSummary::default();
+            // Observe initial setup and then one sample per interval; no catch-up
+            // or backlog if the worker is delayed by scheduling.
+            loop {
+                let elapsed = origin.elapsed();
+                summary.record(elapsed, read_process_rss());
+                match receiver.recv_timeout(RSS_SAMPLE_INTERVAL) {
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                    _ => return summary,
+                }
+            }
+        });
+        Some(Self { stop, worker })
+    }
+
+    /// Finish outside the measured tick loop; no fabricated final sample.
+    pub fn finish(self) -> std::thread::Result<RssSummary> {
+        drop(self.stop);
+        self.worker.join()
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn read_process_rss() -> Option<u64> {
+    use std::io::Read;
+    let mut status = String::new();
+    std::fs::File::open("/proc/self/status")
+        .ok()?
+        .take(16 * 1024)
+        .read_to_string(&mut status)
+        .ok()?;
+    parse_proc_rss(&status)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn read_process_rss() -> Option<u64> {
+    None
+}
+
+#[cfg(any(test, target_os = "linux"))]
+fn parse_proc_rss(status: &str) -> Option<u64> {
+    let mut lines = status
+        .lines()
+        .filter_map(|line| line.strip_prefix("VmRSS:"));
+    let mut fields = lines.next()?.split_ascii_whitespace();
+    let kib = fields.next()?.parse::<u64>().ok()?;
+    if fields.next()? != "kB" || fields.next().is_some() || lines.next().is_some() {
+        return None;
+    }
+    Some(kib)
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::*;
+
+    #[test]
+    fn proc_status_parser_requires_one_valid_resident_kib_field() {
+        assert_eq!(
+            parse_proc_rss("Name:\tfixture\nVmHWM:\t9000 kB\nVmRSS:\t1234 kB\n"),
+            Some(1234)
+        );
+        for invalid in [
+            "VmHWM: 42 kB",
+            "VmRSS: 4 MB",
+            "VmRSS: -1 kB",
+            "VmRSS: 1 kB extra",
+            "VmRSS: 1 kB\nVmRSS: 2 kB",
+            "VmRSS: 18446744073709551616 kB",
+        ] {
+            assert_eq!(parse_proc_rss(invalid), None);
+        }
+    }
+
+    #[test]
+    fn fixed_memory_summary_preserves_observed_windows_and_missing_coverage() {
+        let mut summary = RssSummary::default();
+        summary.record(Duration::ZERO, None);
+        assert_eq!(summary.samples, 0);
+        assert_eq!(summary.min_kib, None);
+        for (second, kib) in [
+            (1, 100),
+            (5, 120),
+            (9, 90),
+            (11, 130),
+            (12, 125),
+            (35, 115),
+            (37, 140),
+        ] {
+            summary.record(Duration::from_secs(second), Some(kib));
+        }
+        summary.record(Duration::from_secs(40), None);
+        assert_eq!((summary.samples, summary.unavailable), (7, 2));
+        assert_eq!((summary.min_kib, summary.max_kib), (Some(90), Some(140)));
+        assert_eq!(summary.first.unwrap().kib, 100);
+        assert_eq!(summary.last.unwrap().elapsed, Duration::from_secs(37));
+        let first = summary.first_window.unwrap();
+        let last = summary.last_window.unwrap();
+        assert_eq!(
+            (first.index, first.samples, first.min_kib, first.max_kib),
+            (0, 3, 90, 120)
+        );
+        assert_eq!(
+            (last.index, last.samples, last.min_kib, last.max_kib),
+            (3, 2, 115, 140)
+        );
+        assert!(std::mem::size_of::<RssSummary>() < 512);
+    }
+
+    #[test]
+    fn process_sampler_joins_on_disconnect_or_reports_unsupported() {
+        if let Some(sampler) = ProcessMemorySampler::start() {
+            let summary = sampler.finish().unwrap();
+            assert!(summary.samples + summary.unavailable >= 1);
+        } else {
+            assert!(!cfg!(target_os = "linux"));
+        }
+    }
+}

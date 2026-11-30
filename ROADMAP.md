@@ -506,6 +506,14 @@ ADR-139 keeps one cleared exact-capacity relevant-state buffer across sequential
 
 Final local Linux: 311 Rust and 215 strict Node tests; 46 native and 25 Node smoke commands, format, Clippy, all-target check, release builds pass. Separate full virtual impairment still converges all 128 clients per layout, P99 133.333 ms (virtual), zero baseline misses or pressure. No production capacity or Windows acceptance advanced.
 
+### Bounded local RSS trend sampling (M05/M10; local code)
+
+ADR-140 adds opt-in one-second Linux whole-process resident-memory sampling to finite paced summary/phase runs, outside the tick path. Fixed counts, first/last/min/max and two observed 10-second windows; missing samples and unsupported Windows platform explicitly marked. No arbitrary PID/path, per-resource attribution, exact peak or production memory bound. Cross-platform parser/summary/shutdown tests and both local native matrix smoke modes configured; sustained 30 Hz, isolated server memory and 72-hour soak remain open.
+
+3,600 ticks/layout with 128/10,000, cyclic movement and combined checkpoints: work P99 4.6/14.1 ms distributed/dense, all 24 complete 300-tick windows meet P99 criterion, 1/5 deadline overruns, 240/240 checkpoint publications verified and no backpressure/missing baselines. RSS 120/121 valid readings, zero unavailable; distributed first/last 3,376/7,984 KiB, dense 6,824/77,916 KiB combined process, sampled max equal to last in each. Dense last window only one sample; no leak conclusion. Next: isolated per-layout process profiles and complete late-window evidence; physical transport, native Windows CI and sustained capacity remain open.
+
+Final local Linux: 314 Rust and 215 strict Node tests, 46 native and 25 Node smoke commands, format, Clippy, all-target check and release builds passed. Separate virtual impairment repeated all 128 clients converged each layout, accepted-view virtual P99 133.333 ms, zero baseline misses/pressure. No production capacity or Windows acceptance advanced.
+
 ## Performance acceptance
 
 Measure server simulation plus replication tick duration (P50/P95/P99), encoded bytes per client, replication latency and process memory on declared hardware. Distinguish protocol estimates from actual wire bandwidth. Separate crowded and geographically distributed original synthetic worlds. Targets (unverified): 128 concurrent players, 10,000 entities, 30 Hz, P99 <25 ms, 5% packet loss and up to 250 ms latency, 1,000 synthetic clients across test deployments, and 72-hour soak without unbounded growth. Include deterministic jitter, duplicates, reordering, reconnect, baseline expiry and ownership handover. Do not advance infrastructure acceptance until evidence exists.

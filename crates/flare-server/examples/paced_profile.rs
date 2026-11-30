@@ -12,8 +12,8 @@ use flare_server::{
     },
     soak::{
         fixture_movement, tick_start_clock, Bound, DeadlineSummary, FixtureInputClock, Histogram,
-        PhaseTimingSummary, TickStartReader, TimingSummary, ViewLatencySummary, WorkWindow,
-        WORK_WINDOW_TICKS,
+        PhaseTimingSummary, ProcessMemorySampler, RssSummary, TickStartReader, TimingSummary,
+        ViewLatencySummary, WorkWindow, RSS_SAMPLE_INTERVAL, RSS_WINDOW, WORK_WINDOW_TICKS,
     },
     Command, FrameError, Host, LocalClient, PacedProfile, PopulationPhaseProfile, RunReport,
     MAX_SOAK_TICKS, OUTPUT_CAPACITY,
@@ -468,6 +468,28 @@ struct ProfileMode {
     fixed_input: bool,
     oscillating: bool,
     population: bool,
+    memory: bool,
+}
+
+fn report_memory(layout: &str, summary: Option<RssSummary>) {
+    let Some(summary) = summary else {
+        println!("memory_rss layout={layout} status=unsupported_platform");
+        return;
+    };
+    println!("memory_rss layout={layout} status={} sample_interval_ms={} valid={} unavailable={} first_kib={:?} first_elapsed_ms={:?} last_kib={:?} last_elapsed_ms={:?} min_kib={:?} max_kib={:?} (whole-process sampled RSS, not heap or proof of leak absence)",
+        if summary.samples == 0 { "unavailable" } else { "observed" },
+        RSS_SAMPLE_INTERVAL.as_millis(), summary.samples, summary.unavailable,
+        summary.first.map(|s| s.kib), summary.first.map(|s| s.elapsed.as_millis()),
+        summary.last.map(|s| s.kib), summary.last.map(|s| s.elapsed.as_millis()), summary.min_kib, summary.max_kib);
+    for (label, window) in [
+        ("first", summary.first_window),
+        ("last", summary.last_window),
+    ] {
+        if let Some(window) = window {
+            println!("memory_window layout={layout} label={label} window_secs={} index={} valid={} first_elapsed_ms={} last_elapsed_ms={} first_kib={} last_kib={} min_kib={} max_kib={} (observed window, may be partial)",
+                RSS_WINDOW.as_secs(), window.index, window.samples, window.first.elapsed.as_millis(), window.last.elapsed.as_millis(), window.first.kib, window.last.kib, window.min_kib, window.max_kib);
+        }
+    }
 }
 
 fn run(
@@ -579,6 +601,7 @@ fn run(
     } else {
         (None, None)
     };
+    let memory = mode.memory.then(ProcessMemorySampler::start).flatten();
     let (profile, observed) = thread::scope(|scope| {
         let consumer = scope.spawn(|| {
             consume(
@@ -625,6 +648,12 @@ fn run(
         done.store(true, Ordering::Release);
         (result.unwrap(), consumer.join().unwrap())
     });
+    if mode.memory {
+        report_memory(
+            layout,
+            memory.map(|sampler| sampler.finish().expect("memory sampler joined")),
+        );
+    }
     let profile = match profile {
         Profile::Population(profile) => {
             verify_population(
@@ -908,6 +937,14 @@ fn main() {
     }
     let phase_summary = third.as_deref().is_some_and(|v| v == "--phases");
     let summary = phase_summary || third.as_deref().is_some_and(|v| v == "--summary");
+    let memory = if summary {
+        args.next().is_some_and(|arg| {
+            assert_eq!(arg, "--memory", "unknown summary option");
+            true
+        })
+    } else {
+        false
+    };
     let root = if summary {
         None
     } else {
@@ -932,6 +969,7 @@ fn main() {
         fixed_input,
         oscillating,
         population,
+        memory,
     };
     run(
         false,
