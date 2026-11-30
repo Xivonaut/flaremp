@@ -46,6 +46,30 @@ fn main() -> Result<(), String> {
     const USAGE: &str =
         "usage: flare-server [--ticks 1..=108000] [--restore FILE | --restore-latest DIR] [--checkpoint NEW_FILE] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]] | flare-server --inspect-checkpoints DIR | flare-server --compare-checkpoints BEFORE --against AFTER [--entity ID] | flare-server --correct-checkpoint CURRENT --from HISTORICAL --entity ID [--entity ID ...] [--output NEW_FILE | --bundle NEW.flc] | flare-server --inspect-correction FILE.flc | flare-server --extract-correction FILE.flc --output NEW_FILE | flare-server --start-history FIRST.flc --output NEW.flh | flare-server --append-history CURRENT.flh --bundle NEXT.flc --output NEW.flh | flare-server --inspect-history FILE.flh | flare-server --extract-history FILE.flh --revision N --output NEW_FILE | flare-server --check-config FILE --resource-dir DIR | flare-server --fixture-config FILE --resource-dir DIR [--program-dir TRUSTED_DIR] [--ticks 1..=108000]";
     let mut args = std::env::args_os().skip(1).peekable();
+    if args
+        .peek()
+        .is_some_and(|arg| arg == "--pipe-reconnect-fixture")
+    {
+        args.next();
+        let first = args
+            .next()
+            .and_then(|arg| arg.to_str()?.parse::<u64>().ok());
+        let second = args
+            .next()
+            .and_then(|arg| arg.to_str()?.parse::<u64>().ok());
+        let (first, second) = match (first, second, args.next()) {
+            (Some(first), Some(second), None) => (first, second),
+            _ => return Err("usage: flare-server --pipe-reconnect-fixture FIRST SECOND".into()),
+        };
+        let report = flare_server::pipe_fixture::run_reconnect(
+            &mut std::io::stdin().lock(),
+            &mut std::io::stdout().lock(),
+            first,
+            second,
+        )?;
+        eprintln!("pipe_fixture_server {report}");
+        return Ok(());
+    }
     if args.peek().is_some_and(|arg| arg == "--pipe-fixture") {
         args.next();
         let ticks = args

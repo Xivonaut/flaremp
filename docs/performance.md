@@ -1347,3 +1347,14 @@ Linux x86_64 shared host, Rust 1.85.1 release, two separate native processes sup
 | 3,600 | 212 | 3,388 | 171,116 | 242,920 | 210.192 |
 
 Repeat of the existing 128/10,000 virtual impairment profile after the pipe addition: 180 virtual ticks, 128/128 converged in both layouts, 9,685 applied, 12,299 stale, no missing baseline, overflow or backpressure; accepted-view virtual P99 delay 133.333 ms and freshness P99 133.334 ms. No new capacity wall-clock/RSS profile; existing M04/M05 stability, target hardware, 72-hour soak, actual network and Windows acceptance remain open.
+
+## Sequential client replacement profile (ADR-126)
+
+Linux x86_64 shared host, Rust 1.85.1 release, Node 24.22.3, one server and two sequential independent native clients, with one three-virtual-tick suspension between active segments. All expected views, positions, sequence and independent phase/aggregate byte counts checked; timings include startup, replacement and teardown, are unpaced, and are not physical network latency or measured reconnect downtime.
+
+| Active tick segments | Full | Delta | Client→server bytes | Server→client bytes | Whole profile ms |
+|---|---:|---:|---:|---:|---:|
+| 31 + 35 | 5 | 61 | 3,152 | 4,521 | 17.470 |
+| 1,799 + 1,801 | 212 | 3,388 | 171,128 | 242,940 | 198.393 |
+
+The existing 128/10,000 virtual impairment rerun again matched prior deterministic outcomes in both layouts: 180 virtual ticks, 128/128 converged, 9,685 applied, 12,299 stale, no missing baseline/overflow/backpressure; virtual accepted-view P99 delay 133.333 ms. No new wall-clock capacity/RSS claim, no unexpected crash recovery or actual network reconnect.

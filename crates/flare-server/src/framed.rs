@@ -42,6 +42,25 @@ pub struct FramedLocalClient {
 }
 
 impl Host {
+    /// Trusted lifecycle counterpart of admission; compatibility is not identity proof.
+    /// Negotiation must succeed before the suspended session is changed.
+    pub fn resume_framed_fixture(
+        &mut self,
+        offer_bytes: &[u8],
+        session: SessionId,
+        account: AccountId,
+        character: CharacterId,
+        connection: ConnectionId,
+    ) -> Result<(FramedLocalClient, [u8; ACCEPT_BYTES]), FramedAdmissionError> {
+        let offer = decode_offer(offer_bytes).map_err(FramedAdmissionError::Negotiation)?;
+        let accepted = negotiate(offer).map_err(FramedAdmissionError::Negotiation)?;
+        let answer = encode_accept(accepted).map_err(FramedAdmissionError::Negotiation)?;
+        let endpoint = self
+            .resume_fixture(session, account, character, connection)
+            .map_err(FramedAdmissionError::Host)?;
+        Ok((FramedLocalClient::new(endpoint), answer))
+    }
+
     /// Only trusted fixture code may call this. The offer contains no identity proof;
     /// a real transport must authenticate independently before admission.
     pub fn admit_framed_fixture(
@@ -59,19 +78,20 @@ impl Host {
         let endpoint = self
             .admit_fixture(account, connection, character, dimension, position)
             .map_err(FramedAdmissionError::Host)?;
-        Ok((
-            FramedLocalClient {
-                session: endpoint.session(),
-                endpoint: Some(endpoint),
-                decoder: RecordDecoder::new(RecordKind::Client),
-                pending: None,
-            },
-            answer,
-        ))
+        Ok((FramedLocalClient::new(endpoint), answer))
     }
 }
 
 impl FramedLocalClient {
+    fn new(endpoint: LocalClient) -> Self {
+        Self {
+            session: endpoint.session(),
+            endpoint: Some(endpoint),
+            decoder: RecordDecoder::new(RecordKind::Client),
+            pending: None,
+        }
+    }
+
     pub fn session(&self) -> SessionId {
         self.session
     }

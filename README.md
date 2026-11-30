@@ -34,6 +34,8 @@ The local transport precursor adds v1 capability negotiation and bounded ordered
 
 After `cargo build --locked --release --workspace`, run `FLARE_SERVER_FIXTURE_BIN=target/release/flare-server FLARE_CLIENT_FIXTURE_BIN=target/release/flare-client-fixture node examples/transport-fixture/pipe-profile.ts 120` on Linux. On Windows set the two environment variables to the corresponding `.exe` paths before running the same Node command. The profile is unpaced, not network latency or a real game connection.
 
+Pass two tick counts instead (for example `node examples/transport-fixture/pipe-profile.ts 31 35`) to exercise a controlled replacement client process against the same live in-memory server world. One old process exits, a new one negotiates, resets presentation from a full view and continues the synthetic sequence after three suspended ticks. This is not crash recovery or network reconnect.
+
 Validate the original data-only gamemode/resource example:
 
 ```sh

@@ -8,6 +8,10 @@ use flare_protocol::{
 use std::io::Cursor;
 
 fn transcript(ticks: u64) -> Vec<u8> {
+    segment_transcript(ticks, 0)
+}
+
+fn segment_transcript(ticks: u64, prior: u64) -> Vec<u8> {
     let mut bytes = encode_record(
         RecordKind::Negotiation,
         &encode_offer(Offer::default()).unwrap(),
@@ -16,17 +20,98 @@ fn transcript(ticks: u64) -> Vec<u8> {
     let mut append = |message| {
         bytes.extend(encode_record(RecordKind::Client, &encode_client(message).unwrap()).unwrap())
     };
-    for tick in 1..=ticks {
-        if tick > 1 {
-            append(if contract::resync(tick) {
+    let gap = if prior == 0 {
+        0
+    } else {
+        contract::RECONNECT_GAP
+    };
+    for index in 1..=ticks {
+        if index > 1 {
+            append(if contract::resync(index) {
                 ClientMessage::Resync
             } else {
-                ClientMessage::Acknowledge(tick - 1)
+                ClientMessage::Acknowledge(prior + index + gap - 1)
             });
         }
-        append(ClientMessage::Input(contract::input(tick)));
+        append(ClientMessage::Input(contract::input(prior + index)));
     }
     bytes
+}
+
+#[test]
+fn replacement_client_reconstructs_same_world_after_suspended_ticks() {
+    use flare_protocol::{decode_snapshot, record::read_fixture_record};
+    for (first, second) in [(1, 1), (16, 17), (31, 35)] {
+        let original = segment_transcript(first, 0);
+        let replacement = segment_transcript(second, first);
+        let mut input = original.clone();
+        input.extend(&replacement);
+        let mut output = Vec::new();
+        let server = flare_server::pipe_fixture::run_reconnect(
+            &mut Cursor::new(input),
+            &mut output,
+            first,
+            second,
+        )
+        .unwrap();
+        let mut stream = Cursor::new(output);
+        let mut client_output = Vec::new();
+        let a =
+            flare_client::pipe_fixture::run_first(&mut stream, &mut client_output, first).unwrap();
+        assert_eq!(client_output, original);
+        assert_eq!(stream.position() as usize, a.bytes_in);
+        let mut second_stream = stream.clone();
+        read_fixture_record(&mut second_stream, RecordKind::Negotiation).unwrap();
+        let record = read_fixture_record(&mut second_stream, RecordKind::Server).unwrap();
+        let snapshot = decode_snapshot(&record[4..]).unwrap();
+        assert_eq!(snapshot.baseline, None);
+        assert_eq!(snapshot.tick, first + 1 + contract::RECONNECT_GAP);
+        assert_eq!(snapshot.last_input, first + 1);
+        client_output.clear();
+        let b =
+            flare_client::pipe_fixture::run_resumed(&mut stream, &mut client_output, first, second)
+                .unwrap();
+        assert_eq!(client_output, replacement);
+        assert_eq!(server.ticks, a.ticks + b.ticks);
+        assert_eq!(server.full, a.full + b.full);
+        assert_eq!(server.delta, a.delta + b.delta);
+        assert_eq!(server.controls, a.controls + b.controls);
+        assert_eq!(server.bytes_in, a.bytes_out + b.bytes_out);
+        assert_eq!(server.bytes_out, a.bytes_in + b.bytes_in);
+    }
+}
+
+#[test]
+fn missing_or_incompatible_replacement_offer_does_not_emit_a_new_view() {
+    let first = transcript(17);
+    let mut expected = Vec::new();
+    flare_server::pipe_fixture::run(&mut Cursor::new(&first), &mut expected, 17).unwrap();
+    let invalid = Offer {
+        minimum_version: 2,
+        maximum_version: 2,
+        ..Offer::default()
+    };
+    let mut incompatible = first.clone();
+    incompatible
+        .extend(encode_record(RecordKind::Negotiation, &encode_offer(invalid).unwrap()).unwrap());
+    for input in [first, incompatible] {
+        let mut output = Vec::new();
+        assert!(flare_server::pipe_fixture::run_reconnect(
+            &mut Cursor::new(input),
+            &mut output,
+            17,
+            1
+        )
+        .is_err());
+        assert_eq!(output, expected);
+    }
+    assert!(flare_server::pipe_fixture::run_reconnect(
+        &mut Cursor::new([]),
+        &mut Vec::new(),
+        3600,
+        1
+    )
+    .is_err());
 }
 
 #[test]

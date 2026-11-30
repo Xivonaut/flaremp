@@ -3,6 +3,8 @@
 use flare_core::{EntityId, Input, Vec3};
 
 pub const MAX_PIPE_FIXTURE_TICKS: u64 = 3_600;
+pub const RECONNECT_GAP: u64 = 3;
+pub const RECONNECT_GRACE: u64 = 6;
 // Fixed original scenario: world allocates the session before its entity.
 // Not derived from an account, connection, offer or peer assertion.
 pub const OWN: EntityId = EntityId(2);
@@ -42,6 +44,10 @@ impl std::fmt::Display for Report {
 
 pub fn valid_tick_limit(ticks: u64) -> bool {
     (1..=MAX_PIPE_FIXTURE_TICKS).contains(&ticks)
+}
+
+pub fn valid_reconnect_limits(first: u64, second: u64) -> bool {
+    first != 0 && second != 0 && first.checked_add(second).is_some_and(valid_tick_limit)
 }
 
 pub fn input(tick: u64) -> Input {

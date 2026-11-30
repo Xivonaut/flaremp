@@ -31,18 +31,27 @@ fn write_binary_stdout(bytes: &[u8]) {
 
 fn main() {
     let mut args = std::env::args_os().skip(1).peekable();
-    if args.peek().is_some_and(|arg| arg == "--pipe-fixture") {
-        args.next();
+    if args.peek().is_some_and(|arg| {
+        arg == "--pipe-fixture"
+            || arg == "--pipe-reconnect-first"
+            || arg == "--pipe-reconnect-second"
+    }) {
+        let mode = args.next().expect("checked mode");
         let ticks = args
             .next()
             .and_then(|arg| arg.to_str()?.parse::<u64>().ok());
-        let result = match (ticks, args.next()) {
-            (Some(ticks), None) => flare_client::pipe_fixture::run(
+        let result = match (ticks, args.next(), args.next()) {
+            (Some(ticks), None, None) if mode == "--pipe-fixture" => flare_client::pipe_fixture::run(
                 &mut io::stdin().lock(),
                 &mut io::stdout().lock(),
                 ticks,
             ),
-            _ => Err("usage: flare-client-fixture --pipe-fixture TICKS".into()),
+            (Some(ticks), None, None) if mode == "--pipe-reconnect-first" => flare_client::pipe_fixture::run_first(&mut io::stdin().lock(), &mut io::stdout().lock(), ticks),
+            (Some(prior), Some(second), None) if mode == "--pipe-reconnect-second" => match second.to_str().and_then(|s| s.parse::<u64>().ok()) {
+                Some(ticks) => flare_client::pipe_fixture::run_resumed(&mut io::stdin().lock(), &mut io::stdout().lock(), prior, ticks),
+                None => Err("invalid reconnect tick limit".into()),
+            },
+            _ => Err("usage: flare-client-fixture --pipe-fixture TICKS | --pipe-reconnect-first TICKS | --pipe-reconnect-second FIRST SECOND".into()),
         };
         match result {
             Ok(report) => eprintln!("pipe_fixture_client {report}"),

@@ -51,6 +51,57 @@ fn snapshot(client: &FramedLocalClient) -> flare_sync::Snapshot {
 }
 
 #[test]
+fn framed_resume_revalidates_compatibility_before_changing_suspended_session() {
+    let mut host = Host::default().with_reconnect_grace(6).unwrap();
+    let mut old = admit(&mut host, 1);
+    let session = old.session();
+    old.push_client_bytes(&record(input(1))).unwrap();
+    host.tick_once().unwrap();
+    let initial = snapshot(&old);
+    host.disconnect_fixture(session).unwrap();
+    let deadline = host.reconnect_deadline(session).unwrap();
+    let invalid = encode_offer(Offer {
+        minimum_version: 2,
+        maximum_version: 2,
+        ..Offer::default()
+    })
+    .unwrap();
+    assert!(matches!(
+        host.resume_framed_fixture(
+            &invalid,
+            session,
+            AccountId(1),
+            CharacterId(1),
+            ConnectionId(2)
+        ),
+        Err(FramedAdmissionError::Negotiation(
+            NegotiationError::NoCommonVersion
+        ))
+    ));
+    assert_eq!(host.reconnect_deadline(session), Some(deadline));
+    assert!(!host.world().session(session).unwrap().connected);
+    let valid = encode_offer(Offer::default()).unwrap();
+    let (mut new, accepted) = host
+        .resume_framed_fixture(
+            &valid,
+            session,
+            AccountId(1),
+            CharacterId(1),
+            ConnectionId(2),
+        )
+        .unwrap();
+    decode_accept(Offer::default(), &accepted).unwrap();
+    assert_eq!(new.session(), session);
+    assert_eq!(host.reconnect_deadline(session), None);
+    assert!(old.push_client_bytes(&record(input(2))).is_err());
+    new.push_client_bytes(&record(input(2))).unwrap();
+    host.tick_once().unwrap();
+    let fresh = snapshot(&new);
+    assert_eq!(fresh.baseline, None);
+    assert_eq!(fresh.last_input, initial.last_input + 1);
+}
+
+#[test]
 fn independently_negotiated_local_clients_exchange_fragmented_and_coalesced_frames() {
     let mut host = Host::default();
     let mut a = admit(&mut host, 1);

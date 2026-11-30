@@ -36,17 +36,41 @@ function parseReport(role: "server" | "client", chunks: Buffer[]): Counters {
     return { ticks, full, delta, inputs, controls, bytesIn, bytesOut };
 }
 
-export async function runPipeFixture(serverPath: string, clientPath: string, ticks: number, timeoutMs = TIMEOUT_MS) {
-    if (!Number.isSafeInteger(ticks) || ticks < 1 || ticks > MAX_TICKS || !serverPath || !clientPath
-        || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > TIMEOUT_MS) {
-        throw new Error("invalid finite local fixture configuration");
-    }
+function segmentCounters(ticks: number): Counters {
     const full = 1 + Math.floor(ticks / 17);
     const delta = ticks - full;
     // Includes the existing four-byte record prefixes. One static remote object,
     // one moving own record, exact periodic resync and otherwise previous ACK.
-    const serverBytes = 20 + full * 91 + delta * 66;
-    const clientBytes = 24 + ticks * 28 + delta * 20 + (full - 1) * 12;
+    return { ticks, full, delta, inputs: ticks, controls: ticks - 1,
+        bytesIn: 20 + full * 91 + delta * 66,
+        bytesOut: 24 + ticks * 28 + delta * 20 + (full - 1) * 12 };
+}
+
+function assertCounters(actual: Counters, expected: Counters) {
+    for (const key of Object.keys(expected) as (keyof Counters)[]) {
+        if (actual[key] !== expected[key]) throw new Error("local fixture accounting mismatch");
+    }
+}
+
+export function runPipeFixture(serverPath: string, clientPath: string, ticks: number, timeoutMs = TIMEOUT_MS) {
+    return runSegments(serverPath, clientPath, [ticks], timeoutMs);
+}
+
+export function runPipeReconnectFixture(serverPath: string, clientPath: string, first: number, second: number, timeoutMs = TIMEOUT_MS) {
+    return runSegments(serverPath, clientPath, [first, second], timeoutMs);
+}
+
+async function runSegments(serverPath: string, clientPath: string, segments: number[], timeoutMs: number) {
+    const ticks = segments.reduce((a, b) => a + b, 0);
+    if (!segments.every(n => Number.isSafeInteger(n) && n >= 1 && n <= MAX_TICKS)
+        || ticks > MAX_TICKS || !serverPath || !clientPath
+        || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > TIMEOUT_MS) {
+        throw new Error("invalid finite local fixture configuration");
+    }
+    const expected = segments.map(segmentCounters);
+    const sum = (key: keyof Counters) => expected.reduce((n, item) => n + item[key], 0);
+    const full = sum("full"), delta = sum("delta");
+    const serverBytes = sum("bytesIn"), clientBytes = sum("bytesOut");
     const owned: OwnedChild[] = [];
     let rejectFailure!: (reason: Error) => void;
     let failure: Error | undefined;
@@ -59,8 +83,8 @@ export async function runPipeFixture(serverPath: string, clientPath: string, tic
             rejectFailure(failure);
         }
     };
-    const start = (path: string, byteLimit: number): OwnedChild => {
-        const process = spawn(resolve(path), ["--pipe-fixture", String(ticks)], {
+    const start = (path: string, args: string[], byteLimit: number): OwnedChild => {
+        const process = spawn(resolve(path), args, {
             shell: false, windowsHide: true, stdio: "pipe",
         });
         const child: OwnedChild = {
@@ -93,27 +117,36 @@ export async function runPipeFixture(serverPath: string, clientPath: string, tic
     const timer = setTimeout(() => fail("local fixture deadline exceeded"), timeoutMs);
     const startTime = performance.now();
     try {
-        const server = start(serverPath, serverBytes);
-        const client = start(clientPath, clientBytes);
-        // Node's streams propagate backpressure; no record transcript is retained.
-        server.process.stdout.pipe(client.process.stdin);
-        client.process.stdout.pipe(server.process.stdin);
-        await Promise.race([Promise.all(owned.map(c => c.completion)), failed]);
-        if (failure) throw failure;
-        const serverReport = parseReport("server", server.diagnostics);
-        const clientReport = parseReport("client", client.diagnostics);
-        for (const report of [serverReport, clientReport]) {
-            if (report.ticks !== ticks || report.full !== full || report.delta !== delta
-                || report.inputs !== ticks || report.controls !== ticks - 1) {
-                throw new Error("local fixture tick or frame accounting mismatch");
+        const reconnect = segments.length === 2;
+        const server = start(serverPath, reconnect
+            ? ["--pipe-reconnect-fixture", ...segments.map(String)]
+            : ["--pipe-fixture", String(ticks)], serverBytes);
+        let received = 0;
+        for (let index = 0; index < segments.length; index++) {
+            const last = index === segments.length - 1;
+            const args = !reconnect ? ["--pipe-fixture", String(ticks)] : index === 0
+                ? ["--pipe-reconnect-first", String(segments[0])]
+                : ["--pipe-reconnect-second", ...segments.map(String)];
+            const count = expected[index];
+            const client = start(clientPath, args, count.bytesOut);
+            // No transcript or rewiring before the prior owned process closes.
+            server.process.stdout.pipe(client.process.stdin);
+            client.process.stdout.pipe(server.process.stdin, { end: last });
+            await Promise.race([last ? Promise.all([client.completion, server.completion]) : Promise.race([
+                client.completion, server.completion.then(() => { if (!client.closed) fail("server closed before replacement"); }),
+            ]), failed]);
+            if (failure) throw failure;
+            server.process.stdout.unpipe(client.process.stdin);
+            client.process.stdout.unpipe(server.process.stdin);
+            assertCounters(parseReport("client", client.diagnostics), count);
+            received += count.bytesIn;
+            if (client.bytes !== count.bytesOut || server.bytes !== received) {
+                throw new Error("local fixture phase byte accounting mismatch");
             }
         }
-        if (server.bytes !== serverBytes || client.bytes !== clientBytes
-            || serverReport.bytesIn !== clientBytes || serverReport.bytesOut !== serverBytes
-            || clientReport.bytesIn !== serverBytes || clientReport.bytesOut !== clientBytes) {
-            throw new Error("local fixture byte accounting mismatch");
-        }
-        return { ticks, full, delta, clientBytes, serverBytes, elapsedMs: performance.now() - startTime };
+        const serverReport = parseReport("server", server.diagnostics);
+        assertCounters(serverReport, { ticks, full, delta, inputs: ticks, controls: sum("controls"), bytesIn: clientBytes, bytesOut: serverBytes });
+        return { ticks, full, delta, clientBytes, serverBytes, elapsedMs: performance.now() - startTime, clientProcesses: segments.length };
     } finally {
         clearTimeout(timer);
         for (const child of owned) {

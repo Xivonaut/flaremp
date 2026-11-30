@@ -36,7 +36,39 @@ fn command(
 }
 
 pub fn run(reader: &mut impl Read, writer: &mut impl Write, ticks: u64) -> Result<Report, String> {
-    if !contract::valid_tick_limit(ticks) {
+    run_segment(reader, writer, ticks, 0, true)
+}
+
+pub fn run_first(
+    reader: &mut impl Read,
+    writer: &mut impl Write,
+    ticks: u64,
+) -> Result<Report, String> {
+    run_segment(reader, writer, ticks, 0, false)
+}
+
+pub fn run_resumed(
+    reader: &mut impl Read,
+    writer: &mut impl Write,
+    prior: u64,
+    ticks: u64,
+) -> Result<Report, String> {
+    if !contract::valid_reconnect_limits(prior, ticks) {
+        return Err("invalid pipe fixture reconnect limits".into());
+    }
+    run_segment(reader, writer, ticks, prior, true)
+}
+
+fn run_segment(
+    reader: &mut impl Read,
+    writer: &mut impl Write,
+    ticks: u64,
+    prior: u64,
+    require_eof: bool,
+) -> Result<Report, String> {
+    if !contract::valid_tick_limit(ticks)
+        || (!require_eof && ticks == contract::MAX_PIPE_FIXTURE_TICKS)
+    {
         return Err("invalid pipe fixture tick limit".into());
     }
     let mut report = Report::default();
@@ -53,9 +85,21 @@ pub fn run(reader: &mut impl Read, writer: &mut impl Write, ticks: u64) -> Resul
     report.bytes_in += accept.len();
     let mut presentation: Option<ResumedPresentation> = None;
     let mut expected_position = Vec3::default();
-    for tick in 1..=ticks {
-        if tick > 1 {
-            let control = if contract::resync(tick) {
+    // Original deterministic motion oracle, not a persisted client view.
+    for seq in 1..=prior {
+        expected_position = advance_position(expected_position, contract::input(seq))
+            .map_err(|e| format!("{e:?}"))?;
+    }
+    let gap = if prior == 0 {
+        0
+    } else {
+        contract::RECONNECT_GAP
+    };
+    for index in 1..=ticks {
+        let seq = prior + index;
+        let tick = seq + gap;
+        if index > 1 {
+            let control = if contract::resync(index) {
                 ClientMessage::Resync
             } else {
                 ClientMessage::Acknowledge(tick - 1)
@@ -63,7 +107,7 @@ pub fn run(reader: &mut impl Read, writer: &mut impl Write, ticks: u64) -> Resul
             command(writer, control, &mut report)?;
             report.controls += 1;
         }
-        let input = contract::input(tick);
+        let input = contract::input(seq);
         expected_position =
             advance_position(expected_position, input).map_err(|e| format!("{e:?}"))?;
         if let Some(p) = &mut presentation {
@@ -77,12 +121,12 @@ pub fn run(reader: &mut impl Read, writer: &mut impl Write, ticks: u64) -> Resul
             .map_err(|e| format!("fixture snapshot record: {e:?}"))?;
         let snapshot =
             decode_snapshot(&record[4..]).map_err(|e| format!("fixture snapshot: {e:?}"))?;
-        let baseline = if tick == 1 || contract::resync(tick) {
+        let baseline = if index == 1 || contract::resync(index) {
             None
         } else {
             Some(tick - 1)
         };
-        if snapshot.tick != tick || snapshot.last_input != tick || snapshot.baseline != baseline {
+        if snapshot.tick != tick || snapshot.last_input != seq || snapshot.baseline != baseline {
             return Err("unexpected fixture snapshot tick, baseline or acknowledgement".into());
         }
         if let Some(p) = &mut presentation {
@@ -130,7 +174,7 @@ pub fn run(reader: &mut impl Read, writer: &mut impl Write, ticks: u64) -> Resul
             || remote.position != contract::REMOTE_POSITION
             || p.predictor.position() != own.position
             || p.predictor.pending_count() != 0
-            || p.predictor.acknowledged_sequence() != tick
+            || p.predictor.acknowledged_sequence() != seq
             || p.scene.track_count() != 1
             || p.scene
                 .track(contract::REMOTE)
@@ -146,13 +190,14 @@ pub fn run(reader: &mut impl Read, writer: &mut impl Write, ticks: u64) -> Resul
         report.delta += u64::from(baseline.is_some());
         report.ticks += 1;
     }
-    // The finite server exits after its final snapshot. An extra byte is not
-    // accepted as a second stream or a continuation of this fixture.
+    // Only the final client waits for server EOF. The intermediate client
+    // exits after its exact final view; the trusted supervisor changes pipes.
     let mut extra = [0; 1];
-    if reader
-        .read(&mut extra)
-        .map_err(|e| format!("fixture EOF: {:?}", e.kind()))?
-        != 0
+    if require_eof
+        && reader
+            .read(&mut extra)
+            .map_err(|e| format!("fixture EOF: {:?}", e.kind()))?
+            != 0
     {
         return Err("unexpected bytes after final fixture snapshot".into());
     }

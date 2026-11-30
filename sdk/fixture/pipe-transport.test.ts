@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { runPipeFixture } from "./pipe-transport.ts";
+import { runPipeFixture, runPipeReconnectFixture } from "./pipe-transport.ts";
 
 const server = process.env.FLARE_SERVER_FIXTURE_BIN;
 const client = process.env.FLARE_CLIENT_FIXTURE_BIN;
@@ -38,4 +38,16 @@ test("native server rejects premature EOF without sending a snapshot", { skip },
 
 test("supervisor terminates both owned children stalled before negotiation", { skip }, async () => {
     await assert.rejects(runPipeFixture(server!, server!, 1, 100), /deadline exceeded/);
+});
+
+test("one owned server retains world across sequential independent client processes", { skip }, async () => {
+    for (const [first, second] of [[1, 1], [16, 17], [31, 35], [1799, 1801]]) {
+        const report = await runPipeReconnectFixture(server!, client!, first, second);
+        assert.equal(report.clientProcesses, 2);
+        assert.equal(report.full, 2 + Math.floor(first / 17) + Math.floor(second / 17));
+        assert.equal(report.full + report.delta, first + second);
+    }
+    await assert.rejects(runPipeReconnectFixture(server!, client!, 3600, 1), /invalid finite/);
+    await assert.rejects(runPipeReconnectFixture(server!, client!, 1, 0), /invalid finite/);
+    await assert.rejects(runPipeReconnectFixture(server!, server!, 1, 1, 100), /local fixture/);
 });

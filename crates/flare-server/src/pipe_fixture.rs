@@ -44,14 +44,40 @@ fn send(writer: &mut impl Write, bytes: &[u8], report: &mut Report) -> Result<()
 }
 
 pub fn run(reader: &mut impl Read, writer: &mut impl Write, ticks: u64) -> Result<Report, String> {
-    if !contract::valid_tick_limit(ticks) {
+    run_segments(reader, writer, ticks, None)
+}
+
+pub fn run_reconnect(
+    reader: &mut impl Read,
+    writer: &mut impl Write,
+    first: u64,
+    second: u64,
+) -> Result<Report, String> {
+    run_segments(reader, writer, first, Some(second))
+}
+
+fn run_segments(
+    reader: &mut impl Read,
+    writer: &mut impl Write,
+    ticks: u64,
+    second: Option<u64>,
+) -> Result<Report, String> {
+    if !contract::valid_tick_limit(ticks)
+        || second.is_some_and(|n| !contract::valid_reconnect_limits(ticks, n))
+    {
         return Err("invalid pipe fixture tick limit".into());
     }
     let mut report = Report::default();
     let offer = read_fixture_record(reader, RecordKind::Negotiation)
         .map_err(|e| format!("fixture offer record: {e:?}"))?;
     report.bytes_in += offer.len();
-    let mut host = Host::default();
+    let mut host = Host::default()
+        .with_reconnect_grace(if second.is_some() {
+            contract::RECONNECT_GRACE
+        } else {
+            0
+        })
+        .map_err(|e| format!("fixture grace: {e:?}"))?;
     let result = (|| {
         // Identity and world come exclusively from the trusted fixture owner,
         // not from the offer or any peer command.
@@ -78,58 +104,134 @@ pub fn run(reader: &mut impl Read, writer: &mut impl Write, ticks: u64) -> Resul
         let answer =
             encode_record(RecordKind::Negotiation, &accepted).map_err(|e| format!("{e:?}"))?;
         send(writer, &answer, &mut report)?;
-        for tick in 1..=ticks {
-            if tick > 1 {
-                let control = if contract::resync(tick) {
-                    Command::Resync
+        let session = endpoint.session();
+        let segment = |host: &mut Host,
+                       endpoint: &mut FramedLocalClient,
+                       reader: &mut _,
+                       writer: &mut _,
+                       report: &mut Report,
+                       count,
+                       prior,
+                       gap|
+         -> Result<(), String> {
+            for index in 1..=count {
+                let seq = prior + index;
+                let tick = seq + gap;
+                if index > 1 {
+                    let control = if contract::resync(index) {
+                        Command::Resync
+                    } else {
+                        Command::Acknowledge(tick - 1)
+                    };
+                    read_command(reader, endpoint, control, report)?;
+                    report.controls += 1;
+                }
+                read_command(
+                    reader,
+                    endpoint,
+                    Command::Input(contract::input(seq)),
+                    report,
+                )?;
+                report.inputs += 1;
+                // The sole world writer never performs pipe I/O inside tick_once.
+                let step = host
+                    .tick_once()
+                    .map_err(|e| format!("fixture tick: {e:?}"))?;
+                if step.tick != tick
+                    || step.rejected != 0
+                    || step.sent != 1
+                    || step.movement_applied != 1
+                    || step.backpressure != 0
+                {
+                    return Err("unexpected authoritative fixture tick outcome".into());
+                }
+                let record = endpoint
+                    .try_receive_record()
+                    .map_err(|e| format!("fixture snapshot: {e:?}"))?;
+                let snapshot = decode_snapshot(&record[4..]).map_err(|e| format!("{e:?}"))?;
+                let baseline = if index == 1 || contract::resync(index) {
+                    None
                 } else {
-                    Command::Acknowledge(tick - 1)
+                    Some(tick - 1)
                 };
-                read_command(reader, &mut endpoint, control, &mut report)?;
-                report.controls += 1;
+                if snapshot.tick != tick
+                    || snapshot.last_input != seq
+                    || snapshot.baseline != baseline
+                {
+                    return Err("unexpected fixture baseline or input acknowledgement".into());
+                }
+                report.full += u64::from(baseline.is_none());
+                report.delta += u64::from(baseline.is_some());
+                send(writer, &record, report)?;
+                report.ticks += 1;
             }
-            read_command(
+            if endpoint
+                .finish_input()
+                .map_err(|e| format!("fixture close: {e:?}"))?
+            {
+                return Err("unexpected pending fixture command".into());
+            }
+            Ok(())
+        };
+        segment(
+            &mut host,
+            &mut endpoint,
+            reader,
+            writer,
+            &mut report,
+            ticks,
+            0,
+            0,
+        )?;
+        if let Some(second) = second {
+            host.disconnect_fixture(session)
+                .map_err(|e| format!("fixture disconnect: {e:?}"))?;
+            let position = host.world().entities()[&contract::OWN].position;
+            for _ in 0..contract::RECONNECT_GAP {
+                let step = host
+                    .tick_once()
+                    .map_err(|e| format!("fixture suspended tick: {e:?}"))?;
+                if step.sent != 0 || step.movement_applied != 0 || step.expired != 0 {
+                    return Err("unexpected suspended fixture activity".into());
+                }
+            }
+            if host.world().entities()[&contract::OWN].position != position {
+                return Err("suspended fixture position changed".into());
+            }
+            let offer = read_fixture_record(reader, RecordKind::Negotiation)
+                .map_err(|e| format!("fixture resume offer: {e:?}"))?;
+            report.bytes_in += offer.len();
+            let (mut resumed, accepted) = host
+                .resume_framed_fixture(
+                    &offer[4..],
+                    session,
+                    AccountId(1),
+                    CharacterId(1),
+                    ConnectionId(2),
+                )
+                .map_err(|e| format!("fixture resume: {e:?}"))?;
+            if resumed.session() != session
+                || host
+                    .world()
+                    .session(session)
+                    .map(|s| (s.entity, s.connection))
+                    != Some((contract::OWN, ConnectionId(2)))
+            {
+                return Err("fixture resumed identity mismatch".into());
+            }
+            let answer =
+                encode_record(RecordKind::Negotiation, &accepted).map_err(|e| format!("{e:?}"))?;
+            send(writer, &answer, &mut report)?;
+            segment(
+                &mut host,
+                &mut resumed,
                 reader,
-                &mut endpoint,
-                Command::Input(contract::input(tick)),
+                writer,
                 &mut report,
+                second,
+                ticks,
+                contract::RECONNECT_GAP,
             )?;
-            report.inputs += 1;
-            // The sole world writer never performs pipe I/O inside tick_once.
-            let step = host
-                .tick_once()
-                .map_err(|e| format!("fixture tick: {e:?}"))?;
-            if step.tick != tick
-                || step.rejected != 0
-                || step.sent != 1
-                || step.movement_applied != 1
-                || step.backpressure != 0
-            {
-                return Err("unexpected authoritative fixture tick outcome".into());
-            }
-            let record = endpoint
-                .try_receive_record()
-                .map_err(|e| format!("fixture snapshot: {e:?}"))?;
-            let snapshot = decode_snapshot(&record[4..]).map_err(|e| format!("{e:?}"))?;
-            let baseline = if tick == 1 || contract::resync(tick) {
-                None
-            } else {
-                Some(tick - 1)
-            };
-            if snapshot.tick != tick || snapshot.last_input != tick || snapshot.baseline != baseline
-            {
-                return Err("unexpected fixture baseline or input acknowledgement".into());
-            }
-            report.full += u64::from(baseline.is_none());
-            report.delta += u64::from(baseline.is_some());
-            send(writer, &record, &mut report)?;
-            report.ticks += 1;
-        }
-        if endpoint
-            .finish_input()
-            .map_err(|e| format!("fixture close: {e:?}"))?
-        {
-            return Err("unexpected pending fixture command".into());
         }
         Ok(report)
     })();
