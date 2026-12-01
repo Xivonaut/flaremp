@@ -1,5 +1,16 @@
 # FLAREMP Web Experience (private prototype)
 
+## Visual-first correction, 2026-12-01
+
+The latest user instruction is less text and more visuals. Keep the grounded
+style but let original SVG street, player, courtyard, shop and home scenes do
+the explaining. The visitor feature index is compact and pictorial. Each main
+feature has one short sentence, its existing selectors and a visible scene
+that changes with their state. The creator setup uses a town preview and
+module pictograms; Reallife uses illustrated everyday places. No paragraph
+lists inside the examples. Preserve the three licensed films, current/planned
+boundaries, accessible live captions, reduced motion and pause controls.
+
 ## Visitor presentation direction, 2026-12-01
 
 The user wants the features to stay interactive but become less futuristic and

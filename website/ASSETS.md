@@ -1,5 +1,16 @@
 # Original FLAREMP visual assets
 
+## Grounded visual feature scenes, 2026-12-01
+
+The inline `visual-*` SVG symbols and street/courtyard illustrations in
+`index.html` are original code-authored explanatory diagrams. They use simple
+houses, a shop, trees, generic people, an unbranded car, packages and a server
+rack. No external icon package, game asset, generated image service or paid
+asset was used. They illustrate product concepts, not rendered gameplay or
+available hosting. Static selected states remain readable with reduced motion;
+short accessible captions track the existing controls. The original source
+artwork, supplied logo and licensed maritime footage are unchanged.
+
 This website combines the project's original generated harbor artwork,
 original code-native SVG illustrations and licensed live-action maritime footage.
 No game files, screenshots, maps, character

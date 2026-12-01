@@ -645,4 +645,90 @@ body :is(#main, #page-top, .motion-dock) button.control.control#motion-toggle-mo
   .showcase .creator-targets { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* Visual-first examples: ordinary streets, people and places, with short labels. */
+.visual-symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
+.showcase .world-visual { position: static; display: block; width: 100%; height: auto; aspect-ratio: 15 / 8; margin: 0; overflow: hidden; border-radius: 2px; color: #a46b53; }
+.showcase .visual-atlas .atlas-head { align-items: center; }
+.showcase .visual-atlas .atlas-head > span { color: #aebdb6; font-size: 13px; }
+.showcase .visual-atlas .atlas-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20px; }
+.showcase .visual-atlas .atlas-card { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 18px 0; min-width: 0; }
+.showcase .visual-atlas .atlas-card .world-visual { height: 96px; aspect-ratio: auto; background: #d1d7c7; }
+.showcase .visual-atlas .atlas-card strong { font-size: 18px; }
+.showcase #technology .feature-point { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: clamp(24px, 5vw, 64px); }
+.showcase .feature-one-line { color: #c5d0c8; font-size: 16px; line-height: 1.6; margin: 0 0 16px; }
+.showcase .feature-details .feature-state { margin: 16px 0; padding-block: 4px; font-size: 13px; }
+.showcase .feature-point .grounded-example { padding: 0; min-height: 0; gap: 0; overflow: hidden; background: #18272b; }
+.showcase .grounded-example .scenario-state { padding: 18px 22px 10px; }
+.showcase .grounded-example .scenario-state > strong { font-size: 20px; }
+.showcase .grounded-example > small { margin: 0 22px; padding: 8px 0 14px; border: 0; font-size: 12px; }
+.showcase .grounded-example .world-visual { border-radius: 0; }
+.showcase .scenario-sync .confirmed-marker, .showcase .scenario-sync .sync-reference, .showcase .scenario-sync .sync-wait { opacity: 0; }
+.showcase .scenario-sync[data-step="reconcile"] .confirmed-marker, .showcase .scenario-sync[data-step="smooth"] .confirmed-marker, .showcase .scenario-sync[data-step="reconcile"] .sync-reference, .showcase .scenario-sync[data-step="smooth"] .sync-reference { opacity: 1; }
+.showcase .scenario-sync[data-step="hold"] .sync-wait { opacity: 1; }
+.showcase .scenario-sync[data-step="interpolate"] .confirmed-marker { opacity: .35; }
+.showcase #sync-demo .walk-marker { animation: street-walk 3.8s ease-in-out infinite alternate !important; }
+.showcase #sync-demo[data-step="reconcile"] .walk-marker { animation: street-correct 3s ease-in-out infinite !important; }
+.showcase #sync-demo[data-step="smooth"] .walk-marker { animation: street-smooth 3s ease-in-out infinite !important; }
+.showcase #sync-demo[data-step="interpolate"] .walk-marker { animation: street-between 3s ease-in-out infinite alternate !important; }
+.showcase #sync-demo[data-step="hold"] .walk-marker { animation: none !important; transform: translateX(180px); }
+.showcase .scenario-mesh .region-a { opacity: .35; }
+.showcase .scenario-mesh .region-b { opacity: .08; }
+.showcase .scenario-mesh .handover-stop { display: none; }
+.showcase .scenario-mesh[data-phase="prepare"] .region-b { opacity: .25; }
+.showcase .scenario-mesh[data-phase="b"] .region-a { opacity: .08; }
+.showcase .scenario-mesh[data-phase="b"] .region-b { opacity: .4; }
+.showcase .scenario-mesh .handover-car { transform: translateX(0); transition: transform 1.2s ease; }
+.showcase .scenario-mesh[data-phase="prepare"] .handover-car, .showcase .scenario-mesh[data-phase="blocked"] .handover-car { transform: translateX(100px); }
+.showcase .scenario-mesh[data-phase="b"] .handover-car { transform: translateX(290px); }
+.showcase .scenario-mesh[data-phase="blocked"] .handover-stop { display: block; }
+.showcase .scenario-world .public-guests, .showcase .scenario-world .private-guests { opacity: .12; transition: opacity .25s ease; }
+.showcase .scenario-world[data-active="a"] .public-guests, .showcase .scenario-world[data-active="b"] .private-guests { opacity: 1; }
+.showcase .scenario-world .event-setup { display: none; }
+.showcase .scenario-world[data-active="planned"] .event-setup { display: block; }
+.showcase .scenario-sdk .runtime-lock { display: none; }
+.showcase .scenario-sdk[data-phase="runtime"] .runtime-lock { display: block; }
+.showcase .scenario-sdk[data-phase="runtime"] .package-check { display: none; }
+.showcase #signal-stage[data-view="reading"] .signal-slide { padding: 0 0 20px; overflow: hidden; }
+.showcase .signal-art.practical-step { display: block; position: static; height: auto; min-height: 0; width: 100%; transform: none; }
+.showcase .signal-art.practical-step .world-visual { border-radius: 0; }
+.showcase .signal-stage .signal-copy { padding: 20px 20px 0; }
+.showcase .signal-stage .signal-copy h4 { margin: 8px 0; font-size: 28px; }
+.showcase .signal-stage .signal-copy .signal-tag { display: none; }
+.showcase .signal-stage .signal-copy .signal-note { font-size: 12px; }
+.showcase .practical-summary { padding: 0; border: 0; min-height: 0; }
+.showcase .practical-summary small { padding: 8px 0 0; font-size: 12px; border: 0; }
+.showcase .practical-blueprint { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 18px; gap: 14px; }
+.showcase .practical-blueprint > .example-label, .showcase .setup-world, .showcase .practical-blueprint > .setup-line:not([class*="blueprint-"]), .showcase .practical-blueprint > small { grid-column: 1 / -1; }
+.showcase .practical-blueprint .setup-line { display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-start; gap: 4px; min-width: 0; padding: 0; border: 0; }
+.showcase .practical-blueprint .setup-line .world-visual { background: #d1d7c7; aspect-ratio: 1.4; }
+.showcase .practical-blueprint .setup-line span { font-size: 12px; }
+.showcase .practical-blueprint .setup-line strong { font-size: 16px; }
+.showcase .practical-life { padding: 0; }
+.showcase .practical-life .life-example > strong { margin: 0; padding: 18px 24px; font-size: 24px; }
+.showcase .practical-life .world-visual { border-radius: 0; }
+.showcase .creator-target > .world-visual { width: 100%; height: 140px; aspect-ratio: auto; background: #d1d7c7; margin-bottom: 20px; }
+.showcase .creator-vision-flow article { min-height: 0; }
+.showcase .creator-vision-flow p { font-size: 15px; }
+@keyframes street-walk { from { transform: translateX(0); } to { transform: translateX(245px); } }
+@keyframes street-correct { 0%,35% { transform: translateX(180px); } 55%,100% { transform: translateX(120px); } }
+@keyframes street-smooth { 0%,25% { transform: translateX(180px); } 85%,100% { transform: translateX(120px); } }
+@keyframes street-between { from { transform: translateX(0); } to { transform: translateX(120px); } }
+@media (max-width: 700px) {
+  .showcase .visual-atlas .atlas-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
+  .showcase .visual-atlas .atlas-card:last-child { grid-column: auto; }
+  .showcase #technology .feature-point { grid-template-columns: minmax(0, 1fr); }
+  .showcase .feature-point .grounded-example { min-height: 0; }
+  .showcase .feature-details h3 { font-size: 30px; }
+  .showcase .grounded-example .scenario-state > strong { font-size: 18px; }
+  .showcase .signal-art.practical-step { height: auto !important; }
+  .showcase .practical-blueprint { padding: 14px; gap: 14px 8px; }
+  .showcase .practical-blueprint .setup-line strong { font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .showcase #sync-demo .walk-marker { animation: none !important; }
+  .showcase .scenario-mesh .handover-car, .showcase .scenario-world .public-guests, .showcase .scenario-world .private-guests { transition: none; }
+}
+.pause-motion .showcase #sync-demo .walk-marker { animation-play-state: paused !important; }
+.pause-motion .showcase .scenario-mesh .handover-car, .pause-motion .showcase .scenario-world .public-guests, .pause-motion .showcase .scenario-world .private-guests { transition: none; }
+
 
