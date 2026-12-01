@@ -1,13 +1,24 @@
 //! Virtual-time frame delivery: no sockets, external addresses, or wall-clock waits.
 use flare_client::{
-    AdaptiveRemoteScene, ClockPolicy, CorrectionMode, PresentationTime, SmoothedPredictor,
-    SmoothingPolicy,
+    AdaptiveRemoteScene, ClockPolicy, CorrectionMode, OwnedCorrection, OwnedPredictionError,
+    OwnedPredictor, PresentationTime, SmoothedPredictor, SmoothingPolicy,
 };
 use flare_core::{
-    AccountId, CharacterId, ConnectionId, EntityId, Input, Vec3, MAX_ENTITIES, MAX_PLAYERS, TICK_HZ,
+    AccountId, CharacterId, ConnectionId, EntityId, EntityKind, Input, Vec3, MAX_ENTITIES,
+    MAX_PLAYERS, TICK_HZ,
 };
-use flare_protocol::{decode_snapshot, encode_client, MAX_FRAME_BYTES};
-use flare_server::{Command, FrameError, Host, LocalClient};
+use flare_protocol::{
+    decode_lease_pose_view, decode_lease_view, decode_snapshot, encode_client, encode_owned_input,
+    negotiation::{
+        decode_accept, encode_offer, Offer, CAP_LEASE_POSE, CAP_LEASE_VIEW, CAP_OWNED_INPUT,
+    },
+    record::{encode_record, RecordDecoder, RecordKind},
+    validate_lease_pose_pair, MAX_FRAME_BYTES,
+};
+use flare_server::{
+    framed::{FramedLocalClient, SubmitState},
+    Command, FrameError, Host, LocalClient, MAX_LEASE_POSE_DELIVERY_BYTES,
+};
 use flare_sync::{ApplyStatus, ClientReplica, ClientView, ReplicationPolicy, SpatialIndex};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -28,6 +39,15 @@ pub struct LinkStats {
     pub delivered: u64,
     pub overflow: u64,
     pub peak_pending: usize,
+    pub offered_bytes: u64,
+    pub lost_bytes: u64,
+    pub duplicated_bytes: u64,
+    pub delivered_bytes: u64,
+    pub overflow_bytes: u64,
+    pub peak_pending_bytes: usize,
+    /// Outstanding records/bytes when the finite virtual poll loop ends.
+    pub pending: usize,
+    pub pending_bytes: usize,
 }
 
 impl LinkStats {
@@ -38,6 +58,14 @@ impl LinkStats {
         self.delivered += other.delivered;
         self.overflow += other.overflow;
         self.peak_pending = self.peak_pending.max(other.peak_pending);
+        self.offered_bytes += other.offered_bytes;
+        self.lost_bytes += other.lost_bytes;
+        self.duplicated_bytes += other.duplicated_bytes;
+        self.delivered_bytes += other.delivered_bytes;
+        self.overflow_bytes += other.overflow_bytes;
+        self.peak_pending_bytes = self.peak_pending_bytes.max(other.peak_pending_bytes);
+        self.pending += other.pending;
+        self.pending_bytes += other.pending_bytes;
     }
 }
 
@@ -46,39 +74,55 @@ struct Link {
     ordinal: u64,
     pending: BTreeMap<(u64, u64), Vec<u8>>,
     stats: LinkStats,
+    max_bytes: usize,
+    pending_bytes: usize,
 }
 
 impl Link {
     fn new(phase: u64) -> Self {
+        Self::with_max_bytes(phase, MAX_FRAME_BYTES)
+    }
+
+    fn with_max_bytes(phase: u64, max_bytes: usize) -> Self {
         Self {
             phase,
             ordinal: 0,
             pending: BTreeMap::new(),
             stats: LinkStats::default(),
+            max_bytes,
+            pending_bytes: 0,
         }
     }
 
     fn schedule(&mut self, due: u64, bytes: Vec<u8>) {
         if self.pending.len() >= MAX_PENDING {
             self.stats.overflow += 1;
+            self.stats.overflow_bytes += bytes.len() as u64;
             return;
         }
+        self.pending_bytes += bytes.len();
         self.ordinal += 1;
         self.pending.insert((due, self.ordinal), bytes);
         self.stats.peak_pending = self.stats.peak_pending.max(self.pending.len());
+        self.stats.peak_pending_bytes = self.stats.peak_pending_bytes.max(self.pending_bytes);
+        self.stats.pending = self.pending.len();
+        self.stats.pending_bytes = self.pending_bytes;
     }
 
     fn offer(&mut self, now: u64, bytes: Vec<u8>) {
-        assert!(bytes.len() <= MAX_FRAME_BYTES);
+        assert!(bytes.len() <= self.max_bytes);
         self.stats.offered += 1;
+        self.stats.offered_bytes += bytes.len() as u64;
         let n = self.stats.offered + self.phase;
         if n % 20 == 0 {
             self.stats.lost += 1;
+            self.stats.lost_bytes += bytes.len() as u64;
             return;
         }
         let delay = DELAYS_US[n as usize % DELAYS_US.len()];
         if n % 37 == 0 {
             self.stats.duplicated += 1;
+            self.stats.duplicated_bytes += bytes.len() as u64;
             self.schedule(now + (delay + 1_000).min(MAX_DELAY_US), bytes.clone());
         }
         self.schedule(now + delay, bytes);
@@ -93,6 +137,10 @@ impl Link {
         {
             let (_, bytes) = self.pending.pop_first().expect("nonempty due queue");
             self.stats.delivered += 1;
+            self.stats.delivered_bytes += bytes.len() as u64;
+            self.pending_bytes -= bytes.len();
+            self.stats.pending = self.pending.len();
+            self.stats.pending_bytes = self.pending_bytes;
             due.push(bytes);
         }
         due
@@ -175,6 +223,314 @@ fn percentile(sorted: &[u64], p: usize) -> u64 {
     } else {
         sorted[(sorted.len() * p).div_ceil(100) - 1]
     }
+}
+
+/// Deterministic complete-triplet impairment over trusted local framed endpoints.
+/// Unit of loss is one upstream record or one complete downstream triplet,
+/// not an independent network packet for each sidecar.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OwnedImpairmentReport {
+    pub upstream: LinkStats,
+    pub downstream: LinkStats,
+    pub applied: u64,
+    pub stale: u64,
+    pub missing_baseline: u64,
+    pub resync_requests: u64,
+    pub rejected_commands: u64,
+    pub host_backpressure: u64,
+    pub ingress_backpressure: u64,
+    pub initialized: u64,
+    pub replaced: u64,
+    pub retired: u64,
+    pub corrected: u64,
+    pub replayed_inputs: u64,
+    pub discarded_inputs: u64,
+    pub peak_pending_inputs: usize,
+    pub snapshot_bytes: u64,
+    pub lease_bytes: u64,
+    pub pose_bytes: u64,
+    pub latency_p50_us: u64,
+    pub latency_p95_us: u64,
+    pub latency_p99_us: u64,
+    pub latency_max_us: u64,
+    pub converged_clients: usize,
+    pub expired_clients: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OwnedTickTiming {
+    pub p50_us: u64,
+    pub p95_us: u64,
+    pub p99_us: u64,
+    pub max_us: u64,
+}
+
+struct OwnedPeer {
+    endpoint: FramedLocalClient,
+    entity: EntityId,
+    view: ClientView,
+    predictor: OwnedPredictor,
+    up: Link,
+    down: Link,
+    last_resync: Option<u64>,
+}
+
+fn framed_payload(input: &mut &[u8], kind: RecordKind) -> Vec<u8> {
+    let progress = RecordDecoder::new(kind).push(input).unwrap();
+    *input = &input[progress.consumed..];
+    progress.payload.expect("complete original record")
+}
+
+fn owned_control(command: Command) -> Vec<u8> {
+    encode_record(RecordKind::Client, &encode_client(command).unwrap()).unwrap()
+}
+
+pub fn run_owned(scenario: Scenario) -> OwnedImpairmentReport {
+    run_owned_inner(scenario, false).0
+}
+
+/// Measures tick_once only; transport simulation, framing and client work are
+/// outside the sample. Timing is not part of the deterministic report.
+pub fn profile_owned(scenario: Scenario) -> (OwnedImpairmentReport, OwnedTickTiming) {
+    run_owned_inner(scenario, true)
+}
+
+fn run_owned_inner(scenario: Scenario, timed: bool) -> (OwnedImpairmentReport, OwnedTickTiming) {
+    assert!((1..=MAX_PLAYERS).contains(&scenario.players));
+    assert!((2 * scenario.players..=MAX_ENTITIES).contains(&scenario.entities));
+    assert!((20..=220).contains(&scenario.movement_ticks));
+    assert!((60..=200).contains(&scenario.settle_ticks));
+    let settle_end = scenario.movement_ticks + scenario.settle_ticks;
+    let expiry = settle_end + 1;
+    assert!(expiry <= flare_core::MAX_OWNERSHIP_TICKS);
+    let mut host = scenario
+        .policy
+        .map_or_else(Host::default, Host::with_replication_policy);
+    let mut peers = Vec::with_capacity(scenario.players);
+    for i in 0..scenario.players {
+        let id = i as u64 + 1;
+        // Densely coincident observers with all dynamic entities initially
+        // nearer than static objects; distributed observers separated by cells.
+        let at = if scenario.clustered {
+            Vec3::default()
+        } else {
+            position(i * scenario.entities / scenario.players, false)
+        };
+        let offer = Offer {
+            optional: CAP_OWNED_INPUT | CAP_LEASE_VIEW | CAP_LEASE_POSE,
+            ..Offer::default()
+        };
+        let (endpoint, answer) = host
+            .admit_framed_fixture(
+                &encode_offer(offer).unwrap(),
+                AccountId(id),
+                ConnectionId(id),
+                CharacterId(id),
+                0,
+                at,
+            )
+            .unwrap();
+        assert_eq!(
+            decode_accept(offer, &answer).unwrap().capabilities & offer.optional,
+            offer.optional
+        );
+        let entity = host.spawn_fixture_dynamic(EntityKind::Npc, 0, at).unwrap();
+        host.assign_fixture_owner(
+            entity,
+            host.world().ownership(entity).unwrap().generation,
+            endpoint.session(),
+            expiry,
+        )
+        .unwrap();
+        peers.push(OwnedPeer {
+            endpoint,
+            entity,
+            view: ClientView::default(),
+            predictor: OwnedPredictor::new(entity),
+            up: Link::with_max_bytes(id * 3, MAX_FRAME_BYTES + 4),
+            down: Link::with_max_bytes(id * 7, MAX_LEASE_POSE_DELIVERY_BYTES + 12),
+            last_resync: None,
+        });
+    }
+    for i in 2 * scenario.players..scenario.entities {
+        let at = if scenario.clustered {
+            Vec3::new(100.0, 0.0, 0.0)
+        } else {
+            position(i, false)
+        };
+        host.spawn_fixture_object(0, at).unwrap();
+    }
+    let mut report = OwnedImpairmentReport::default();
+    let mut latency = Vec::new();
+    let mut timings = Vec::new();
+    for tick in 1..=expiry + 16 {
+        let now = time_us(tick);
+        if tick == scenario.movement_ticks / 2 {
+            // Same-owner lease renewal establishes a new generation even while
+            // old commands and old triplets are still queued in virtual time.
+            let ttl = expiry - host.world().tick();
+            for peer in &peers {
+                host.assign_fixture_owner(
+                    peer.entity,
+                    host.world().ownership(peer.entity).unwrap().generation,
+                    peer.endpoint.session(),
+                    ttl,
+                )
+                .unwrap();
+            }
+        }
+        for peer in &mut peers {
+            if tick < expiry {
+                let input = Input {
+                    sequence: tick,
+                    x: if tick <= scenario.movement_ticks {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                    y: 0.0,
+                };
+                match peer.predictor.predict(&peer.view, tick, input) {
+                    Ok((command, _)) => {
+                        peer.up.offer(
+                            now,
+                            encode_record(
+                                RecordKind::ClientWithOwnership,
+                                &encode_owned_input(command).unwrap(),
+                            )
+                            .unwrap(),
+                        );
+                        report.peak_pending_inputs = report
+                            .peak_pending_inputs
+                            .max(peer.predictor.pending_count());
+                    }
+                    Err(OwnedPredictionError::Inactive) => {}
+                    Err(error) => panic!("unexpected local prediction failure: {error:?}"),
+                }
+            }
+            for frame in peer.up.take_due(now) {
+                let progress = peer.endpoint.push_client_bytes(&frame).unwrap();
+                match progress.state {
+                    SubmitState::Submitted => assert_eq!(progress.consumed, frame.len()),
+                    SubmitState::Backpressure => {
+                        report.ingress_backpressure += 1;
+                        panic!("bounded original fixture unexpectedly backpressured")
+                    }
+                    SubmitState::NeedMore => panic!("incomplete original record"),
+                }
+            }
+        }
+        let start = timed.then(std::time::Instant::now);
+        let tr = host.tick_once().unwrap();
+        if let Some(start) = start {
+            timings.push(start.elapsed().as_micros() as u64);
+        }
+        report.rejected_commands += tr.rejected as u64;
+        report.host_backpressure += tr.backpressure as u64;
+        report.snapshot_bytes += tr.snapshot_bytes as u64;
+        report.lease_bytes += tr.lease_view_bytes as u64;
+        report.pose_bytes += tr.lease_pose_bytes as u64;
+        assert_eq!(tr.sent, peers.len());
+        let mut tick_bytes = 0;
+        for peer in &mut peers {
+            let delivery = peer.endpoint.try_receive_lease_delivery().unwrap();
+            let triplet = [
+                delivery.snapshot,
+                delivery.lease_view,
+                delivery.lease_pose.unwrap(),
+            ]
+            .concat();
+            tick_bytes += triplet.len();
+            peer.down.offer(now, triplet);
+            for frame in peer.down.take_due(now) {
+                let mut bytes = frame.as_slice();
+                let snapshot =
+                    decode_snapshot(&framed_payload(&mut bytes, RecordKind::Server)).unwrap();
+                let leases =
+                    decode_lease_view(&framed_payload(&mut bytes, RecordKind::LeaseView)).unwrap();
+                let poses =
+                    decode_lease_pose_view(&framed_payload(&mut bytes, RecordKind::LeasePoseView))
+                        .unwrap();
+                assert!(bytes.is_empty());
+                assert_eq!(snapshot.tick, leases.tick);
+                validate_lease_pose_pair(&leases, &poses).unwrap();
+                assert!(
+                    leases.entries.len() <= 1
+                        && leases.entries.iter().all(|l| l.entity == peer.entity)
+                );
+                match peer.view.apply_status(&snapshot) {
+                    ApplyStatus::Applied => {
+                        report.applied += 1;
+                        latency.push(now - time_us(snapshot.tick));
+                        match peer.predictor.observe(&peer.view, &leases, &poses).unwrap() {
+                            OwnedCorrection::Initialized => report.initialized += 1,
+                            OwnedCorrection::Replaced { discarded } => {
+                                report.replaced += 1;
+                                report.discarded_inputs += discarded as u64;
+                            }
+                            OwnedCorrection::Retired { discarded } => {
+                                report.retired += 1;
+                                report.discarded_inputs += discarded as u64;
+                            }
+                            OwnedCorrection::Reconciled(c) => {
+                                report.corrected += u64::from(c.distance > 0.0);
+                                report.replayed_inputs += c.replayed as u64;
+                                report.discarded_inputs += c.discarded as u64;
+                            }
+                        }
+                        peer.up
+                            .offer(now, owned_control(Command::Acknowledge(snapshot.tick)));
+                    }
+                    ApplyStatus::Stale => report.stale += 1,
+                    ApplyStatus::MissingBaseline => {
+                        report.missing_baseline += 1;
+                        if peer.last_resync.is_none_or(|last| tick - last >= 8) {
+                            report.resync_requests += 1;
+                            peer.last_resync = Some(tick);
+                            peer.up.offer(now, owned_control(Command::Resync));
+                        }
+                    }
+                    ApplyStatus::InvalidSnapshot => panic!("invalid original snapshot"),
+                }
+            }
+        }
+        assert_eq!(
+            tick_bytes,
+            tr.snapshot_bytes + tr.lease_view_bytes + tr.lease_pose_bytes + 12 * tr.sent
+        );
+        if tick == settle_end {
+            report.converged_clients = peers
+                .iter()
+                .filter(|p| {
+                    p.predictor.position(&p.view)
+                        == Some(host.world().entities()[&p.entity].position)
+                })
+                .count();
+        }
+    }
+    for peer in &peers {
+        report.upstream.merge(peer.up.stats);
+        report.downstream.merge(peer.down.stats);
+        if peer.predictor.position(&peer.view).is_none()
+            && peer.predictor.pending_count() == 0
+            && host.world().ownership(peer.entity).unwrap().owner.is_none()
+        {
+            report.expired_clients += 1;
+        }
+    }
+    latency.sort_unstable();
+    report.latency_p50_us = percentile(&latency, 50);
+    report.latency_p95_us = percentile(&latency, 95);
+    report.latency_p99_us = percentile(&latency, 99);
+    report.latency_max_us = latency.last().copied().unwrap_or(0);
+    timings.sort_unstable();
+    let timing = OwnedTickTiming {
+        p50_us: percentile(&timings, 50),
+        p95_us: percentile(&timings, 95),
+        p99_us: percentile(&timings, 99),
+        max_us: timings.last().copied().unwrap_or(0),
+    };
+    (report, timing)
 }
 
 /// Runs a finite, deterministic original local scenario. A single virtual tick is the delivery polling boundary.

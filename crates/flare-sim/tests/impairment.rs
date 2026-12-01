@@ -3,6 +3,59 @@ use flare_sim::impairment::{run, run_prediction, run_prediction_with_clock, Scen
 use flare_sync::ReplicationPolicy;
 
 #[test]
+fn owned_triplets_converge_deterministically_under_virtual_loss_and_renewal() {
+    use flare_sim::impairment::run_owned;
+    for clustered in [false, true] {
+        let scenario = Scenario {
+            players: 8,
+            entities: 100,
+            movement_ticks: 120,
+            settle_ticks: 60,
+            clustered,
+            policy: Some(ReplicationPolicy::new(128).unwrap()),
+        };
+        let report = run_owned(scenario);
+        assert_eq!(report, run_owned(scenario));
+        assert_eq!(report.converged_clients, 8);
+        assert_eq!(report.expired_clients, 8);
+        assert_eq!(report.replaced, 8);
+        assert!(report.upstream.lost > 0 && report.downstream.lost > 0);
+        assert!(report.upstream.duplicated > 0 && report.downstream.duplicated > 0);
+        assert!(report.stale > 0 && report.rejected_commands > 0 && report.corrected > 0);
+        assert!(report.replayed_inputs > 0 && report.discarded_inputs > 0);
+        assert!(report.latency_p99_us <= 266_667);
+        assert!(report.peak_pending_inputs <= flare_client::MAX_PENDING_INPUTS);
+        assert_eq!(
+            report.upstream.overflow
+                + report.downstream.overflow
+                + report.host_backpressure
+                + report.ingress_backpressure,
+            0
+        );
+        assert_eq!(
+            report.downstream.offered_bytes,
+            report.snapshot_bytes
+                + report.lease_bytes
+                + report.pose_bytes
+                + 12 * report.downstream.offered
+        );
+        for link in [report.upstream, report.downstream] {
+            assert_eq!(
+                link.offered + link.duplicated,
+                link.lost + link.delivered + link.overflow + link.pending as u64
+            );
+            assert_eq!(
+                link.offered_bytes + link.duplicated_bytes,
+                link.lost_bytes
+                    + link.delivered_bytes
+                    + link.overflow_bytes
+                    + link.pending_bytes as u64
+            );
+        }
+    }
+}
+
+#[test]
 fn owned_pose_prediction_recovers_explicit_input_loss_reordering_and_handover() {
     use flare_client::{OwnedCorrection, OwnedPredictionError, OwnedPredictor};
     use flare_core::{AccountId, CharacterId, ConnectionId, EntityKind, Input, OwnedInput, Vec3};
