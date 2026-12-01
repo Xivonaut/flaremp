@@ -745,10 +745,10 @@ body :is(#main, #page-top, .motion-dock) button.control.control#motion-toggle-mo
 .showcase .practical-map .map-key { background: #10191fdb; border-radius: 2px; }
 .showcase .practical-map .interest-marker .range-near, .showcase .practical-map .interest-marker .range-wide { fill: #fff5e80a; stroke: #f3d9b8; stroke-width: 1; }
 .showcase .practical-map .map-entity { stroke: #10191f; stroke-width: 1.2; }
-.showcase .photo-annotation { position: absolute; z-index: 3; padding: 5px 9px; color: #fff4e5; background: #10191fe8; border-left: 2px solid #efb397; border-radius: 0; font-size: 12px; line-height: 1.4; white-space: nowrap; }
+.showcase .photo-annotation { position: absolute; z-index: 3; padding: 5px 9px; color: #fff4e5; background: #10191fe8; border-left: 2px solid #efb397; border-radius: 0; font-size: .875rem; line-height: 1.4; max-width: calc(50% - 1rem); white-space: normal; overflow-wrap: anywhere; }
 .showcase .street-person { left: 17%; top: 76%; }
 .showcase .street-neighbor { right: 7%; top: 64%; }
-.showcase .photo-state-label { position: absolute; bottom: 14px; right: 14px; z-index: 3; padding: 6px 10px; background: #fff3df; color: #243330; font-size: 12px; line-height: 1.4; }
+.showcase .photo-state-label { position: absolute; bottom: 14px; right: 14px; z-index: 3; padding: 6px 10px; background: #fff3df; color: #243330; font-size: .875rem; line-height: 1.4; max-width: calc(100% - 28px); overflow-wrap: anywhere; }
 .showcase .photo-sync .sync-confirmed, .showcase .photo-sync .sync-waiting { display: none; }
 .showcase .scenario-sync[data-step="reconcile"] .sync-confirmed, .showcase .scenario-sync[data-step="smooth"] .sync-confirmed { display: block; }
 .showcase .scenario-sync[data-step="hold"] .sync-waiting { display: block; }
@@ -774,8 +774,8 @@ body :is(#main, #page-top, .motion-dock) button.control.control#motion-toggle-mo
 .showcase .photo-life-home img { object-position: 100% 50%; }
 @media (max-width: 700px) {
   .showcase .visual-atlas .atlas-card .photo-scene img { height: auto; aspect-ratio: 16 / 10; }
-  .showcase .photo-annotation { font-size: 10px; padding: 3px 6px; }
-  .showcase .photo-state-label { bottom: 8px; right: 8px; font-size: 10px; padding: 4px 7px; }
+  .showcase .photo-annotation { font-size: .75rem; padding: 4px 7px; }
+  .showcase .photo-state-label { bottom: 8px; right: 8px; font-size: .75rem; padding: 5px 8px; max-width: calc(100% - 16px); }
   .showcase .practical-life .photo-scene img { aspect-ratio: 1672 / 941; }
   .showcase .practical-blueprint .setup-line span { font-size: 11px; }
 }

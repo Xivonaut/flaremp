@@ -1272,3 +1272,23 @@ Local validation includes JavaScript syntax and the full 183-test web suite,
 both offline still-image previews, and a regression covering completed clips
 across pause/tab/observer events and replay on re-entry. No fresh visual
 browser review was performed for this state-management change.
+
+## Readable concept annotations · 2026-12-01, 15:30 CET
+
+The secondary labels on the original photographic concept scenes now use
+relative type sizes: 0.875rem on desktop and 0.75rem on narrow screens,
+up from 12px and 10px respectively at default browser settings. Half-width
+annotations wrap within their side of the image; state labels stay within
+the image edges. Selection controls and concise live captions still carry
+the accessible explanation independently of the decorative scene.
+
+Core PR #14 was rechecked at the same `8ef4fe2` revision and exact PR
+workflow 46653206272 remains successful. The observed date is refreshed
+without changing implementation, milestone or performance claims.
+The public release before this change was `76a34af`, confirmed through
+`release.json` and the successful automatic deployment service.
+
+Local validation includes JavaScript syntax, JSON parsing and the full
+184-test web suite with both standalone preview builds. This typography
+increment has source and automated DOM checks; visual browser review
+was not repeated. No video, image or logo bytes changed.
