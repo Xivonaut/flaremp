@@ -14,10 +14,21 @@ Flare Bay waterfront, 1600 × 800. The prior website review record of 2026-12-01
 identifies it as original generated artwork, not a game screenshot. It remains
 the source image for both edits below and the social preview image.
 
-`favicon.svg`: original F, two light rays and harbor-wave strokes reused from
-the existing site-authored harbor signet. No external icon/font package.
+`flaremp-logo.webp`: the user's supplied 2048 × 682 transparent logo, used
+without changing its pixels. Header, hero and footer render the same file;
+CSS crops only its transparent outer padding. The supplied identity has not
+been independently checked for third-party rights.
 
-## Layered departure scene, 2026-12-01
+`favicon.svg`: renders only the supplied logo's lighthouse/flare signet via
+an SVG clip on an embedded copy of the exact source image. It does not redraw
+or generate a replacement mark. No external icon/font package is used.
+
+## Rejected layered departure trial, 2026-12-01
+
+The user rejected the 2D departure treatment in favor of a photorealistic video
+with the boat approaching the camera and leaving the foreground. The static
+original poster is used until that replacement footage is produced. The
+layer files below are retained as source assets, not shown as the hero animation.
 
 Created using the built-in image generation/editing tool with the original
 harbor as the only image input. The original generated PNGs were preserved;

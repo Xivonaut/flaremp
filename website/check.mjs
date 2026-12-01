@@ -72,9 +72,9 @@ test('decorative motion pauses offscreen for static and late-rendered sections w
 });
 
 test('cinematic title and client/server simulations stay explicitly conceptual',()=>{
-  assert.match(html, /<svg class="harbor-mark"[^>]+aria-hidden="true"[^>]+focusable="false">/);
+  assert.match(html, /<img src="\.\/flaremp-logo\.webp"[^>]+alt="FLAREMP"/);
   assert.match(html, /class="harbor-view" aria-hidden="true"/);
-  assert.match(html,/<h1>FLARE<span>MP<\/span><\/h1>/);
+  assert.match(html,/<h1 class="brand-wordmark"><img src="\.\/flaremp-logo\.webp"[^>]+alt="FLAREMP"/);
   assert.match(html,/CLIENT PRESENTATION \/ CONCEPT/);
   assert.match(html,/AUTHORITATIVE LOOP \/ CONCEPT/);
   assert.match(html,/any future game integration conditional on a supported, authorized interface/);
@@ -1482,7 +1482,7 @@ test('cinematic reader controls select a static chapter stack independently',()=
 
 test('original harbor assets preserve exact image bytes and stay self-contained offline',()=>{
   const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));
-  const allowed=[harbor,...['harbor-clear.webp','ferry-cutout.webp'].map(name=>readFileSync(new URL('./'+name,import.meta.url)))];
+  const allowed=[harbor,...['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp'].map(name=>readFileSync(new URL('./'+name,import.meta.url)))];
   assert.equal(harbor.toString('ascii', 8, 12), 'WEBP');
   for (const page of [html, showcaseHtml]) {
     const preview = makePreview({html:page, css:{'site.css':css,'technology.css':technologyCss,'evidence.css':evidenceCss,'archive.css':archiveCss}, script, snapshot});

@@ -20,7 +20,7 @@ export function makePreview({html,css,script,snapshot}){
   for(const name of styles){const link='<link rel="stylesheet" href="./'+name+'">';if(name==='archive.css'&&!result.includes(link))continue;const content=css[name];if(typeof content!=='string'||/<\/style/i.test(content))throw Error('Unsafe inline style template: '+name);result=replaceOnce(result,link,'<style>\n'+content+'\n</style>');}
   const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));
   result = replaceOnce(result, 'url("./flare-bay-harbor.webp")', 'url("data:image/webp;base64,' + harbor.toString('base64') + '")');
-  for(const name of ['harbor-clear.webp','ferry-cutout.webp']){
+  for(const name of ['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp']){
     if(!result.includes('./'+name))continue;
     const data='data:image/webp;base64,'+readFileSync(new URL('./'+name,import.meta.url)).toString('base64');
     result=result.replaceAll('url("./'+name+'")','url("'+data+'")').replaceAll('src="./'+name+'"','src="'+data+'"');
