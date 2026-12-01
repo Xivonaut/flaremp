@@ -1,10 +1,10 @@
 {
   "updated": "2026-12-01T08:37:38Z",
   "webBranchCheck": {
-    "observedAt": "2026-12-01T08:37:38Z",
-    "sourceCommit": "6d6a42780240805b258387ca49e027715870efa6",
+    "observedAt": "2026-12-01T08:54:07Z",
+    "sourceCommit": "26477107a3b8f1b4689394dc977418d9c8ffd85a",
     "workflow": "Rust foundation",
-    "runId": "46607606838",
+    "runId": "46609748255",
     "conclusion": "success",
     "scope": "Foundation workflow on the previous web revision. Visual QA is recorded separately in the website README."
   },

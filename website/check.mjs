@@ -72,7 +72,8 @@ test('decorative motion pauses offscreen for static and late-rendered sections w
 });
 
 test('cinematic title and client/server simulations stay explicitly conceptual',()=>{
-  assert.match(html,/<div class="hero-vi" aria-hidden="true">VI<\/div>/);
+  assert.match(html, /<svg class="harbor-mark"[^>]+aria-hidden="true"[^>]+focusable="false">/);
+  assert.match(html, /<g id="flare-bay-ferry"/);
   assert.match(html,/<h1>FLARE<span>MP<\/span><\/h1>/);
   assert.match(html,/CLIENT PRESENTATION \/ CONCEPT/);
   assert.match(html,/AUTHORITATIVE LOOP \/ CONCEPT/);

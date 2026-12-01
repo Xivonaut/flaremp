@@ -1113,3 +1113,9 @@ Local checks passed (180/180 via `node --test check.mjs`). Parsed the JSON snaps
 Flare Bay is the fictional district used for the site's visual identity. Its original stepped ferry terminal appears on the hero waterfront and in a closer view during the Network chapter. Both views reuse one in-document SVG drawing per page. The chapter uses the existing scroll transition and motion preferences.
 
 Built both offline previews and passed all 180 local website tests. Viewed the hero and the Network transition in desktop Chrome. In the 375 px mobile frame, the chapter SVG measured 288 px and the document fit its 360 px content viewport. These checks cover the website artwork and layout.
+
+### 2026-12-01 · Flare Bay asset provenance
+
+The decorative hero sign is an original FLARE F with two light rays and harbor-wave strokes. The ferry in the shared terminal drawing combines a shallow hull, an offset cabin and a coral roof. Astra authored the SVG paths for this site from the project brief, using the existing FLARE palette. Neither addition imports images, traces reference artwork or uses game files.
+
+Verified the sign and ferry in desktop Chrome, including the terminal with motion paused. Both standalone previews built successfully. All 180 website tests passed locally (`node --test check.mjs`).
