@@ -317,6 +317,25 @@ pub struct OwnedPacingTiming {
     pub deadline_overruns: u64,
     pub max_deadline_excess_us: u64,
     pub max_start_lag_us: u64,
+    /// Ordered: start lag, pre-host, host, post-host. One attribution per miss.
+    pub dominant_overrun_counts: [u64; 4],
+    pub phase_p99_us: [u64; 4],
+    /// Ordered: commands, simulation, spatial index, replication (inclusive).
+    pub host_phase_p99_us: [u64; 4],
+    pub worst_deadline: Option<OwnedDeadlineSample>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OwnedDeadlineSample {
+    pub tick: u64,
+    pub excess_us: u64,
+    pub phase_us: [u64; 4],
+    pub host_phase_us: [u64; 4],
+}
+
+fn dominant_phase(phases: [Duration; 4]) -> usize {
+    // Stable tie-break: earliest phase wins. Attribution is not causation.
+    (1..phases.len()).fold(0, |best, i| if phases[i] > phases[best] { i } else { best })
 }
 
 struct OwnedPeer {
@@ -488,6 +507,8 @@ fn run_owned_inner(
     let origin = paced.then(std::time::Instant::now);
     let mut schedule = flare_server::TickSchedule::default();
     let mut loop_samples = Vec::new();
+    let mut phase_samples: [Vec<u64>; 4] = Default::default();
+    let mut host_phase_samples: [Vec<u64>; 4] = Default::default();
     let mut pacing = OwnedPacingTiming::default();
     for tick in 1..=expiry + 16 {
         let loop_start = origin.map(|origin| {
@@ -646,8 +667,23 @@ fn run_owned_inner(
                 }
             }
         }
+        let host_started = origin.map(|origin| origin.elapsed());
         let start = timed.then(std::time::Instant::now);
-        let tr = host.tick_once().unwrap();
+        let (tr, host_phases) = if paced {
+            let (tr, phases) = host.tick_once_profiled().unwrap();
+            (
+                tr,
+                Some([
+                    phases.commands,
+                    phases.simulation,
+                    phases.spatial_index,
+                    phases.replication,
+                ]),
+            )
+        } else {
+            (host.tick_once().unwrap(), None)
+        };
+        let host_completed = origin.map(|origin| origin.elapsed());
         if let Some(start) = start {
             timings.push(start.elapsed().as_micros() as u64);
         }
@@ -809,8 +845,34 @@ fn run_owned_inner(
         if let (Some(origin), Some(started)) = (origin, loop_start) {
             let completed = origin.elapsed();
             loop_samples.push(completed.saturating_sub(started).as_micros() as u64);
+            let host_started = host_started.unwrap();
+            let host_completed = host_completed.unwrap();
+            let phases = [
+                started.saturating_sub(schedule.deadline()),
+                host_started.saturating_sub(started),
+                host_completed.saturating_sub(host_started),
+                completed.saturating_sub(host_completed),
+            ];
+            let phase_us = phases.map(|d| d.as_micros() as u64);
+            let host_phase_us = host_phases.unwrap().map(|d| d.as_micros() as u64);
+            for i in 0..4 {
+                phase_samples[i].push(phase_us[i]);
+                host_phase_samples[i].push(host_phase_us[i]);
+            }
             let (_, excess) = schedule.complete(completed);
             pacing.deadline_overruns += u64::from(!excess.is_zero());
+            if !excess.is_zero() {
+                pacing.dominant_overrun_counts[dominant_phase(phases)] += 1;
+                let excess_us = excess.as_micros() as u64;
+                if pacing.worst_deadline.is_none() || excess_us > pacing.max_deadline_excess_us {
+                    pacing.worst_deadline = Some(OwnedDeadlineSample {
+                        tick,
+                        excess_us,
+                        phase_us,
+                        host_phase_us,
+                    });
+                }
+            }
             pacing.max_deadline_excess_us =
                 pacing.max_deadline_excess_us.max(excess.as_micros() as u64);
             pacing.elapsed_us = completed.as_micros() as u64;
@@ -841,6 +903,12 @@ fn run_owned_inner(
     pacing.loop_p95_us = percentile(&loop_samples, 95);
     pacing.loop_p99_us = percentile(&loop_samples, 99);
     pacing.loop_max_us = loop_samples.last().copied().unwrap_or(0);
+    for i in 0..4 {
+        phase_samples[i].sort_unstable();
+        host_phase_samples[i].sort_unstable();
+        pacing.phase_p99_us[i] = percentile(&phase_samples[i], 99);
+        pacing.host_phase_p99_us[i] = percentile(&host_phase_samples[i], 99);
+    }
     let timing = OwnedTickTiming {
         p50_us: percentile(&timings, 50),
         p95_us: percentile(&timings, 95),
@@ -1117,4 +1185,19 @@ fn run_inner(scenario: Scenario, predict: bool, clock_policy: ClockPolicy) -> Im
     report.remote_lag_p99_milliticks = percentile(&remote_lag, 99);
     host.shutdown();
     report
+}
+
+#[cfg(test)]
+mod pacing_tests {
+    use super::*;
+
+    #[test]
+    fn overrun_attribution_selects_largest_phase_with_stable_ties() {
+        for expected in 0..4 {
+            let mut phases = [Duration::from_micros(1); 4];
+            phases[expected] = Duration::from_micros(10);
+            assert_eq!(dominant_phase(phases), expected);
+        }
+        assert_eq!(dominant_phase([Duration::from_micros(1); 4]), 0);
+    }
 }

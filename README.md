@@ -183,6 +183,8 @@ cargo run --locked --release -p flare-sim --example owned_impairment_profile -- 
 
 Virtual link times remain simulated; actual elapsed deadline misses are reported, even when the deterministic recovery succeeds.
 
+For longer isolated observations, append `--repeat 6 --memory` to each command and run the layouts in separate processes. Repeat count is limited to 1–12; the fixture rebuilds a fresh world each cycle, asserts identical deterministic reports and samples only its own process RSS on Linux (unsupported elsewhere). This includes setup/teardown, not a continuous-world soak. Phase arrays are ordered start lag, pre-host, host, post-host; host subphases are commands, simulation, spatial index, replication. The largest observed phase is attributed once per deadline miss, not asserted to be its cause. Timing is diagnostic, not a CI hardware guarantee.
+
 This is an original local fixture; output distinguishes logical offered/received bytes and virtual accepted-view latency from elapsed server tick work. It does not open a network endpoint.
 
 Adaptive replication preserves confirmed and already advertised state, prioritizes the controlling entity, checks mandatory removals first, and schedules eligible changes by age and distance. The local host remains eager by default until the adaptive mode consistently meets the tick-budget target. See [performance evidence](docs/performance.md).

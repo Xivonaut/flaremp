@@ -1732,3 +1732,14 @@ Use the same 128/10,000, 180 moving + 60 settle + 17 expiry fixture and `--paced
 
 Initial sequential pair had much higher host P99 16.717/40.497 ms, full-loop P99 40.543/65.040 ms, 3/5 overruns, peak RSS 265,040 KiB combined. Fresh isolates are better but not proof of stability; shared-host variability and measured failures are preserved. Full P50/P95/max and elapsed values in verification. Longer isolated windows/phase attribution and sustained acceptance pending.
 
+### Bounded repeat and deadline-phase observations (2026-12-01)
+
+Append `--repeat 6 --memory` to each layout command and run one fresh process per layout, sequentially. Shared Linux x86_64, 9 logical processors available, CPU model unavailable, Rust 1.85.1 release. Each cycle rebuilds the same original 128/10,000 world and runs 257 paced ticks; all six reports per layout are exactly equal. 1,542 ticks/layout, approximately 51 seconds of repeated work each, not a continuous-world soak. Host measurement includes opt-in phase-clock overhead. Report ranges (ms) are min–max of individual cycle percentiles, not pooled percentiles.
+
+| Layout | Host P99 range | Full-loop P99 range | Overruns / ticks | Sampled RSS max KiB | Virtual accepted-view P99 ms | Logical downstream bytes / cycle |
+|---|---:|---:|---:|---:|---:|---:|
+| Distributed | 1.556–2.920 | 1.920–7.097 | 0 / 1,542 | 6,612 | 133.333 | 5,428,561 |
+| Coincident | 8.086–14.148 | 11.314–16.941 | 2 / 1,542 | 83,612 | 266.666 | 22,459,097 |
+
+Two dense misses occurred at cycle 3 tick 246 and cycle 6 tick 185. Largest observed elapsed contribution: host (29.601/32.355 ms); largest host subphase: replication (18.373/19.127 ms). Excess 7.924/17.592 ms. Pre-host was also substantial (7.420/16.012 ms). Phase timing is wall-clock attribution, not proof of CPU cost or root cause. Full-loop maxima 40.419/50.772 ms for the missed cycles. All cycle host P99 values meet the numerical target locally, but prior samples exceeded it and dense deadline misses persist. No stable 30 Hz, leak-free, 72-hour, external transport or physical bandwidth claim. RSS sampled once per second in a bounded worker and includes allocator/fixture lifecycle; Windows RSS unsupported. Full table and window observations in [verification](verification.md).
+

@@ -33,103 +33,144 @@ fn main() {
         aggregate_bytes: 150_000,
         keyframe_bytes: 8 * flare_sync::MAX_FULL_FRAME_BYTES,
     };
-    let layouts: &[bool] = match args.next().as_deref() {
-        None => &[false, true],
-        Some("--layout") => match args.next().as_deref() {
-            Some("distributed") => &[false],
-            Some("clustered") => &[true],
-            _ => panic!("layout must be distributed or clustered"),
-        },
-        _ => panic!("unknown trailing profile argument"),
-    };
+    let mut layouts: &[bool] = &[false, true];
+    let mut repeat = None;
+    let mut memory = false;
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--layout" if layouts.len() == 2 => {
+                layouts = match args.next().as_deref() {
+                    Some("distributed") => &[false],
+                    Some("clustered") => &[true],
+                    _ => panic!("layout must be distributed or clustered"),
+                }
+            }
+            "--repeat" if repeat.is_none() => {
+                let count: usize = args
+                    .next()
+                    .expect("repeat count")
+                    .parse()
+                    .expect("repeat count");
+                assert!((1..=12).contains(&count), "repeat must be 1..=12");
+                repeat = Some(count);
+            }
+            "--memory" if !memory => memory = true,
+            _ => panic!("duplicate or unknown trailing profile argument"),
+        }
+    }
     assert!(
-        args.next().is_none(),
-        "unexpected trailing profile argument"
+        repeat.is_none() && !memory || paced && layouts.len() == 1,
+        "repeat/memory require paced mode and one explicit layout"
     );
+    let sampler = memory
+        .then(flare_server::soak::ProcessMemorySampler::start)
+        .flatten();
     println!("original local virtual time: periodic 5% record/triplet loss, 0..250ms delay, duplicates and reordering; no physical wire measurement");
     if budgeted {
         println!("logical host caps: aggregate={} keyframe={} bytes per tick (excludes three record prefixes)",budget.aggregate_bytes,budget.keyframe_bytes);
     }
     for &clustered in layouts {
-        let scenario = Scenario {
-            players,
-            entities,
-            movement_ticks,
-            settle_ticks: 60,
-            clustered,
-            policy,
-        };
-        let (report, timing) = if paced {
-            profile_paced_owned_budgeted_recovery(scenario, budget)
-        } else if budgeted {
-            profile_owned_budgeted_recovery(scenario, budget)
-        } else if recovery {
-            profile_owned_recovery(scenario)
-        } else {
-            profile_owned(scenario)
-        };
-        println!("layout={} players={players} entities={entities} ticks={} report={report:?} host_tick={timing:?}", if clustered {"clustered"} else {"distributed"},movement_ticks+77);
-        if paced {
-            let p = timing.pacing.expect("paced timing");
-            assert_eq!(p.samples as u64, movement_ticks + 77);
-            assert!(p.elapsed_us >= (movement_ticks + 76) * 1_000_000 / 30);
-        }
-        assert_eq!(report.converged_clients, players);
-        assert_eq!(report.expired_clients, players);
-        if recovery {
-            assert_eq!(report.baseline_resets, players);
-            assert_eq!(report.baseline_recovered, players);
-            assert_eq!(report.resumed_clients, players);
-            assert_eq!(report.reconnect_ready, players);
-            assert!(
-                report.missing_baseline > 0
-                    && report.resync_requests > 0
-                    && report.stale_epoch_records_fenced > 0
-            );
-        } else {
-            assert_eq!(report.replaced, players as u64);
-        }
-        if budgeted {
-            assert!(
-                report.peak_tick_payload_bytes <= budget.aggregate_bytes
-                    && report.peak_tick_keyframe_bytes <= budget.keyframe_bytes
-            );
-            assert!(report.min_client_deliveries > 0 && report.max_consecutive_deferrals < 32);
-            assert!(report.max_initial_view_ticks < 60);
-            assert!(report.max_baseline_recovery_ticks < 60 && report.max_reconnect_ticks < 60);
-            if clustered && players == 128 && entities == 10_000 {
-                assert!(report.aggregate_deferrals > 0 && report.keyframe_deferrals > 0);
+        let mut reference = None;
+        for cycle in 1..=repeat.unwrap_or(1) {
+            let scenario = Scenario {
+                players,
+                entities,
+                movement_ticks,
+                settle_ticks: 60,
+                clustered,
+                policy,
+            };
+            let (report, timing) = if paced {
+                profile_paced_owned_budgeted_recovery(scenario, budget)
+            } else if budgeted {
+                profile_owned_budgeted_recovery(scenario, budget)
+            } else if recovery {
+                profile_owned_recovery(scenario)
+            } else {
+                profile_owned(scenario)
+            };
+            println!("layout={} cycle={cycle} players={players} entities={entities} ticks={} report={report:?} host_tick={timing:?}", if clustered {"clustered"} else {"distributed"},movement_ticks+77);
+            if let Some(expected) = &reference {
+                assert_eq!(&report, expected, "deterministic cycle parity");
+            } else {
+                reference = Some(report.clone());
             }
-        }
-        let active_ticks = movement_ticks + 77 - if recovery { 3 } else { 0 };
-        assert_eq!(
-            report.downstream.offered + report.aggregate_deferrals + report.keyframe_deferrals,
-            players as u64 * active_ticks
-        );
-        assert_eq!(
-            report.downstream.offered_bytes,
-            report.snapshot_bytes
-                + report.lease_bytes
-                + report.pose_bytes
-                + 12 * report.downstream.offered
-        );
-        for link in [report.upstream, report.downstream] {
+            if paced {
+                let p = timing.pacing.expect("paced timing");
+                assert_eq!(p.samples as u64, movement_ticks + 77);
+                assert!(p.elapsed_us >= (movement_ticks + 76) * 1_000_000 / 30);
+                assert_eq!(
+                    p.dominant_overrun_counts.iter().sum::<u64>(),
+                    p.deadline_overruns
+                );
+                assert_eq!(p.worst_deadline.is_some(), p.deadline_overruns > 0);
+            }
+            assert_eq!(report.converged_clients, players);
+            assert_eq!(report.expired_clients, players);
+            if recovery {
+                assert_eq!(report.baseline_resets, players);
+                assert_eq!(report.baseline_recovered, players);
+                assert_eq!(report.resumed_clients, players);
+                assert_eq!(report.reconnect_ready, players);
+                assert!(
+                    report.missing_baseline > 0
+                        && report.resync_requests > 0
+                        && report.stale_epoch_records_fenced > 0
+                );
+            } else {
+                assert_eq!(report.replaced, players as u64);
+            }
+            if budgeted {
+                assert!(
+                    report.peak_tick_payload_bytes <= budget.aggregate_bytes
+                        && report.peak_tick_keyframe_bytes <= budget.keyframe_bytes
+                );
+                assert!(report.min_client_deliveries > 0 && report.max_consecutive_deferrals < 32);
+                assert!(report.max_initial_view_ticks < 60);
+                assert!(report.max_baseline_recovery_ticks < 60 && report.max_reconnect_ticks < 60);
+                if clustered && players == 128 && entities == 10_000 {
+                    assert!(report.aggregate_deferrals > 0 && report.keyframe_deferrals > 0);
+                }
+            }
+            let active_ticks = movement_ticks + 77 - if recovery { 3 } else { 0 };
             assert_eq!(
-                link.offered + link.duplicated,
-                link.lost + link.delivered + link.overflow + link.fenced + link.pending as u64
+                report.downstream.offered + report.aggregate_deferrals + report.keyframe_deferrals,
+                players as u64 * active_ticks
             );
             assert_eq!(
-                link.offered_bytes + link.duplicated_bytes,
-                link.lost_bytes
-                    + link.delivered_bytes
-                    + link.overflow_bytes
-                    + link.fenced_bytes
-                    + link.pending_bytes as u64
+                report.downstream.offered_bytes,
+                report.snapshot_bytes
+                    + report.lease_bytes
+                    + report.pose_bytes
+                    + 12 * report.downstream.offered
+            );
+            for link in [report.upstream, report.downstream] {
+                assert_eq!(
+                    link.offered + link.duplicated,
+                    link.lost + link.delivered + link.overflow + link.fenced + link.pending as u64
+                );
+                assert_eq!(
+                    link.offered_bytes + link.duplicated_bytes,
+                    link.lost_bytes
+                        + link.delivered_bytes
+                        + link.overflow_bytes
+                        + link.fenced_bytes
+                        + link.pending_bytes as u64
+                );
+            }
+            assert_eq!(
+                report.upstream.overflow + report.downstream.overflow + report.host_backpressure,
+                0
             );
         }
-        assert_eq!(
-            report.upstream.overflow + report.downstream.overflow + report.host_backpressure,
-            0
-        );
+    }
+    if memory {
+        match sampler {
+            Some(sampler) => println!(
+                "rss_repeated_process={:?}",
+                sampler.finish().expect("memory sampler")
+            ),
+            None => println!("rss_repeated_process=unsupported"),
+        }
     }
 }
