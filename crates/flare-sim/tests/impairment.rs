@@ -3,6 +3,224 @@ use flare_sim::impairment::{run, run_prediction, run_prediction_with_clock, Scen
 use flare_sync::ReplicationPolicy;
 
 #[test]
+fn owned_triplets_converge_deterministically_under_virtual_loss_and_renewal() {
+    use flare_sim::impairment::run_owned;
+    for clustered in [false, true] {
+        let scenario = Scenario {
+            players: 8,
+            entities: 100,
+            movement_ticks: 120,
+            settle_ticks: 60,
+            clustered,
+            policy: Some(ReplicationPolicy::new(128).unwrap()),
+        };
+        let report = run_owned(scenario);
+        assert_eq!(report, run_owned(scenario));
+        assert_eq!(report.converged_clients, 8);
+        assert_eq!(report.expired_clients, 8);
+        assert_eq!(report.replaced, 8);
+        assert!(report.upstream.lost > 0 && report.downstream.lost > 0);
+        assert!(report.upstream.duplicated > 0 && report.downstream.duplicated > 0);
+        assert!(report.stale > 0 && report.rejected_commands > 0 && report.corrected > 0);
+        assert!(report.replayed_inputs > 0 && report.discarded_inputs > 0);
+        assert!(report.latency_p99_us <= 266_667);
+        assert!(report.peak_pending_inputs <= flare_client::MAX_PENDING_INPUTS);
+        assert_eq!(
+            report.upstream.overflow + report.downstream.overflow + report.host_backpressure,
+            0
+        );
+        assert_eq!(
+            report.downstream.offered_bytes,
+            report.snapshot_bytes
+                + report.lease_bytes
+                + report.pose_bytes
+                + 12 * report.downstream.offered
+        );
+        for link in [report.upstream, report.downstream] {
+            assert_eq!(
+                link.offered + link.duplicated,
+                link.lost + link.delivered + link.overflow + link.pending as u64
+            );
+            assert_eq!(
+                link.offered_bytes + link.duplicated_bytes,
+                link.lost_bytes
+                    + link.delivered_bytes
+                    + link.overflow_bytes
+                    + link.pending_bytes as u64
+            );
+        }
+    }
+}
+
+#[test]
+fn owned_pose_prediction_recovers_explicit_input_loss_reordering_and_handover() {
+    use flare_client::{OwnedCorrection, OwnedPredictionError, OwnedPredictor};
+    use flare_core::{AccountId, CharacterId, ConnectionId, EntityKind, Input, OwnedInput, Vec3};
+    use flare_protocol::{
+        decode_lease_pose_view, decode_lease_view, decode_snapshot, encode_client,
+        encode_owned_input,
+        negotiation::{
+            decode_accept, encode_offer, Offer, CAP_LEASE_POSE, CAP_LEASE_VIEW, CAP_OWNED_INPUT,
+        },
+        record::{encode_record, RecordDecoder, RecordKind},
+        ClientMessage,
+    };
+    use flare_server::{
+        framed::{FramedLocalClient, SubmitState},
+        Host,
+    };
+    use flare_sync::ClientView;
+    fn admit(host: &mut Host, id: u64) -> FramedLocalClient {
+        let offer = Offer {
+            optional: CAP_OWNED_INPUT | CAP_LEASE_VIEW | CAP_LEASE_POSE,
+            ..Offer::default()
+        };
+        let (client, answer) = host
+            .admit_framed_fixture(
+                &encode_offer(offer).unwrap(),
+                AccountId(id),
+                ConnectionId(id),
+                CharacterId(id),
+                0,
+                Vec3::default(),
+            )
+            .unwrap();
+        assert_eq!(
+            decode_accept(offer, &answer).unwrap().capabilities & offer.optional,
+            offer.optional
+        );
+        client
+    }
+    fn input(seq: u64) -> Input {
+        Input {
+            sequence: seq,
+            x: 1.0,
+            y: 0.0,
+        }
+    }
+    fn send(client: &mut FramedLocalClient, command: OwnedInput) {
+        let record = encode_record(
+            RecordKind::ClientWithOwnership,
+            &encode_owned_input(command).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            client.push_client_bytes(&record).unwrap().state,
+            SubmitState::Submitted
+        );
+    }
+    fn receive(
+        client: &mut FramedLocalClient,
+        view: &mut ClientView,
+        predictor: &mut OwnedPredictor,
+    ) -> OwnedCorrection {
+        let delivery = client.try_receive_lease_delivery().unwrap();
+        let decode = |kind, bytes: &[u8]| {
+            RecordDecoder::new(kind)
+                .push(bytes)
+                .unwrap()
+                .payload
+                .unwrap()
+        };
+        let snapshot = decode_snapshot(&decode(RecordKind::Server, &delivery.snapshot)).unwrap();
+        let leases =
+            decode_lease_view(&decode(RecordKind::LeaseView, &delivery.lease_view)).unwrap();
+        let poses = decode_lease_pose_view(&decode(
+            RecordKind::LeasePoseView,
+            &delivery.lease_pose.unwrap(),
+        ))
+        .unwrap();
+        assert!(view.apply(&snapshot));
+        let correction = predictor.observe(view, &leases, &poses).unwrap();
+        let ack = encode_record(
+            RecordKind::Client,
+            &encode_client(ClientMessage::Acknowledge(snapshot.tick)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            client.push_client_bytes(&ack).unwrap().state,
+            SubmitState::Submitted
+        );
+        correction
+    }
+    let mut host = Host::with_replication_policy(ReplicationPolicy::new(62).unwrap());
+    let (mut a, mut b) = (admit(&mut host, 1), admit(&mut host, 2));
+    let entity = host
+        .spawn_fixture_dynamic(EntityKind::Npc, 0, Vec3::default())
+        .unwrap();
+    let lease = host
+        .assign_fixture_owner(
+            entity,
+            host.world().ownership(entity).unwrap().generation,
+            a.session(),
+            20,
+        )
+        .unwrap();
+    let (mut av, mut bv) = (ClientView::default(), ClientView::default());
+    let (mut ap, mut bp) = (OwnedPredictor::new(entity), OwnedPredictor::new(entity));
+    host.tick_once().unwrap();
+    assert_eq!(
+        receive(&mut a, &mut av, &mut ap),
+        OwnedCorrection::Initialized
+    );
+    assert_eq!(
+        receive(&mut b, &mut bv, &mut bp),
+        OwnedCorrection::Retired { discarded: 0 }
+    );
+    let (delayed, _) = ap.predict(&av, 1, input(1)).unwrap(); // held outside the host, no input this tick
+    host.tick_once().unwrap();
+    assert!(
+        matches!(receive(&mut a,&mut av,&mut ap),OwnedCorrection::Reconciled(c) if c.replayed==1)
+    );
+    receive(&mut b, &mut bv, &mut bp);
+    let (second, _) = ap.predict(&av, 2, input(2)).unwrap();
+    send(&mut a, second);
+    host.tick_once().unwrap();
+    assert!(
+        matches!(receive(&mut a,&mut av,&mut ap),OwnedCorrection::Reconciled(c) if c.discarded==2 && c.replayed==0)
+    );
+    receive(&mut b, &mut bv, &mut bp);
+    assert_eq!(
+        ap.position(&av).unwrap(),
+        host.world().entities()[&entity].position
+    );
+    assert_eq!(ap.position(&av).unwrap().x, 0.2);
+    send(&mut a, delayed); // older input arrives after later committed sequence
+    assert_eq!(host.tick_once().unwrap().rejected, 1);
+    receive(&mut a, &mut av, &mut ap);
+    receive(&mut b, &mut bv, &mut bp);
+    let (late_old_generation, _) = ap.predict(&av, 4, input(3)).unwrap();
+    let next = host
+        .assign_fixture_owner(entity, lease.generation, b.session(), 20)
+        .unwrap();
+    send(&mut a, late_old_generation);
+    assert_eq!(host.tick_once().unwrap().rejected, 1);
+    assert_eq!(
+        receive(&mut a, &mut av, &mut ap),
+        OwnedCorrection::Retired { discarded: 1 }
+    );
+    assert_eq!(
+        receive(&mut b, &mut bv, &mut bp),
+        OwnedCorrection::Initialized
+    );
+    assert_eq!(
+        ap.predict(&av, 5, input(4)),
+        Err(OwnedPredictionError::Inactive)
+    );
+    let (new_command, _) = bp.predict(&bv, 5, input(1)).unwrap();
+    assert_eq!(new_command.generation, next.generation);
+    send(&mut b, new_command);
+    host.tick_once().unwrap();
+    receive(&mut a, &mut av, &mut ap);
+    receive(&mut b, &mut bv, &mut bp);
+    assert_eq!(
+        bp.position(&bv).unwrap(),
+        host.world().entities()[&entity].position
+    );
+    assert_eq!(bp.position(&bv).unwrap().x, 0.4);
+}
+
+#[test]
 fn deterministic_virtual_loss_jitter_and_duplicates_converge() {
     let scenario = Scenario {
         players: 2,

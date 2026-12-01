@@ -416,6 +416,10 @@ impl OwnedPredictor {
         self.active.as_ref().map(Predictor::position)
     }
 
+    pub fn pending_count(&self) -> usize {
+        self.active.as_ref().map_or(0, Predictor::pending_count)
+    }
+
     /// The caller supplies its estimated simulation tick. Expiry is exclusive;
     /// this is a presentation guard, not a server authorization check.
     pub fn predict(

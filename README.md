@@ -156,6 +156,14 @@ cargo run --locked --release -p flare-sim --example impairment_profile -- 128 10
 cargo run --locked --release -p flare-sim --example prediction_profile -- 128 10000 1024
 ```
 
+Exercise negotiated owned movement, complete pose/lease triplet delivery, generation renewal and expiry with the same deterministic 5% virtual record loss and 0–250 ms jitter:
+
+```sh
+cargo run --locked --release -p flare-sim --example owned_impairment_profile -- 128 10000 120 1024
+```
+
+This is an original local fixture; output distinguishes logical offered/received bytes and virtual accepted-view latency from elapsed server tick work. It does not open a network endpoint.
+
 Adaptive replication preserves confirmed and already advertised state, prioritizes the controlling entity, checks mandatory removals first, and schedules eligible changes by age and distance. The local host remains eager by default until the adaptive mode consistently meets the tick-budget target. See [performance evidence](docs/performance.md).
 
 Candidate accounting reuses the prior state from the sorted diff and computes each independent byte adjustment once. If all positive byte adjustments fit, every eligible change is admitted without sorting; if positive adjustments are uniform and exceed the budget, partial selection retains exactly the best fitting candidates. Mixed adjustments retain the full priority pass, including the rule that an earlier rejected candidate is not retried after a later refund. A reference-sort oracle verifies identical selected state and fairness metadata.
