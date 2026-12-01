@@ -1699,3 +1699,23 @@ Run `cargo run --locked --release -p flare-sim --example owned_impairment_profil
 
 Combined sequential Linux child peak RSS 86,148 KiB; prior run with same deterministic counters observed 192,868 KiB and P99 0.898/7.317 ms. Host tick sample excludes framing, transport, client and suspension/rebind setup work. No real network, sustained memory stability or paced deadline claim. The noticeably larger dense full-frame recovery traffic motivates the next aggregate cap and fair deferral milestone.
 
+## Capped simultaneous owned recovery (2026-12-01; ADR-147)
+
+Run `cargo run --locked --release -p flare-sim --example owned_impairment_profile -- 128 10000 180 1024 --budgeted-recovery`. Both 257-tick layouts use explicit 150,000 aggregate / 102,696 keyframe logical payload limits.
+
+| Metric | Distributed | Coincident |
+|---|---:|---:|
+| Host tick P50 / P95 / P99 (ms) | 0.494 / 0.678 / 0.848 | 3.076 / 4.137 / 5.072 |
+| Host tick max (ms) | 0.908 | 6.526 |
+| Virtual accepted-view P99 (ms) | 133.333 | 266.666 |
+| Initial/cache/rebind maximum (virtual ticks) | 5 / 11 / 7 | 23 / 33 / 25 |
+| Aggregate / keyframe deferrals | 0 / 0 | 11,765 / 2,364 |
+| Peak aggregate / keyframe logical bytes/tick | 50,562 / 38,786 | 121,096 / 102,696 |
+| Host enqueues per client min / max | 254 / 254 | 141 / 175 |
+| Maximum consecutive active deferrals | 0 | 15 |
+| Offered downstream logical bytes | 5,428,561 | 22,459,097 |
+| Average offered kbit/s/client (virtual) | 39.61 | 163.86 |
+| Recovered/resumed/converged/expired | 128 / 128 / 128 / 128 | 128 / 128 / 128 / 128 |
+
+Final combined sequential Linux child peak RSS 83,256 KiB, earlier deterministic repeat P99 1.458/9.806 ms. The same uncapped dense 257-tick scenario had 1,654,912 peak aggregate bytes and 71,388,511 offered downstream bytes versus 121,096 and 22,459,097 capped. Lower enqueues accompany slower recovery. This is separate logical/virtual/unpaced host-only evidence, not a physical wire comparison, real network or sustained deadline claim; see verification for exact counters.
+
