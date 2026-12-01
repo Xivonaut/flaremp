@@ -33,3 +33,16 @@ The longest animation runs for 3.95 seconds. Offscreen stages, hidden pages, man
 The JS painter produced an 86-frame region crossing and 95-frame interrupted take, each at 24 fps and 1200 × 676 for review. In source-resolution canvas output, 105,896 pixels differ by more than one RGB level between the start and end of the completed crossing. No pixel beyond the vehicle and its moving ground-shadow region changes above that threshold. The interrupted take holds at the crossing before the displacement reverses. Browser review on the interactive stage separately confirmed a fixed 1132 × 637 canvas, actual forward movement of the car and a settled endpoint.
 
 All eleven takes were rendered through the same painter for verification. The final held image was pixel-identical at 80% and 100% of the hold take. The range examples had identical initial pixels and the same final physical pose. At the endpoint the near image equaled the clean street plate while the wide image still contained the car. Correction, smoothing and interpolation were checked against distinct time histories. These measurements describe the showcase artwork and local presentation only.
+
+
+## Approved Movement comparison mode
+
+`mount(frame, {comparison:true, initial:'predict', source, patch})` enables the
+approved two-view presentation for Movement only. The same source crop and
+clock are used for independent `Client display` and `Server accepted` positions.
+Phase labels are outside the photographs. Three native checkpoints expose
+Start, Key moment and Result, including with reduced motion. Normal finite
+playback holds Result; `settle()` and `play(key,false)` deliberately show Key
+moment so the causal difference remains visible while paused. Load
+`object-motion/movement-compare.css` after the public base stylesheet. Region
+and relevance mounts omit comparison mode and keep their original behavior.

@@ -3,7 +3,7 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
-const styles=['site.css','evidence.css','technology.css','archive.css','showcase.css','scene-motion.css'];
+const styles=['site.css','evidence.css','technology.css','archive.css','showcase.css','scene-motion.css','object-motion/movement-compare.css'];
 
 function replaceOnce(source,needle,replacement){
   const first=source.indexOf(needle);

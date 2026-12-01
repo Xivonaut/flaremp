@@ -17,7 +17,7 @@ PUBLIC_EXTENSIONS = {'.html', '.css', '.js', '.json', '.webp', '.png', '.jpg',
                      '.jpeg', '.svg', '.ico', '.woff', '.woff2', '.txt', '.xml', '.mp4'}
 REQUIRED = {'index.html', 'development.html', 'site.js', 'site.css',
             'showcase.js', 'showcase.css', 'status-summary.js', 'scene-motion.js', 'scene-motion.css',
-            'object-motion/region-car.js', 'object-motion/coupe-clean-patch.webp',
+            'object-motion/region-car.js', 'object-motion/coupe-clean-patch.webp', 'object-motion/movement-compare.css',
             'object-motion/plaza-people.js', 'object-motion/plaza-walk.mp4',
             'object-motion/plaza-start.webp', 'object-motion/plaza-arrival.webp', 'object-motion/plaza-quiet.webp',
             'flaremp-logo.webp', 'urban-street-v2.webp', 'urban-aerial-v2.webp',
@@ -117,6 +117,8 @@ def health(config, revision):
     if b'./object-motion/plaza-people.js' in entrypoint:
         paths.extend(['/object-motion/plaza-people.js', '/object-motion/plaza-walk.mp4',
                       '/object-motion/plaza-start.webp', '/object-motion/plaza-arrival.webp', '/object-motion/plaza-quiet.webp'])
+    if b'./object-motion/movement-compare.css' in entrypoint:
+        paths.append('/object-motion/movement-compare.css')
     for path in paths:
         with opener.open(base + path, timeout=8) as response:
             if response.status != 200 or not response.read(64):

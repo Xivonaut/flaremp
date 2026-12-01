@@ -27,7 +27,7 @@
     blocked:{duration:3950, stops:[[0,.08],[.38,.42],[.53,.47],[.70,.47],[1,.36]]},
     b:{duration:3550, stops:[[0,.02],[.20,.12],[.5,.43],[.8,.82],[1,1]]},
     predict:{duration:2700, stops:[[0,-.25],[.16,-.25],[.40,.01],[.73,.47],[1,.74]]},
-    // The correction lands within two display frames at 60 Hz. This is a
+    // The rejected estimate is held until the correction arrives. This is a
     // change of the represented location, not the vehicle reversing physically.
     reconcile:{duration:3100, stops:[[0,-.17],[.36,.29],[.57,.70],[.64,.70],[.651,.27],[.77,.27],[1,.34]]},
     smooth:{duration:3250, stops:[[0,-.13],[.35,.39],[.48,.57],[.60,.53],[.77,.493],[.92,.481],[1,.48]]},
@@ -118,6 +118,131 @@
       (-2*u3+3*u2)*q+(u3-u2)*d*slope(i+1);
   }
 
+  // Distances are positions along the same synthetic drive, measured in the
+  // original street's perspective. The clock is shared by the two views.
+  const comparisonView = {x:510,y:293,w:900,h:300};
+  const fixedView = {x:0,y:0,w:width,h:height};
+  const comparisons = {
+    predict:{
+      duration:4650, keyMoment:.48,
+      client:[[0,.02],[.13,.14],[.33,.53],[.48,.78],[.60,.82],[1,.82]],
+      server:[[0,.02],[.75,.82]],
+      phases:[
+        [0,'Input received','Moving on local input','Last accepted position','Your screen responds as soon as you steer.'],
+        [.24,'Prediction leads','Estimated position','Still waiting','Your screen is ahead. The server has yet to confirm the move.'],
+        [.75,'Confirmed','Estimate matched','Move accepted','The server confirms the estimate. Both views agree.']
+      ]
+    },
+    reconcile:{
+      duration:4900, keyMoment:.54,
+      client:[[0,.03],[.22,.44],[.39,.94],[.64,.94],[.647,.31],[1,.31]],
+      server:[[0,.03],[.41,.31]],
+      phases:[
+        [0,'Prediction','Estimating','Last accepted position','The client estimates how far the car travels.'],
+        [.41,'Estimate rejected','Too far forward','Shorter move accepted','The server accepts a shorter move. Watch the client’s car.'],
+        [.647,'Position reset','Snapped back','Accepted position','The client snaps back to the accepted spot in one frame.']
+      ]
+    },
+    smooth:{
+      duration:4950, keyMoment:.44,
+      client:[[0,.03],[.22,.48],[.39,.76],[.50,.74],[.65,.645],[.80,.574],[.91,.558],[1,.555]],
+      server:[[0,.03],[.23,.38],[.35,.555]],
+      phases:[
+        [0,'Moving','Local display','Receiving updates','Both views follow the same drive.'],
+        [.35,'Small offset','Slightly ahead','Fixed position','The server holds its accepted spot. The client eases back toward it.'],
+        [.90,'Offset settled','Settled in place','Same accepted spot','The small display offset disappears gradually.']
+      ]
+    },
+    interpolate:{
+      duration:4800, keyMoment:.48,
+      client:[[0,.04],[.20,.04],[.34,.145],[.50,.305],[.66,.47],[.82,.645],[1,.83]],
+      server:[[0,.04],[.20,.57],[.71,.96]],
+      phases:[
+        [0,'Snapshot A','Showing A','Snapshot A','The client starts with an accepted position.'],
+        [.20,'Between A and B','Drawing between A and B','Snapshot B received','The server has supplied B. The client fills the space between A and B.'],
+        [.71,'Between B and C','Drawing toward C','Snapshot C received','The server advances in steps. The car on your screen keeps moving.']
+      ]
+    },
+    hold:{
+      duration:4800, keyMoment:.58,
+      client:[[0,.01],[.15,.095],[.27,.16],[1,.16]],
+      server:[[0,.01],[.15,.095],[.27,.16],[.43,.83],[.63,.92],[.82,.99]],
+      phases:[
+        [0,'Updates arriving','Following updates','Position accepted','The client receives the beginning of the drive.'],
+        [.27,'Delivery interrupted','Holding the last update','Still accepting moves','The next update never reaches the client. Its car stops.'],
+        [.63,'Still waiting','Frozen at the same spot','Farther down the road','The server has moved on. The client still shows the last position it received.']
+      ]
+    }
+  };
+
+  function comparisonAt(key,t) {
+    const take=comparisons[key];
+    let accepted=take.server[0][1], phase=take.phases[0];
+    for(const entry of take.server) if(t>=entry[0]) accepted=entry[1];
+    for(const entry of take.phases) if(t>=entry[0]) phase=entry;
+    const client=key==='reconcile' && t>=.64 && t<.647 ? .94 : positionAt(take.client,t);
+    return {client,server:accepted,phase};
+  }
+
+  function buildComparison(jump) {
+    const element = (tag, cls, label) => {
+      const node=document.createElement(tag);node.className=cls;
+      if(label) node.textContent=label;
+      return node;
+    };
+    const root=element('div','movement-comparison');
+    const panes=element('div','movement-comparison-panes');
+    function makePane(title) {
+      const figure=element('figure','movement-comparison-pane');
+      const heading=element('figcaption','movement-comparison-label');
+      const state=element('span','movement-comparison-state');
+      heading.append(element('strong','movement-comparison-title',title),state);
+      const canvas=makeCanvas(900,300);
+      canvas.className='movement-comparison-picture';canvas.setAttribute('aria-hidden','true');
+      const ctx=canvas.getContext('2d',{alpha:false});
+      figure.append(heading,canvas);panes.append(figure);
+      return {canvas,ctx,state};
+    }
+    const client=makePane('Client display'), server=makePane('Server accepted');
+    if(!client.ctx || !server.ctx) return null;
+    const line=element('p','movement-comparison-phase');
+    line.setAttribute('role','status');
+    const phaseName=element('strong','movement-phase-name');
+    const detail=element('span','movement-phase-detail');
+    line.append(phaseName,detail);
+    const checkpoints=element('div','movement-comparison-checkpoints');
+    checkpoints.setAttribute('role','group');checkpoints.setAttribute('aria-label','Inspect a moment in the example');
+    const buttons=['Start','Key moment','Result'].map((label,i)=>{
+      const button=element('button','movement-comparison-checkpoint',label);
+      button.type='button';button.addEventListener('click',()=>jump(i));
+      checkpoints.append(button);return button;
+    });
+    root.append(panes,line,checkpoints);
+    let lastPhase;
+    // In particular a held car reuses its last painted pixels. Both views are
+    // registered to precisely the same fixed crop and use the original wheel art.
+    function drawPane(pane,plates,position) {
+      if(pane.position===position) return;
+      drawPosition(pane.ctx,pane.canvas,plates,position,1,0,comparisonView);
+      pane.position=position;
+    }
+    function draw(plates,key,t,checkpoint) {
+      const sample=comparisonAt(key,t);
+      drawPane(client,plates,sample.client);drawPane(server,plates,sample.server);
+      if(lastPhase!==sample.phase) {
+        const [,name,clientStatus,serverStatus,explanation]=sample.phase;
+        client.state.textContent=clientStatus;server.state.textContent=serverStatus;
+        phaseName.textContent=name;detail.textContent=explanation;lastPhase=sample.phase;
+      }
+      buttons.forEach((button,i)=>{
+        const value=String(checkpoint===i);
+        if(button.getAttribute('aria-pressed')!==value) button.setAttribute('aria-pressed',value);
+      });
+      return sample;
+    }
+    return {root,draw};
+  }
+
   function spinWheel(ctx,car,w,theta) {
     ctx.save();
     ctx.translate(w.x,w.y);ctx.rotate(w.lean);ctx.scale(w.rx,w.ry);
@@ -145,11 +270,18 @@
 
   function paint(ctx,canvas,plates,key,t) {
     const p=positionAt(motions[key].stops,t);
+    const brake=key==='hold' && t>.32 ? Math.min(1,(t-.32)/.10) :
+      key==='blocked' && t>.37 && t<.79 ? Math.min(1,(t-.37)/.08,(.79-t)/.10) : 0;
+    drawPosition(ctx,canvas,plates,p,visibility(key,p),brake,fixedView);
+    return p;
+  }
+
+  function drawPosition(ctx,canvas,plates,p,opacity,brake,view) {
     const scale=1-.27*p;
-    ctx.setTransform(canvas.width/width,0,0,canvas.height/height,0,0);
-    ctx.drawImage(plates.background,0,0);
-    const opacity=visibility(key,p);
-    if(!opacity) return p;
+    const sx=canvas.width/view.w, sy=canvas.height/view.h;
+    ctx.setTransform(sx,0,0,sy,-view.x*sx,-view.y*sy);
+    ctx.drawImage(plates.background,view.x,view.y,view.w,view.h,view.x,view.y,view.w,view.h);
+    if(!opacity) return;
     ctx.save();
     ctx.globalAlpha=opacity;
     ctx.translate(1084-384*p,515-49*p);
@@ -168,15 +300,13 @@
     const theta=-p*13.8;
     spinWheel(ctx,plates.car,wheelFront,theta);
     spinWheel(ctx,plates.car,wheelRear,theta);
-    if((key==='blocked' && t>.37 && t<.79) || (key==='hold' && t>.32)) {
+    if(brake>0) {
       ctx.save();
-      const gain=key==='hold' ? Math.min(1,(t-.32)/.10) : Math.min(1,(t-.37)/.08,(.79-t)/.10);
       ctx.beginPath();ctx.rect(580,144,111,19);ctx.rect(808,151,46,16);ctx.clip();
-      ctx.filter='brightness('+(1+.50*gain)+') saturate('+(1+.36*gain)+')';
+      ctx.filter='brightness('+(1+.50*brake)+') saturate('+(1+.36*brake)+')';
       ctx.drawImage(plates.car,0,0);ctx.restore();
     }
     ctx.restore();
-    return p;
   }
 
   // Three feature stages reuse these same immutable compositing plates.
@@ -194,30 +324,44 @@
 
   function mount(frame, options={}) {
     if(controllers.has(frame)) return controllers.get(frame);
-    const canvas=makeCanvas(width,height);
-    canvas.className='object-motion-film';
-    canvas.setAttribute('aria-hidden','true');
-    const ctx=canvas.getContext('2d',{alpha:false});
-    if(!ctx) return null;
+    const comparison=options.comparison ? buildComparison(checkpoint=>{
+      const t=[0,comparisons[key].keyMoment,1][checkpoint];
+      cancel();render(t,checkpoint);frame.dataset.objectMotion='still';
+    }) : null;
+    if(options.comparison && !comparison) return null;
+    const allowed=comparison?comparisons:motions;
+    const canvas=comparison?null:makeCanvas(width,height);
+    if(canvas) {canvas.className='object-motion-film';canvas.setAttribute('aria-hidden','true');}
+    const ctx=canvas?.getContext('2d',{alpha:false});
+    if(!ctx && !comparison) return null;
     const quietQuery=window.matchMedia('(prefers-reduced-motion: reduce)');
     const network=window.navigator.connection;
     const quiet=()=>document.hidden || quietQuery.matches || network?.saveData ||
       document.documentElement.classList.contains('pause-motion') ||
       document.documentElement.classList.contains('quiet-motion');
-    let key=Object.hasOwn(motions,options.initial)?options.initial:'a';
+    let key=Object.hasOwn(allowed,options.initial)?options.initial:comparison?'predict':'a';
     let plates, raf=0, destroyed=false, visible=true;
-    const render=t=>{
+    const render=(t,checkpoint=null)=>{
       if(!plates) return;
-      const position=paint(ctx,canvas,plates,key,t);
-      frame.dataset.objectPosition=position.toFixed(3);
-      frame.dataset.objectVisible=String(visibility(key,position)>0);
+      if(comparison) {
+        const sample=comparison.draw(plates,key,t,checkpoint);
+        frame.dataset.clientPosition=sample.client.toFixed(3);
+        frame.dataset.serverPosition=sample.server.toFixed(3);
+        frame.dataset.comparePhase=sample.phase[1];
+        frame.dataset.objectPosition=frame.dataset.clientPosition;
+        frame.dataset.objectVisible='true';
+      } else {
+        const position=paint(ctx,canvas,plates,key,t);
+        frame.dataset.objectPosition=position.toFixed(3);
+        frame.dataset.objectVisible=String(visibility(key,position)>0);
+      }
       frame.dataset.objectState=key;
     };
     function cancel() {
       cancelAnimationFrame(raf);raf=0;
     }
     function settle() {
-      cancel();render(1);frame.dataset.objectMotion='still';
+      cancel();render(comparison?comparisons[key].keyMoment:1,comparison?1:2);frame.dataset.objectMotion='still';
     }
     function inViewport() {
       const box=frame.getBoundingClientRect();
@@ -225,17 +369,18 @@
         box.right>0 && box.left<window.innerWidth);
     }
     function play(next=key, animate=true) {
-      if(destroyed || !Object.hasOwn(motions,next)) return;
+      if(destroyed || !Object.hasOwn(allowed,next)) return;
       key=next;cancel();
       if(!plates || !animate || quiet() || !inViewport()) {settle();return;}
       visible=true;
       const start=performance.now();
       frame.dataset.objectMotion='playing';render(0);
       function tick(now) {
-        const t=Math.min(1,(now-start)/motions[key].duration);
-        render(t);
-        if(t<1 && visible && !quiet()) raf=requestAnimationFrame(tick);
-        else settle();
+        if(!visible || quiet()) {settle();return;}
+        const t=Math.min(1,(now-start)/allowed[key].duration);
+        render(t,t===1?2:null);
+        if(t<1) raf=requestAnimationFrame(tick);
+        else {raf=0;frame.dataset.objectMotion='still';}
       }
       raf=requestAnimationFrame(tick);
     }
@@ -251,12 +396,15 @@
     const ready=loadPlates(options.source || sourceUrl,options.patch || patchUrl)
       .then(prepared=>{
         if(destroyed) return false;
-        plates=prepared;frame.append(canvas);settle();return true;
+        plates=prepared;
+        frame.append(comparison?comparison.root:canvas);
+        if(comparison) frame.classList.add('has-movement-comparison');
+        settle();return true;
       }).catch(()=>false);
     const controller={
       ready,play,settle,
       seek(next,t) {
-        if(!Object.hasOwn(motions,next) || !Number.isFinite(t)) return;
+        if(!Object.hasOwn(allowed,next) || !Number.isFinite(t)) return;
         cancel();key=next;render(Math.max(0,Math.min(1,t)));frame.dataset.objectMotion='still';
       },
       destroy() {
@@ -264,7 +412,9 @@
         document.removeEventListener('visibilitychange',onQuiet);
         quietQuery.removeEventListener?.('change',onQuiet);
         network?.removeEventListener?.('change',onQuiet);
-        canvas.remove();controllers.delete(frame);
+        (comparison?comparison.root:canvas).remove();
+        if(comparison) frame.classList.remove('has-movement-comparison');
+        controllers.delete(frame);
       }
     };
     controllers.set(frame,controller);return controller;

@@ -38,6 +38,7 @@ class DeploymentTest(unittest.TestCase):
                                          '<link rel="stylesheet" href="./scene-motion.css">'
                                          '<script src="./scene-motion.js"></script>'
                                          '<script src="./object-motion/region-car.js"></script>'
+                                         '<link rel="stylesheet" href="./object-motion/movement-compare.css">'
                                          '<script src="./object-motion/plaza-people.js"></script>')
         (site / 'check.mjs').write_text("import test from 'node:test'; test('valid',()=>{});\n")
         (site / 'README.md').write_text('must not be published')
@@ -175,6 +176,28 @@ class DeploymentTest(unittest.TestCase):
                                          '<script src="./showcase.js"></script>'
                                          '<script src="./scene-motion.js"></script>')
         (prior / 'release.json').write_text(json.dumps({'commit': '2' * 40}))
+        manifest = json.loads((active / 'release.json').read_text())
+        manifest['previous'] = prior.name
+        (active / 'release.json').write_text(json.dumps(manifest))
+        deployment.deploy(self.config, rollback=True)
+        self.assertEqual((self.root / 'current').resolve(), prior)
+
+    def test_comparison_style_is_required_but_prior_object_release_can_roll_back(self):
+        deployment.deploy(self.config)
+        active = (self.root / 'current').resolve()
+        style = self.source / 'website' / 'object-motion' / 'movement-compare.css'
+        style.unlink()
+        self.commit()
+        with self.assertRaises(RuntimeError):
+            deployment.deploy(self.config)
+        self.assertEqual((self.root / 'current').resolve(), active)
+        prior = self.root / 'releases' / 'retained-single-pane-objects'
+        shutil.copytree(active, prior)
+        (prior / 'object-motion' / 'movement-compare.css').unlink()
+        (prior / 'index.html').write_text('<!doctype html><title>Prior object</title>'
+                                         '<script src="./showcase.js"></script>'
+                                         '<script src="./object-motion/region-car.js"></script>')
+        (prior / 'release.json').write_text(json.dumps({'commit': '3' * 40}))
         manifest = json.loads((active / 'release.json').read_text())
         manifest['previous'] = prior.name
         (active / 'release.json').write_text(json.dumps(manifest))

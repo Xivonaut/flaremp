@@ -1,0 +1,76 @@
+/* Both camera windows have the same fixed crop and physical pixel scale. */
+.scene-frame.has-movement-comparison,
+.has-movement-comparison {
+  display:block;
+  height:auto;
+  min-height:0;
+  aspect-ratio:auto;
+  overflow:visible;
+  background:transparent;
+  container-type:inline-size;
+}
+.has-movement-comparison > img,
+.has-movement-comparison > .image-label {display:none}
+.movement-comparison {color:#fff5e8}
+.movement-comparison-panes {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px;
+}
+.movement-comparison-pane {display:block;position:static;margin:0;min-width:0}
+.movement-comparison-label {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:3px 8px;
+  min-height:31px;
+  padding:0 0 5px;
+  background:none;
+  line-height:1.28;
+  position:static;
+  color:inherit;
+}
+.movement-comparison-title {font-size:15px;letter-spacing:0;font-weight:700}
+.movement-comparison-state {font-size:13px;font-weight:500;color:#ffaf8a}
+.movement-comparison-picture {
+  display:block;
+  position:static;
+  width:100%;
+  height:auto;
+  aspect-ratio:3/1;
+  background:#131a1f;
+}
+.movement-comparison-phase {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:4px 12px;
+  margin:12px 0 6px;
+  line-height:1.4;
+  color:#fff5e8;
+}
+.movement-phase-name {font-size:16px}
+.movement-phase-detail {font-size:14px;color:#d9d7d2}
+.movement-comparison-checkpoints {display:flex;gap:4px;flex-wrap:wrap}
+.movement-comparison-checkpoint {
+  min-height:44px;
+  padding:5px 10px;
+  border:0;
+  border-bottom:2px solid #53606a;
+  border-radius:0;
+  background:transparent;
+  color:#fff5e8;
+  font:inherit;
+  font-size:14px;
+  cursor:pointer;
+}
+.movement-comparison-checkpoint[aria-pressed="true"] {border-bottom-color:#ffaf8a;color:#ffaf8a}
+.movement-comparison-checkpoint:focus-visible {outline:2px solid #ffaf8a;outline-offset:2px}
+@container(max-width:659px) {
+  .movement-comparison-panes {grid-template-columns:minmax(0,1fr);gap:10px}
+  .movement-comparison-label {min-height:0}
+}
+@media(max-width:659px) {
+  .movement-comparison-panes {grid-template-columns:minmax(0,1fr);gap:10px}
+}

@@ -5,8 +5,9 @@
 The public FLAREMP experience now has six chapters: Signal hero, Community,
 Creator blueprint, one five-topic feature stage, Development access and FAQ.
 `index.html` loads `showcase.css`, Astra's two `object-motion/` controllers,
-`status-summary.js` and `showcase.js`. The photographed coupe moves inside the
-fixed street plate for region, movement and near/wide relevance choices. A
+`status-summary.js` and `showcase.js`. Region and near/wide relevance animate the original coupe in the fixed street
+plate. Movement compares independent Client display and Server accepted views
+of the same fixed crop, with external phases and three manual checkpoints. A
 group example now uses three quiet still views; the rejected walking clip is
 not loaded by the public page. SDK remains
 a static concept with concise technical text. The rejected SVG markers,
@@ -1395,3 +1396,22 @@ Hero, public-source copy, seven operator facts, saved status and vehicle motion
 are unchanged. Comparison-based movement work remains a separate pending proof.
 Validation: JavaScript syntax and all 193 web tests passed, including three
 observable still choices, quiet modes and no walking-video requests.
+
+
+## Comparative Movement proof · 2026-12-01
+
+The approved Astra module now enables comparison mode only for Movement.
+Client display and Server accepted have identical fixed photographic crops,
+independent positions and explicit causal phases. Start, Key moment and Result
+are manually reachable. Normal playback leaves Result visible; Pause, Reduced
+Motion, Save Data and settle deliberately choose Key moment so the difference
+remains legible. Region and near/wide motion retain their single-view behavior.
+World stays on the three still views from the rejected-walk removal patch.
+
+Validation: 194 web tests, seven deployment tests and native Canvas execution
+of the actual inline offline bundle passed. All five diagnostic comparisons
+have different client/server positions with a pixel-stable upper background;
+Result agrees for prediction/correction/smoothing and preserves the intended
+lag or held client for interpolation/missing update. The new comparison CSS is
+required for new deployments and conditionally checked over HTTP; prior object
+releases without it remain rollback targets. No new artwork or game data.

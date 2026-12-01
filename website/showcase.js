@@ -5,7 +5,7 @@ const FlareShowcase=(()=>{
   const assets={street:'urban-street-v2.webp',aerial:'urban-aerial-v2.webp',plaza:'urban-plaza-v2.webp',creator:'urban-creator-v2.webp',patch:'object-motion/coupe-clean-patch.webp',worldArrival:'object-motion/plaza-arrival.webp',worldQuiet:'object-motion/plaza-quiet.webp'};
   const imageURL=asset=>asset.startsWith('data:')?asset:'./'+asset;
   const captions={
-    sync:{predict:'Start moving · the original coupe moves forward as a presentation estimates motion. Illustrative local concept, not gameplay.',reconcile:'Server correction · the car advances, then its displayed position returns to the accepted state. Illustrative local presentation.',smooth:'Small correction · the displayed car eases toward a corrected position. The world state remains server-owned.',interpolate:'Other players · the original coupe moves continuously between accepted positions. Illustrative presentation, not measured network latency.',hold:'Missing update · the car reaches the last accepted position and holds. No further movement is inferred.'},
+    sync:{predict:'Prediction · compare local movement on the left with the last accepted server position on the right. Illustrative local concept.',reconcile:'Server correction · the client overshoots, then snaps back to the shorter move accepted by the server.',smooth:'Small correction · the server keeps its accepted position while the client eases a small display offset away.',interpolate:'Other players · the server advances in snapshots; the client draws the motion between accepted positions.',hold:'Missing update · the client holds its last received position while the server continues. No client extrapolation.'},
     mesh:{a:'At the harbor · the coupe is in the first part of the street. Region A owns the state in this planned handover concept.',prepare:'Approaching a region · the car approaches the crossing; Region A keeps authority while the next region prepares. Planned handover.',blocked:'Interrupted handover · the car brakes and rolls back before the crossing. Region A keeps authority. Planned concept, not a live transfer.',b:'After handover · the car crosses the intersection. Region B alone would own the accepted state after a validated cutover. Planned concept.'},
     dimension:{a:'Public square · the original plaza suggests a shared community gathering. Dimension-based visibility is a local foundation.',b:'Private event · a still view of the gathering by the food truck. Separate event contexts and membership are planned.',planned:'Event setup · preparing and closing a community space is planned. An automatic instance manager is not available.'},
     sdk:{preflight:'Package checks · exact versions and permissions can be checked in local test data. A valid plan does not activate a package.',lifecycle:'Local trial · fixed start, tick and stop operations are tested with original local fixtures. This is not a public script engine.',runtime:'Public plugins · a public TypeScript runtime and third-party activation remain planned. The photographed workspace is a creator concept.'}
@@ -53,7 +53,7 @@ if(typeof document!=='undefined')(()=>{
       if(!visibleFrame(frame))return;
       const module=window.FlareObjectMotion;if(!module)return;
       const assets=FlareShowcase.objectAssets();
-      const controller=module.mount(frame,{...assets,initial:state});
+      const controller=module.mount(frame,{...assets,initial:state,comparison:name==='sync'});
       if(!controller)return;
       record={controller,version:0,ready:false};objectScenes.set(name,record);
       controller.ready.then(ok=>{record.ready=ok;});
@@ -73,7 +73,7 @@ if(typeof document!=='undefined')(()=>{
       const visible=visibleFrame(frame);
       if(animate&&!visible)pendingScenes.add(name);else pendingScenes.delete(name);
       showObject(name,animate&&visible);
-      if(animate){const duration=4100;featureBusyUntil=Date.now()+duration;refreshMedia();window.clearTimeout(interactionTimer);interactionTimer=window.setTimeout(refreshMedia,duration);}
+      if(animate){const duration=name==='sync'?5100:4100;featureBusyUntil=Date.now()+duration;refreshMedia();window.clearTimeout(interactionTimer);interactionTimer=window.setTimeout(refreshMedia,duration);}
     }
   }
   const choice={range:'near',sync:'predict',mesh:'a',dimension:'a',sdk:'preflight',life:'civic'};

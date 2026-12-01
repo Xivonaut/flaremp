@@ -74,7 +74,7 @@ test('public scenes use the original street object, remove district/camera contr
 });
 test('the actual object module reuses raster plates and yields distinct object states on a fixed background',async()=>{
   const ui=simulate();await flush();ui.drain();
-  for(const [kind,states]of Object.entries(cases)){const frame=await select(ui,kind),controller=ui.window.FlareObjectMotion.mount(frame);await controller.ready;
+  for(const [kind,states]of Object.entries(cases).filter(([kind])=>kind!=='sync')){const frame=await select(ui,kind),controller=ui.window.FlareObjectMotion.mount(frame);await controller.ready;
     for(const key of states){controller.seek(key,0);const start=frame.dataset.objectPosition;controller.seek(key,1);assert.equal(frame.dataset.objectState,key);assert.equal(frame.dataset.objectPosition,endpoints[key]);assert.notEqual(start,endpoints[key]);assert.equal(frame.dataset.objectVisible,key==='near'?'false':'true');}
     const canvas=frame.querySelector('canvas');assert.ok(canvas);assert.ok(canvas.context.setTransforms.every(a=>a.join(',')==='1,0,0,1,0,0'));assert.equal(frame.style.transform,undefined);assert.equal(frame.querySelectorAll('img').length,1);
   }
@@ -83,6 +83,17 @@ test('the actual object module reuses raster plates and yields distinct object s
   controller.seek('reconcile',.64);const advanced=+frame.dataset.objectPosition;controller.seek('reconcile',.651);assert.ok(+frame.dataset.objectPosition<advanced-.3);
   controller.seek('hold',.55);const held=frame.dataset.objectPosition;controller.seek('hold',.95);assert.equal(frame.dataset.objectPosition,held);
 });
+test('Movement compares independent client/server positions, distinct causal phases and accessible checkpoints',async()=>{
+  const ui=simulate(),frame=await select(ui,'sync'),controller=ui.window.FlareObjectMotion.mount(frame);await controller.ready;
+  assert.ok(frame.classes.has('has-movement-comparison'));assert.equal(frame.querySelectorAll('canvas').length,2);
+  assert.deepEqual(frame.querySelectorAll('.movement-comparison-title').map(n=>n.textContent),['Client display','Server accepted']);
+  const checks=frame.querySelectorAll('.movement-comparison-checkpoint');assert.deepEqual(checks.map(b=>b.textContent),['Start','Key moment','Result']);
+  const phases={predict:'Prediction leads',reconcile:'Estimate rejected',smooth:'Small offset',interpolate:'Between A and B',hold:'Delivery interrupted'};
+  for(const key of cases.sync){ui.click('sync',key);checks[1].fire('click');assert.equal(frame.dataset.comparePhase,phases[key]);assert.notEqual(frame.dataset.clientPosition,frame.dataset.serverPosition);assert.equal(checks[1].attrs['aria-pressed'],'true');checks[0].fire('click');assert.equal(frame.dataset.clientPosition,frame.dataset.serverPosition);checks[2].fire('click');if(['predict','reconcile','smooth'].includes(key))assert.equal(frame.dataset.clientPosition,frame.dataset.serverPosition);else assert.ok(+frame.dataset.clientPosition<+frame.dataset.serverPosition);}
+  controller.seek('reconcile',.64);const overshoot=+frame.dataset.clientPosition;controller.seek('reconcile',.647);assert.ok(overshoot-Number(frame.dataset.clientPosition)>.6);assert.equal(frame.dataset.clientPosition,frame.dataset.serverPosition);
+  controller.seek('hold',.58);const held=frame.dataset.clientPosition,server=+frame.dataset.serverPosition;controller.seek('hold',1);assert.equal(frame.dataset.clientPosition,held);assert.ok(+frame.dataset.serverPosition>server);
+  for(const options of [{reduced:true},{saveData:true}]){const quiet=simulate(options),f=await select(quiet,'sync');quiet.click('sync','hold');assert.equal(f.dataset.objectMotion,'still');assert.equal(f.dataset.comparePhase,'Delivery interrupted');assert.notEqual(f.dataset.clientPosition,f.dataset.serverPosition);const buttons=f.querySelectorAll('.movement-comparison-checkpoint');buttons[2].fire('click');assert.equal(f.dataset.comparePhase,'Still waiting');}
+});
 test('same-click replay cancels previous work and region controls keep one planned owner',async()=>{
   const ui=simulate(),frame=await select(ui,'mesh');ui.drain();
   for(const key of cases.mesh){ui.click('mesh',key);assert.equal(frame.dataset.objectOwner,key==='b'?'b':'a');assert.equal(frame.dataset.objectMotion,'playing');ui.drain();assert.equal(frame.dataset.objectPosition,endpoints[key]);ui.click('mesh',key);assert.equal(frame.dataset.objectMotion,'playing');assert.notEqual(frame.dataset.objectPosition,endpoints[key]);const before=ui.cancelledFrames.size;ui.click('mesh',key);assert.ok(ui.cancelledFrames.size>before);ui.drain();}
@@ -90,7 +101,7 @@ test('same-click replay cancels previous work and region controls keep one plann
 });
 test('actual controls select object states while paused/reduced, leaving the planned SDK honest and static',async()=>{
   for(const reduced of [false,true]){const ui=simulate({reduced});if(!reduced)ui.get('#motion-toggle').fire('click');await flush();
-    for(const [attr,kind]of [['sync','sync'],['mesh','mesh'],['interest','streaming']]){const frame=await select(ui,kind);for(const key of cases[kind]){ui.click(attr,key);assert.equal(frame.dataset.objectState,key);assert.equal(frame.dataset.objectPosition,endpoints[key]);assert.equal(frame.dataset.objectMotion,'still');assert.equal(ui.buttons.filter(b=>b.getAttribute('data-'+attr)!==undefined&&b.attrs['aria-pressed']==='true').length,1);}}
+    for(const [attr,kind]of [['sync','sync'],['mesh','mesh'],['interest','streaming']]){const frame=await select(ui,kind);for(const key of cases[kind]){ui.click(attr,key);assert.equal(frame.dataset.objectState,key);if(kind==='sync'){assert.notEqual(frame.dataset.clientPosition,frame.dataset.serverPosition);assert.ok(frame.dataset.comparePhase);}else assert.equal(frame.dataset.objectPosition,endpoints[key]);assert.equal(frame.dataset.objectMotion,'still');assert.equal(ui.buttons.filter(b=>b.getAttribute('data-'+attr)!==undefined&&b.attrs['aria-pressed']==='true').length,1);}}
     assert.match(ui.get('#interest-caption').textContent,/remains visible farther/);
     for(const name of ['world','sdk']){const frame=await select(ui,name);assert.equal(frame.querySelector('canvas'),null)}
     ui.click('sdk','runtime');assert.match(ui.get('#sdk-caption').textContent,/remain planned/);
@@ -130,6 +141,7 @@ test('portable object motion executes inline with embedded source/repair images 
   assert.ok(ui.images.length>=2);assert.ok(ui.images.every(i=>i.src.startsWith('data:image/webp;base64,')));assert.ok(ui.get('#interest-demo').querySelector('canvas'));
   ui.click('interest','wide');ui.drain();assert.equal(ui.get('#interest-demo').dataset.objectVisible,'true');
   await select(ui,'world');ui.click('dimension','b');await flush();assert.equal(ui.videos.length,0);assert.match(ui.get('#dimension-demo').querySelector('img').src,/^data:image\/webp;base64,/);assert.doesNotMatch(inline,/FlarePeopleMotion|plaza-walk\.mp4/);
+  const compared=await select(ui,'sync');ui.click('sync','hold');const moments=compared.querySelectorAll('.movement-comparison-checkpoint');moments[1].fire('click');assert.notEqual(compared.dataset.clientPosition,compared.dataset.serverPosition);assert.equal(compared.dataset.comparePhase,'Delivery interrupted');
   ui.click('life','home');assert.match(ui.get('[data-life-scene] img').src,/^data:image\/webp;base64,/);
   const schema=[...html.matchAll(/<script type="application\/ld\+json">\s*([\s\S]*?)<\/script>/g)].map(m=>JSON.parse(m[1])).find(s=>s['@type']==='FAQPage');const details=[...html.slice(html.indexOf('class="faq-list"')).matchAll(/<details><summary>(.*?)<\/summary><p>(.*?)<\/p><\/details>/g)];assert.equal(details.length,5);assert.deepEqual(schema.mainEntity.map(q=>[q.name,q.acceptedAnswer.text]),details.map(m=>[m[1],m[2]]));
   assert.throws(()=>makePreview({html,css:{},script:'',snapshot,objectMotionScript:'</script>'}),/Unsafe/);
