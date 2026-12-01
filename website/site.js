@@ -18,7 +18,7 @@ if(signalStage&&signalControls){
       for(const button of views)button.setAttribute('aria-pressed',String(button.dataset.signalView===view));
     };
     for(const button of views)button.addEventListener('click',()=>selectView(button.dataset.signalView));
-    selectView('cinematic');signalControls.dataset.ready='true';
+    selectView(signalStage.dataset.view==='reading'?'reading':'cinematic');signalControls.dataset.ready='true';
   }
 }
 // Pause only decorative CSS animations outside a generous viewport margin.
@@ -267,9 +267,9 @@ if(replayStage){
 }
 const dimensionButtons=[...document.querySelectorAll('[data-dimension]')];
 const lifeStory=document.querySelector('#reallife-story');
-if(lifeStory){const lifeButtons=[...document.querySelectorAll('button[data-life]')],lifeCaptions={work:'Planned concept: an imagined character moves between housing and commerce. Jobs, qualifications, companies and trade are proposed modules, not implemented gameplay.',civic:'Planned concept: an imagined resident visits a civic district. Government, elections, laws, treasury and taxation are proposed modules, not implemented gameplay.',home:'Planned concept: an imagined resident returns home as weather changes. Real estate, dynamic weather and persistent world state are proposed requirements, not implemented gameplay.'};for(const button of lifeButtons)button.addEventListener('click',()=>{const key=button.dataset.life;if(!Object.hasOwn(lifeCaptions,key))return;lifeStory.dataset.life=key;for(const candidate of lifeButtons)candidate.setAttribute('aria-pressed',String(candidate===button));document.querySelector('#life-caption').textContent=lifeCaptions[key]})}
+if(lifeStory){const lifeButtons=[...document.querySelectorAll('button[data-life]')],lifeCaptions={work:'Planned concept: an imagined character moves between housing and commerce. Jobs, qualifications, companies and trade are proposed modules, not implemented gameplay.',civic:'Planned concept: an imagined resident visits a civic district. Government, elections, laws, treasury and taxation are proposed modules, not implemented gameplay.',home:'Planned concept: an imagined resident returns home as weather changes. Real estate, dynamic weather and persistent world state are proposed requirements, not implemented gameplay.'};for(const button of lifeButtons)button.addEventListener('click',()=>{const key=button.dataset.life;if(!Object.hasOwn(lifeCaptions,key))return;lifeStory.dataset.life=key;for(const candidate of lifeButtons)candidate.setAttribute('aria-pressed',String(candidate===button));document.querySelector('#life-caption').textContent=button.dataset.explanation||lifeCaptions[key]})}
 const dimensionCaptions={a:'Local visibility concept: Dimension A highlighted (round markers). Entities in B are excluded from A; separate instance lifecycle remains planned. The shared city geometry is illustrative, not entity or performance data.',b:'Local visibility concept: Dimension B highlighted (diamond markers). Entities in A are excluded from B; separate instance lifecycle remains planned. The shared city geometry is illustrative, not entity or performance data.',planned:'Planned concept only: provisioning a separate world context, assigning scoped membership and retiring it safely illustrate a possible future lifecycle. The roadmap does not claim a functioning instance manager, lifecycle API or game integration. Local dimension filtering is distinct from instance creation.'};
-for(const button of dimensionButtons){button.addEventListener('click',()=>{const selected=button.dataset.dimension;if(!Object.hasOwn(dimensionCaptions,selected))return;dimension.dataset.active=selected;for(const candidate of dimensionButtons)candidate.setAttribute('aria-pressed',String(candidate===button));document.querySelector('#dimension-caption').textContent=dimensionCaptions[selected];})}
+for(const button of dimensionButtons){button.addEventListener('click',()=>{const selected=button.dataset.dimension;if(!Object.hasOwn(dimensionCaptions,selected))return;dimension.dataset.active=selected;for(const candidate of dimensionButtons)candidate.setAttribute('aria-pressed',String(candidate===button));document.querySelector('#dimension-caption').textContent=button.dataset.explanation||dimensionCaptions[selected];})}
 const interest=document.querySelector('#interest-demo');
 const interestButtons=[...document.querySelectorAll('[data-interest]')];
 const positionButtons=[...document.querySelectorAll('button[data-position]')];
@@ -279,7 +279,7 @@ function updateInterest(){
   interest.dataset.range=selectedRange;interest.dataset.position=selectedPosition;
   for(const b of interestButtons)b.setAttribute('aria-pressed',String(b.dataset.interest===selectedRange));
   for(const b of positionButtons)b.setAttribute('aria-pressed',String(b.dataset.position===selectedPosition));
-  const p=positions[selectedPosition],count=p[selectedRange];document.querySelector('#interest-caption').textContent=p.label+' · Illustration: '+count+' of 8 entities highlighted. Not a measured game or network result.';
+  const p=positions[selectedPosition],count=p[selectedRange];document.querySelector('#interest-caption').textContent=interest.dataset.context==='practical'?p.label+': '+count+' nearby objects are relevant in this example. Change the area or district to see the selection update. Not live gameplay.':p.label+' · Illustration: '+count+' of 8 entities highlighted. Not a measured game or network result.';
   const scope=document.querySelector('#interest-scope'),inView=document.querySelector('#interest-scope-in'),outside=document.querySelector('#interest-scope-out');
   if(scope&&inView&&outside){scope.dataset.relevant=String(count);inView.textContent=String(count);outside.textContent=String(8-count)}
 }
@@ -287,7 +287,7 @@ for(const button of interestButtons)button.addEventListener('click',()=>{selecte
 for(const button of positionButtons)button.addEventListener('click',()=>{selectedPosition=button.dataset.position;updateInterest()});
 function conceptToggle(selector,attr,target,captionId,descriptions){
   const scene=document.querySelector(target),buttons=[...document.querySelectorAll(selector)];
-  for(const b of buttons)b.addEventListener('click',()=>{const key=b.dataset[attr];if(!Object.prototype.hasOwnProperty.call(descriptions,key))return;scene.dataset[attr==='sync'?'step':attr==='sdk'?'phase':'owner']=key;for(const candidate of buttons)candidate.setAttribute('aria-pressed',String(candidate===b));document.querySelector(captionId).textContent=descriptions[key]});
+  for(const b of buttons)b.addEventListener('click',()=>{const key=b.dataset[attr];if(!Object.prototype.hasOwnProperty.call(descriptions,key))return;scene.dataset[attr==='sync'?'step':attr==='sdk'?'phase':'owner']=key;for(const candidate of buttons)candidate.setAttribute('aria-pressed',String(candidate===b));document.querySelector(captionId).textContent=b.dataset.explanation||descriptions[key]});
 }
 conceptToggle('[data-sync]','sync','#sync-demo','#sync-caption',{
   predict:'Prediction: the local presentation estimates movement before the next authoritative state arrives. The example positions and animation are illustrative.',
@@ -304,7 +304,7 @@ const meshStates={
   blocked:{owner:'a',caption:'Planned concept: an interruption before cutover must not grant shard B authority. Shard A remains the only writer in this illustrative scenario; recovery and interrupted-transition tests are pending. No live mesh is implemented.'},
   b:{owner:'b',caption:'Planned concept: after a successful validated cutover, shard B alone would be authoritative and A would be on standby. No live mesh is implemented.'}
 };
-for(const button of meshButtons)button.addEventListener('click',()=>{const phase=button.dataset.mesh;if(!Object.hasOwn(meshStates,phase))return;const state=meshStates[phase];meshScene.dataset.phase=phase;meshScene.dataset.owner=state.owner;meshButtons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)));document.querySelector('#mesh-caption').textContent=state.caption;});
+for(const button of meshButtons)button.addEventListener('click',()=>{const phase=button.dataset.mesh;if(!Object.hasOwn(meshStates,phase))return;const state=meshStates[phase];meshScene.dataset.phase=phase;meshScene.dataset.owner=state.owner;meshButtons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)));document.querySelector('#mesh-caption').textContent=button.dataset.explanation||state.caption;});
 conceptToggle('[data-sdk]','sdk','#sdk-demo','#sdk-caption',{
   preflight:'Implemented locally: internal TypeScript authoring can generate bounded data-only records; metadata, exact pins and permissions are checked before a plan is returned. Nothing is executed or activated.',
   lifecycle:'Implemented local fixture: start, tick and stop stages use fixed operations, bounded logical work and staged state. This is not a general script engine or public host activation.',

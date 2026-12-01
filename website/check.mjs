@@ -133,6 +133,17 @@ function simulate({failure=false,reduced=false,data=snapshot,embedded,showcase=f
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
+test('visitor examples keep selected states and readable explanations in sync across feature controls',async()=>{
+  const ui=simulate({showcase:true});await flush();
+  for(const [attr,buttons,target,stateAttr,caption] of [['sync',ui.syncs,'sync-demo','step','sync-caption'],['mesh',ui.meshes,'mesh-demo','phase','mesh-caption'],['dimension',ui.buttons,'dimension-demo','active','dimension-caption'],['sdk',ui.sdks,'sdk-demo','phase','sdk-caption'],['life',ui.lifeButtons,'reallife-story','life','life-caption']]){
+    for(const button of buttons){
+      const source=showcaseHtml.match(new RegExp('<button[^>]+data-'+attr+'="'+button.dataset[attr]+'"[^>]+data-explanation="([^"]+)"'));
+      assert.ok(source,'missing accessible explanation for '+attr+'/'+button.dataset[attr]);button.dataset.explanation=source[1];button.events.click();
+      assert.equal(ui.ids['#'+target].dataset[stateAttr],button.dataset[attr]);assert.equal(ui.ids['#'+caption].textContent,source[1]);assert.equal(buttons.filter(b=>b.attrs['aria-pressed']==='true').length,1);
+    }
+  }
+  ui.ids['#interest-demo'].dataset.context='practical';ui.interests[1].events.click();ui.positions[1].events.click();assert.match(ui.ids['#interest-caption'].textContent,/West district: 3 nearby objects/);assert.match(ui.ids['#interest-caption'].textContent,/Not live gameplay/);
+});
 test('showcase keeps the five interactive chapters but separates the detailed roadmap',async()=>{
   const ids=[...showcaseHtml.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(ids.length,new Set(ids).size);
   for(const id of ['tech-streaming','tech-sync','tech-mesh','tech-world','tech-sdk','platform-client','platform-server','platform-creator','reallife-story','creator-blueprint','showcase-status','progress'])assert.ok(ids.includes(id),id);
@@ -1512,12 +1523,11 @@ test('cinematic reel adds noninteractive chapter progress and preserves mobile c
   assert.match(css,/@keyframes signal-copy-arrive\{from\{transform:translateY\(14px\) scale\(\.97\)\}to\{transform:none\}\}/);
 });
 
-test('cinematic reader controls select a static chapter stack independently',()=>{
-  for(const page of [html,showcaseHtml]){
+test('reader controls preserve each pages default and select an independent chapter view',()=>{
+  for(const [page,initial] of [[html,'cinematic'],[showcaseHtml,'reading']]){
     assert.match(page,/id="signal-view-controls" role="group"/);
-    assert.match(page,/data-signal-view="cinematic" aria-controls="signal-stage" aria-pressed="true"/);
-    assert.match(page,/data-signal-view="reading" aria-controls="signal-stage" aria-pressed="false"/);
-    assert.match(page,/id="signal-stage" data-view="cinematic"/);
+    for(const view of ['cinematic','reading'])assert.match(page,new RegExp('data-signal-view="'+view+'" aria-controls="signal-stage" aria-pressed="'+String(initial===view)+'"'));
+    assert.match(page,new RegExp('id="signal-stage" data-view="'+initial+'"'));
   }
   const stage={dataset:{}},views=['cinematic','reading'].map(view=>({dataset:{signalView:view},attrs:{},events:{},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,v){this.events[k]=v}}));
   const controls={dataset:{},querySelectorAll:()=>views};
@@ -1529,6 +1539,7 @@ test('cinematic reader controls select a static chapter stack independently',()=
     assert.deepEqual(views.map(b=>b.attrs['aria-pressed']),i===0?['false','true']:['true','false']);
   }
   views[0].dataset.signalView='unknown';views[0].events.click();assert.equal(stage.dataset.view,'cinematic');
+  views[0].dataset.signalView='cinematic';stage.dataset.view='reading';runInNewContext(block,{document:{querySelector:s=>s==='#signal-stage'?stage:controls}});assert.equal(stage.dataset.view,'reading');assert.deepEqual(views.map(b=>b.attrs['aria-pressed']),['false','true']);
   assert.match(css,/\.signal-view-controls\{display:none\}/);
   assert.match(css,/\.signal-stage\[data-view="reading"\] \.signal-slide \*\{animation:none!important;transition:none!important\}/);
   assert.match(css,/\.signal-stage\[data-view="reading"\] \.signal-screen\{position:static;height:auto/);

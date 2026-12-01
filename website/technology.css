@@ -552,3 +552,95 @@ body :is(#main, #page-top, .motion-dock) button.control.control#motion-toggle-mo
   .chapter-build.chapter-film::after { background: linear-gradient(90deg, #11191ce6, #11191c15), linear-gradient(180deg, #11191cbf, transparent 70%), linear-gradient(0deg, #11191ca8, transparent 25%); }
 }
 
+/* Visitor features: plain-language points and grounded examples. */
+.showcase { background: #10191f; }
+.showcase .release-visual svg { display: none; }
+.showcase .practical-atlas { padding: 28px 0; border: 0; border-block: 1px solid #d5c7b52b; border-radius: 0; background: none; box-shadow: none; }
+.showcase .practical-atlas .atlas-grid { display: grid; grid-template-columns: 1fr; gap: 0; }
+.showcase .practical-atlas .atlas-card { display: grid; grid-template-columns: 160px minmax(0, .9fr) minmax(0, 1fr) 145px; grid-template-rows: auto; align-items: center; gap: 24px; padding: 24px 4px; min-height: 0; border: 0; border-top: 1px solid #d5c7b526; border-radius: 0; background: none; box-shadow: none; transform: none; }
+.showcase .practical-atlas .atlas-card strong { font-size: 22px; color: #f7eee2; }
+.showcase .practical-atlas .atlas-card > span { font-size: 16px; line-height: 1.6; color: #c6ccca; }
+.showcase .practical-atlas .atlas-card .point-link { font-size: 14px; color: #ffaf8a; text-decoration: underline; text-underline-offset: 5px; }
+.showcase .practical-atlas .atlas-card:hover { background: #d5c7b508; }
+.showcase .practical-atlas .atlas-card:focus-visible { outline: 2px solid #ffaf8a; outline-offset: 4px; }
+.showcase .feature-topic { display: block; color: #eab297; font-size: 14px; line-height: 1.5; font-weight: 650; letter-spacing: .03em; }
+.showcase .feature-points { display: grid; gap: 10px; list-style: disc; margin: 20px 0; padding-left: 20px; color: #d2d7d3; font-size: 16px; line-height: 1.65; }
+.showcase .feature-points li::marker { color: #d19b7c; }
+.showcase .feature-points li { padding-left: 4px; }
+.showcase #technology > .cards, .showcase #technology > .concept-studio { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: 32px; }
+.showcase #technology .feature-point { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, .88fr); gap: clamp(24px, 5vw, 72px); padding: 48px 0; margin: 0; min-height: 0; border: 0; border-top: 1px solid #d5c7b530; border-radius: 0; background: none; box-shadow: none; animation: none; transform: none; }
+.showcase #technology .feature-point::before, .showcase #technology .feature-point::after { display: none; }
+.showcase .feature-details { min-width: 0; }
+.showcase #technology .feature-point, .showcase #technology .feature-point * { animation: none !important; }
+.showcase .feature-details h3 { margin: 10px 0 18px; max-width: 580px; color: #f7eee2; font-size: clamp(28px, 3.2vw, 42px); line-height: 1.15; letter-spacing: -.035em; }
+.showcase .feature-details .feature-state { margin: 20px 0; padding: 8px 0 8px 14px; border-left: 2px solid #d19b7c; color: #c3ccc9; font-size: 14px; line-height: 1.6; }
+.showcase .feature-details .switcher { margin-top: 12px; }
+.showcase .feature-details .demo-caption, .showcase #dimension-caption, .showcase #sdk-caption { color: #bac6c2; font-size: 14px; line-height: 1.6; margin: 16px 0 0; }
+.showcase .feature-point > .viz { align-self: center; width: 100%; margin: 0; min-width: 0; border: 1px solid #d5c7b533; border-radius: 2px; box-shadow: none; transform: none; }
+.showcase .grounded-example { display: flex; flex-direction: column; justify-content: center; align-items: stretch; position: relative; gap: 18px; min-height: 290px; height: auto; padding: clamp(20px, 3vw, 36px); color: #eee8dd; background: #18272b; }
+.showcase .grounded-example::before, .showcase .grounded-example::after { display: none; }
+.showcase .example-label { display: block; color: #c3b4a1; font-size: 14px; line-height: 1.5; letter-spacing: .02em; }
+.showcase .scenario-state { display: none; }
+.showcase .scenario-state > strong { display: block; color: #f7eee2; font-size: clamp(23px, 2.5vw, 30px); line-height: 1.2; letter-spacing: -.02em; }
+.showcase .grounded-example .feature-points { margin-bottom: 0; }
+.showcase .grounded-example > small, .showcase .practical-summary small, .showcase .practical-blueprint > small { display: block; margin-top: auto; padding-top: 18px; border-top: 1px solid #d5c7b526; color: #aebdb6; font-size: 13px; line-height: 1.6; }
+.showcase .scenario-sync[data-step="predict"] .state-predict, .showcase .scenario-sync[data-step="reconcile"] .state-reconcile, .showcase .scenario-sync[data-step="smooth"] .state-smooth, .showcase .scenario-sync[data-step="interpolate"] .state-interpolate, .showcase .scenario-sync[data-step="hold"] .state-hold,
+.showcase .scenario-mesh[data-phase="a"] .state-a, .showcase .scenario-mesh[data-phase="prepare"] .state-prepare, .showcase .scenario-mesh[data-phase="blocked"] .state-blocked, .showcase .scenario-mesh[data-phase="b"] .state-b,
+.showcase .scenario-world[data-active="a"] .state-a, .showcase .scenario-world[data-active="b"] .state-b, .showcase .scenario-world[data-active="planned"] .state-planned,
+.showcase .scenario-sdk[data-phase="preflight"] .state-preflight, .showcase .scenario-sdk[data-phase="lifecycle"] .state-lifecycle, .showcase .scenario-sdk[data-phase="runtime"] .state-runtime { display: block; }
+.showcase .practical-map { background: #13262c; }
+.showcase .practical-map .scan-wave, .showcase .practical-map .stream-beam { display: none; }
+.showcase .practical-map svg { filter: saturate(.55); }
+.showcase .practical-map .map-key, .showcase .practical-map .viz-overlay { font-size: 12px; color: #e6e2d7; }
+.showcase .stream-scope-meter { max-width: 410px; padding: 12px 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.showcase .system-story { gap: 20px; }
+.showcase .system-panel { background: #131e24; border: 1px solid #d5c7b52b; border-radius: 2px; box-shadow: none; }
+.showcase .system-panel::before, .showcase .system-panel::after { display: none; }
+.showcase .practical-summary { height: auto; min-height: 220px; padding: 24px; border: 0; border-left: 1px solid #d5c7b52b; border-radius: 0; background: none; box-shadow: none; }
+.showcase .practical-summary::before, .showcase .practical-summary::after { display: none; }
+.showcase .signal-journey { margin-block: 40px; }
+.showcase #signal-stage[data-view="reading"] { min-height: 0; }
+.showcase #signal-stage[data-view="reading"] .signal-screen { position: static; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; height: auto; background: none; border: 0; overflow: visible; }
+.showcase #signal-stage[data-view="reading"] .signal-slide { display: block; min-height: 0; padding: 24px; border: 1px solid #d5c7b52b; border-radius: 2px; background: #131e24; }
+.showcase .signal-art.practical-step { display: none; }
+.showcase .signal-stage .signal-copy { max-width: none; padding: 0; }
+.showcase .signal-stage .signal-copy h4 { margin: 14px 0; font-size: clamp(24px, 2.5vw, 34px); line-height: 1.15; }
+.showcase .signal-stage .signal-copy em { color: #efb397; }
+.showcase .signal-stage .signal-copy p { font-size: 16px; line-height: 1.6; color: #cbd4ce; }
+.showcase .signal-stage .signal-copy .signal-tag, .showcase .signal-stage .signal-copy .signal-note { font-size: 13px; line-height: 1.6; color: #b7c1bc; }
+.showcase .creator-platform, .showcase .blueprint, .showcase .reallife-vision, .showcase .life-story, .showcase .release-card, .showcase .release-visual, .showcase .vision-feature { background: #131e24; border-color: #d5c7b52b; border-radius: 2px; box-shadow: none; }
+.showcase .creator-platform::before, .showcase .blueprint::before, .showcase .blueprint::after, .showcase .release-visual::before, .showcase .release-visual::after { display: none; }
+.showcase .creator-target { border: 0; border-top: 1px solid #d5c7b530; border-radius: 0; background: none; padding: 24px 0; }
+.showcase .creator-target .creator-example { margin: 0 0 20px; color: #d5ab90; font-size: 14px; line-height: 1.5; }
+.showcase .creator-target h4 { font-size: 26px; }
+.showcase .creator-chip, .showcase .creator-language, .showcase .ts-symbol { border-radius: 2px; background: none; box-shadow: none; border-color: #d5c7b540; color: #eee4d6; }
+.showcase .practical-blueprint { display: flex; flex-direction: column; justify-content: center; align-items: stretch; gap: 0; padding: 28px; min-height: 300px; border: 1px solid #d5c7b533; border-radius: 2px; background: #18272b; perspective: none; overflow: visible; }
+.showcase .practical-blueprint::before, .showcase .practical-blueprint::after { display: none; }
+.showcase .practical-blueprint .setup-line { display: flex; justify-content: space-between; gap: 20px; padding: 18px 0; border-bottom: 1px solid #d5c7b526; transition: opacity .2s ease; }
+.showcase .practical-blueprint .setup-line span { color: #b4c1bb; font-size: 14px; }
+.showcase .practical-blueprint .setup-line strong { color: #f7eee2; font-size: 18px; }
+.showcase .blueprint[data-inventory="off"] .practical-blueprint .blueprint-inventory, .showcase .blueprint[data-jobs="off"] .practical-blueprint .blueprint-jobs, .showcase .blueprint[data-hud="off"] .practical-blueprint .blueprint-hud { display: none; }
+.showcase .practical-life { min-height: 0; height: auto; padding: 28px; border: 1px solid #d5c7b52b; border-radius: 2px; background: #18272b; }
+.showcase .practical-life::before, .showcase .practical-life::after { display: none; }
+.showcase .life-example { display: none; }
+.showcase .life-example > strong { display: block; margin-top: 14px; color: #f7eee2; font-size: clamp(24px, 3vw, 34px); line-height: 1.2; }
+.showcase .life-story[data-life="work"] .life-work, .showcase .life-story[data-life="civic"] .life-civic, .showcase .life-story[data-life="home"] .life-home { display: block; }
+.showcase .vision-feature svg { display: none; }
+@media (max-width: 900px) {
+  .showcase .practical-atlas .atlas-card { grid-template-columns: 130px minmax(0, 1fr); gap: 10px 20px; }
+  .showcase .practical-atlas .atlas-card > span:nth-last-child(2) { grid-column: 2; }
+  .showcase .practical-atlas .atlas-card .point-link { grid-column: 2; }
+  .showcase #signal-stage[data-view="reading"] .signal-screen { grid-template-columns: 1fr; }
+  .showcase .practical-summary { border-left: 0; border-top: 1px solid #d5c7b52b; }
+}
+@media (max-width: 700px) {
+  .showcase #technology .feature-point { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 32px; }
+  .showcase .feature-point > .viz { min-height: 240px; }
+  .showcase .practical-atlas .atlas-card { grid-template-columns: minmax(0, 1fr); gap: 8px; padding-block: 22px; }
+  .showcase .practical-atlas .atlas-card > span:nth-last-child(2), .showcase .practical-atlas .atlas-card .point-link { grid-column: 1; }
+  .showcase .practical-atlas .atlas-card strong { font-size: 24px; }
+  .showcase .practical-blueprint .setup-line { flex-direction: column; gap: 4px; }
+  .showcase .creator-targets { grid-template-columns: minmax(0, 1fr); }
+}
+
+

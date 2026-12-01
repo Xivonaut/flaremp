@@ -1,5 +1,20 @@
 # FLAREMP Web Experience (private prototype)
 
+## Visitor presentation direction, 2026-12-01
+
+The user wants the features to stay interactive but become less futuristic and
+easier to understand. The visitor page now uses five benefit-led feature points,
+short lists and everyday examples: nearby people and objects, movement checks,
+region handover, a public square versus a private event, and creator packages.
+Flat example panels replace floating city layers, neon grids and orbital
+diagrams. The three-perspective overview defaults to the direct reading view;
+its animated view remains optional. Creator package selection shows a plain
+setup summary. All control state, planned/local boundaries, native navigation,
+pause behavior, logo, metadata and the three licensed maritime films are retained.
+Readable button explanations are authored in the static page and assigned with
+textContent. The engineering archive keeps its detailed technical descriptions.
+Avoid restoring a generic science-fiction dashboard treatment to the visitor page.
+
 Website development now uses direct, checked commits on `main`. Core work continues
 in its own branches. The twelve files under `website/` from web snapshot
 `e86d1fc59cbad06bd877e9d1bde75c7194e7d085` were copied byte-for-byte in
