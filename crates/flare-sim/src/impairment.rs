@@ -388,37 +388,37 @@ fn owned_control(command: Command) -> Vec<u8> {
 }
 
 pub fn run_owned(scenario: Scenario) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, false, None, false).0
+    run_owned_inner(scenario, false, false, None, false, 1).0
 }
 
 /// Measures tick_once only; transport simulation, framing and client work are
 /// outside the sample. Timing is not part of the deterministic report.
 pub fn profile_owned(scenario: Scenario) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, false, None, false)
+    run_owned_inner(scenario, true, false, None, false, 1)
 }
 
 /// Same bounded original link model, with a client baseline-cache loss and a
 /// trusted endpoint replacement during movement, no live connections.
 pub fn run_owned_recovery(scenario: Scenario) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, true, None, false).0
+    run_owned_inner(scenario, false, true, None, false, 1).0
 }
 
 pub fn profile_owned_recovery(scenario: Scenario) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, None, false)
+    run_owned_inner(scenario, true, true, None, false, 1)
 }
 
 pub fn run_owned_budgeted_recovery(
     scenario: Scenario,
     budget: OwnedRecoveryBudget,
 ) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, true, Some(budget), false).0
+    run_owned_inner(scenario, false, true, Some(budget), false, 1).0
 }
 
 pub fn profile_owned_budgeted_recovery(
     scenario: Scenario,
     budget: OwnedRecoveryBudget,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, Some(budget), false)
+    run_owned_inner(scenario, true, true, Some(budget), false, 1)
 }
 
 /// Pace the original finite recovery fixture using the same non-catch-up
@@ -427,7 +427,35 @@ pub fn profile_paced_owned_budgeted_recovery(
     scenario: Scenario,
     budget: OwnedRecoveryBudget,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, Some(budget), true)
+    run_owned_inner(scenario, true, true, Some(budget), true, 1)
+}
+
+/// A bounded sequence of recovery cycles retaining the same world, session,
+/// pending link records and monotonically increasing tick clock across cycles.
+/// Only the explicit in-cycle recovery events replace the endpoint/cache.
+/// Recovery/convergence/expiry counts are cumulative client-cycle counts.
+pub fn run_retained_owned_recovery(
+    scenario: Scenario,
+    budget: OwnedRecoveryBudget,
+    cycles: u64,
+) -> OwnedImpairmentReport {
+    run_owned_inner(scenario, false, true, Some(budget), false, cycles).0
+}
+
+pub fn profile_retained_owned_recovery(
+    scenario: Scenario,
+    budget: OwnedRecoveryBudget,
+    cycles: u64,
+) -> (OwnedImpairmentReport, OwnedTickTiming) {
+    run_owned_inner(scenario, true, true, Some(budget), true, cycles)
+}
+
+pub fn profile_unpaced_retained_owned_recovery(
+    scenario: Scenario,
+    budget: OwnedRecoveryBudget,
+    cycles: u64,
+) -> (OwnedImpairmentReport, OwnedTickTiming) {
+    run_owned_inner(scenario, true, true, Some(budget), false, cycles)
 }
 
 fn run_owned_inner(
@@ -436,7 +464,10 @@ fn run_owned_inner(
     recovery: bool,
     budget: Option<OwnedRecoveryBudget>,
     paced: bool,
+    cycles: u64,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
+    assert!((1..=12).contains(&cycles));
+    assert!(cycles == 1 || recovery && budget.is_some());
     assert!((1..=MAX_PLAYERS).contains(&scenario.players));
     assert!((2 * scenario.players..=MAX_ENTITIES).contains(&scenario.entities));
     assert!((20..=220).contains(&scenario.movement_ticks));
@@ -532,7 +563,12 @@ fn run_owned_inner(
     let mut host_phase_samples: [Vec<u64>; 4] = Default::default();
     let mut replication_phase_samples: [Vec<u64>; 6] = Default::default();
     let mut pacing = OwnedPacingTiming::default();
-    for tick in 1..=expiry + 16 {
+    let cycle_ticks = expiry + 16;
+    for tick in 1..=cycle_ticks * cycles {
+        let cycle_index = (tick - 1) / cycle_ticks;
+        let cycle_start = cycle_index * cycle_ticks;
+        let cycle_tick = tick - cycle_start;
+        let expiry = cycle_start + expiry;
         let loop_start = origin.map(|origin| {
             let wait = schedule.deadline().saturating_sub(origin.elapsed());
             if !wait.is_zero() {
@@ -545,7 +581,29 @@ fn run_owned_inner(
             started
         });
         let now = time_us(tick);
-        if recovery && tick == scenario.movement_ticks / 3 {
+        if cycle_index > 0 && cycle_tick == 1 {
+            assert_eq!(host.world().tick(), cycle_start);
+            assert_eq!(host.world().entities().len(), scenario.entities);
+            for peer in &peers {
+                assert!(peer.predictor.position(&peer.view).is_none());
+                assert_eq!(peer.predictor.pending_count(), 0);
+                assert!(!peer.suspended);
+                let old = host.world().ownership(peer.entity).unwrap();
+                assert!(old.owner.is_none());
+                report.expired_clients += 1;
+                let fresh = host
+                    .assign_fixture_owner(
+                        peer.entity,
+                        old.generation,
+                        peer.endpoint.session(),
+                        expiry - host.world().tick(),
+                    )
+                    .unwrap();
+                assert_ne!(fresh.generation, old.generation);
+                assert_eq!(fresh.last_applied_input, 0);
+            }
+        }
+        if recovery && cycle_tick == scenario.movement_ticks / 3 {
             for peer in &mut peers {
                 assert!(peer.latest_accepted.is_some());
                 peer.view = ClientView::default();
@@ -554,7 +612,7 @@ fn run_owned_inner(
                 report.baseline_resets += 1;
             }
         }
-        if tick == scenario.movement_ticks / 2 {
+        if cycle_tick == scenario.movement_ticks / 2 {
             // Same-owner lease renewal establishes a new generation even while
             // old commands and old triplets are still queued in virtual time.
             let ttl = expiry - host.world().tick();
@@ -568,7 +626,7 @@ fn run_owned_inner(
                 .unwrap();
             }
         }
-        let disconnect_tick = scenario.movement_ticks * 3 / 4;
+        let disconnect_tick = cycle_start + scenario.movement_ticks * 3 / 4;
         if recovery && tick == disconnect_tick {
             for peer in &mut peers {
                 let player = host
@@ -602,6 +660,7 @@ fn run_owned_inner(
             for (i, peer) in peers.iter_mut().enumerate() {
                 let id = i as u64 + 1;
                 let session = peer.endpoint.session();
+                let connection = ConnectionId(id + MAX_PLAYERS as u64 * (cycle_index + 1));
                 let (player, player_pose, owned_pose) = peer.suspended_state.take().unwrap();
                 let suspended = host.world().session(session).unwrap();
                 assert!(!suspended.connected && suspended.entity == player);
@@ -620,7 +679,7 @@ fn run_owned_inner(
                         session,
                         AccountId(id),
                         CharacterId(id),
-                        ConnectionId(id + MAX_PLAYERS as u64),
+                        connection,
                     )
                     .unwrap();
                 assert_eq!(
@@ -638,7 +697,7 @@ fn run_owned_inner(
                 assert!(
                     resumed.connected
                         && resumed.entity == player
-                        && resumed.connection == ConnectionId(id + MAX_PLAYERS as u64)
+                        && resumed.connection == connection
                 );
                 peer.reconnect_generation = Some(fresh.generation);
                 peer.endpoint = endpoint;
@@ -653,8 +712,12 @@ fn run_owned_inner(
             if tick < expiry {
                 let input = Input {
                     sequence: tick,
-                    x: if tick <= scenario.movement_ticks {
-                        1.0
+                    x: if cycle_tick <= scenario.movement_ticks {
+                        if cycle_index % 2 == 0 {
+                            1.0
+                        } else {
+                            -1.0
+                        }
                     } else {
                         0.0
                     },
@@ -847,8 +910,8 @@ fn run_owned_inner(
         );
         assert_eq!(tick_delivered, tr.sent);
         assert_eq!(tick_deferred, tr.budget_deferred + tr.keyframe_deferred);
-        if tick == settle_end {
-            report.converged_clients = peers
+        if cycle_tick == settle_end {
+            report.converged_clients += peers
                 .iter()
                 .filter(|p| {
                     p.predictor.position(&p.view)

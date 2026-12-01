@@ -45,6 +45,49 @@ fn paced_owned_recovery_preserves_virtual_results_and_records_full_loop() {
 }
 
 #[test]
+fn retained_owned_recovery_preserves_global_ticks_and_cumulative_accounting() {
+    use flare_sim::impairment::{
+        run_owned_budgeted_recovery, run_retained_owned_recovery, OwnedRecoveryBudget,
+    };
+    let budget = OwnedRecoveryBudget {
+        aggregate_bytes: 150_000,
+        keyframe_bytes: 8 * flare_sync::MAX_FULL_FRAME_BYTES,
+    };
+    for clustered in [false, true] {
+        let scenario = Scenario {
+            players: 2,
+            entities: 100,
+            movement_ticks: 60,
+            settle_ticks: 60,
+            clustered,
+            policy: Some(ReplicationPolicy::new(1024).unwrap()),
+        };
+        assert_eq!(
+            run_retained_owned_recovery(scenario, budget, 1),
+            run_owned_budgeted_recovery(scenario, budget)
+        );
+        let report = run_retained_owned_recovery(scenario, budget, 3);
+        assert_eq!(report, run_retained_owned_recovery(scenario, budget, 3));
+        assert_eq!(report.converged_clients, 6);
+        assert_eq!(report.expired_clients, 6);
+        assert_eq!(report.baseline_resets, 6);
+        assert_eq!(report.baseline_recovered, 6);
+        assert_eq!(report.resumed_clients, 6);
+        assert_eq!(report.reconnect_ready, 6);
+        assert_eq!(
+            report.downstream.offered + report.aggregate_deferrals + report.keyframe_deferrals,
+            2 * 3 * (137 - 3)
+        );
+        assert_eq!(
+            report.upstream.overflow + report.downstream.overflow + report.host_backpressure,
+            0
+        );
+        assert!(report.peak_tick_payload_bytes <= budget.aggregate_bytes);
+        assert!(report.peak_tick_keyframe_bytes <= budget.keyframe_bytes);
+    }
+}
+
+#[test]
 fn capped_owned_recovery_preserves_delivery_fairness_and_exact_accounting() {
     use flare_server::MAX_LEASE_POSE_DELIVERY_BYTES;
     use flare_sim::impairment::{run_owned_budgeted_recovery, OwnedRecoveryBudget};

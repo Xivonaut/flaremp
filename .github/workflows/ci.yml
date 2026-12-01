@@ -241,6 +241,10 @@ jobs:
         run: cargo +stable run --locked --release -p flare-sim --example owned_impairment_profile -- 128 10000 180 1024 --paced-budgeted-recovery --layout distributed --repeat 2 --memory
       - name: Paced owned recovery clustered smoke test
         run: cargo +stable run --locked --release -p flare-sim --example owned_impairment_profile -- 128 10000 180 1024 --paced-budgeted-recovery --layout clustered --repeat 2 --memory
+      - name: Retained-world owned recovery distributed smoke test
+        run: cargo +stable run --locked --release -p flare-sim --example owned_impairment_profile -- 128 10000 180 1024 --paced-budgeted-recovery --layout distributed --retained 2 --memory
+      - name: Retained-world owned recovery clustered smoke test
+        run: cargo +stable run --locked --release -p flare-sim --example owned_impairment_profile -- 128 10000 180 1024 --paced-budgeted-recovery --layout clustered --retained 2 --memory
       - name: Prediction, render smoothing and interpolation smoke test
         run: cargo +stable run --locked --release -p flare-sim --example prediction_profile -- 2 100 128
       - name: Fixed-delay interpolation reference smoke test

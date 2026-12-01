@@ -1,6 +1,7 @@
 use flare_sim::impairment::{
     profile_owned, profile_owned_budgeted_recovery, profile_owned_recovery,
-    profile_paced_owned_budgeted_recovery, OwnedRecoveryBudget, Scenario,
+    profile_paced_owned_budgeted_recovery, profile_retained_owned_recovery,
+    profile_unpaced_retained_owned_recovery, OwnedRecoveryBudget, Scenario,
 };
 use flare_sync::ReplicationPolicy;
 
@@ -35,6 +36,7 @@ fn main() {
     };
     let mut layouts: &[bool] = &[false, true];
     let mut repeat = None;
+    let mut retained = None;
     let mut memory = false;
     while let Some(flag) = args.next() {
         match flag.as_str() {
@@ -54,6 +56,15 @@ fn main() {
                 assert!((1..=12).contains(&count), "repeat must be 1..=12");
                 repeat = Some(count);
             }
+            "--retained" if retained.is_none() => {
+                let count: u64 = args
+                    .next()
+                    .expect("retained count")
+                    .parse()
+                    .expect("retained count");
+                assert!((1..=12).contains(&count), "retained count must be 1..=12");
+                retained = Some(count);
+            }
             "--memory" if !memory => memory = true,
             _ => panic!("duplicate or unknown trailing profile argument"),
         }
@@ -61,6 +72,10 @@ fn main() {
     assert!(
         repeat.is_none() && !memory || paced && layouts.len() == 1,
         "repeat/memory require paced mode and one explicit layout"
+    );
+    assert!(
+        retained.is_none() || budgeted && layouts.len() == 1 && repeat.is_none(),
+        "retained requires one explicit budgeted layout and excludes repeat"
     );
     let sampler = memory
         .then(flare_server::soak::ProcessMemorySampler::start)
@@ -80,7 +95,13 @@ fn main() {
                 clustered,
                 policy,
             };
-            let (report, timing) = if paced {
+            let retained_cycles = retained.unwrap_or(1);
+            let total_ticks = (movement_ticks + 77) * retained_cycles;
+            let (report, timing) = if retained.is_some() && paced {
+                profile_retained_owned_recovery(scenario, budget, retained_cycles)
+            } else if retained.is_some() {
+                profile_unpaced_retained_owned_recovery(scenario, budget, retained_cycles)
+            } else if paced {
                 profile_paced_owned_budgeted_recovery(scenario, budget)
             } else if budgeted {
                 profile_owned_budgeted_recovery(scenario, budget)
@@ -89,7 +110,7 @@ fn main() {
             } else {
                 profile_owned(scenario)
             };
-            println!("layout={} cycle={cycle} players={players} entities={entities} ticks={} report={report:?} host_tick={timing:?}", if clustered {"clustered"} else {"distributed"},movement_ticks+77);
+            println!("layout={} cycle={cycle} players={players} entities={entities} ticks={total_ticks} report={report:?} host_tick={timing:?}", if clustered {"clustered"} else {"distributed"});
             if let Some(expected) = &reference {
                 assert_eq!(&report, expected, "deterministic cycle parity");
             } else {
@@ -97,21 +118,22 @@ fn main() {
             }
             if paced {
                 let p = timing.pacing.expect("paced timing");
-                assert_eq!(p.samples as u64, movement_ticks + 77);
-                assert!(p.elapsed_us >= (movement_ticks + 76) * 1_000_000 / 30);
+                assert_eq!(p.samples as u64, total_ticks);
+                assert!(p.elapsed_us >= (total_ticks - 1) * 1_000_000 / 30);
                 assert_eq!(
                     p.dominant_overrun_counts.iter().sum::<u64>(),
                     p.deadline_overruns
                 );
                 assert_eq!(p.worst_deadline.is_some(), p.deadline_overruns > 0);
             }
-            assert_eq!(report.converged_clients, players);
-            assert_eq!(report.expired_clients, players);
+            let client_cycles = players * retained_cycles as usize;
+            assert_eq!(report.converged_clients, client_cycles);
+            assert_eq!(report.expired_clients, client_cycles);
             if recovery {
-                assert_eq!(report.baseline_resets, players);
-                assert_eq!(report.baseline_recovered, players);
-                assert_eq!(report.resumed_clients, players);
-                assert_eq!(report.reconnect_ready, players);
+                assert_eq!(report.baseline_resets, client_cycles);
+                assert_eq!(report.baseline_recovered, client_cycles);
+                assert_eq!(report.resumed_clients, client_cycles);
+                assert_eq!(report.reconnect_ready, client_cycles);
                 assert!(
                     report.missing_baseline > 0
                         && report.resync_requests > 0
@@ -132,7 +154,7 @@ fn main() {
                     assert!(report.aggregate_deferrals > 0 && report.keyframe_deferrals > 0);
                 }
             }
-            let active_ticks = movement_ticks + 77 - if recovery { 3 } else { 0 };
+            let active_ticks = total_ticks - if recovery { 3 * retained_cycles } else { 0 };
             assert_eq!(
                 report.downstream.offered + report.aggregate_deferrals + report.keyframe_deferrals,
                 players as u64 * active_ticks
