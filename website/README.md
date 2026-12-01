@@ -1,5 +1,11 @@
 # FLAREMP Web Experience (private prototype)
 
+Website development now uses direct, checked commits on `main`. Core work continues
+in its own branches. The twelve files under `website/` from web snapshot
+`e86d1fc59cbad06bd877e9d1bde75c7194e7d085` were copied byte-for-byte in
+`6c27b373d438abc36e302f622aec7c84a4d94a22`. Each Git blob hash matched the source.
+The import adds only `website/` paths and retains all historical review records.
+
 Static HTML: `index.html` is the visitor-facing cinematic showcase; `development.html#progress` is the separate engineering archive, including the detailed evidence, historical visualizations and roadmap. Both use layered stylesheets (`site.css`, `evidence.css`, `technology.css`) and JavaScript (`site.js`); no dependencies or game content. The world-layer, interest-radius, synchronization-stage and planned mesh buttons are browser-local illustrative demos, not a game or server connection. The SDK visualization separates local metadata/lifecycle fixtures from a planned public SDK and script engine. Mesh is explicitly planned. Downloads and registry are deliberately not active. Keep new engineering evidence in the archive and the visitor page benefit-led, short and explicitly scoped.
 
 ## Local review
@@ -1147,3 +1153,25 @@ Local checks: JavaScript syntax, both portable previews and 181 website tests,
 including the date fallback and current observation card/link assertions.
 The prior web revision's exact-head foundation workflow 46618044102 was
 observed successful; that workflow is distinct from the local website checks.
+
+## Shared-world recovery observation · 2026-12-01, 12:33 CET
+
+The current observation references draft PR #13 at `c37a638`, roadmap blob
+`09ce31813fae324370675c205afab2696c80724f` and verification blob
+`df5fffe430382193426a4919aad10c80e5b95cf5`. PR workflow 46635318061
+completed successfully, with all four native/Node Linux/Windows jobs observed.
+This revision plans tail diagnosis and contains no new optimization.
+
+Merged PR #12 at `497832a8` accepts the finite ADR-153 original local
+256-client shared-world increment. Its exact source `39c41e3` passed PR
+workflow 46633871504 with all four jobs observed successful. The recorded
+eight-cycle distributed/dense fixtures still missed 17/29 deadlines.
+The snapshot records local correctness and recovery within this scope,
+and leaves sustained operation, physical transport and larger worlds pending.
+Historical detailed archive measurements retain their original dates.
+
+Local validation of the import and this update includes JavaScript syntax
+and 181 passing website tests, including portable showcase/archive builds,
+status rendering and evidence links. Core binaries were not rerun by Web.
+This increment has automated DOM and source checks only. The latest visual
+browser review remains the earlier harbor desktop/mobile review above.

@@ -167,8 +167,9 @@ test('status render, evidence links and dimension toggle work on a synthetic DOM
   assert.ok(currentLinks[3].href.endsWith('/' + snapshot.latestCoreObservation.mergedFixture.runId));
   const cards = current.children.find(child => child.className === 'core-observation-grid').children;
   assert.deepEqual(cards.map(card => card.dataset.state), ['verified', 'fixture', 'planned']);
-  assert.match(cards[1].children[1].textContent, /eight isolated local worlds/);
-  assert.match(cards[2].children[1].textContent, /No new single-world implementation or measurements/);
+  assert.match(cards[1].children[1].textContent, /256 synthetic clients and 10,000 entities/);
+  assert.match(cards[1].children[1].textContent, /missed 17\/29 deadlines/);
+  assert.match(cards[2].children[1].textContent, /No optimization is implemented/);
   assert.match(archiveCss, /\.core-observation-grid\s*\{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, 15rem\), 1fr\)\)/);
   assert.ok(archiveLinks.some(x=>x.href?.endsWith(snapshot.coreCommit)));
   if(snapshot.coreCi?.runId)assert.ok(archiveLinks.some(x=>x.href?.endsWith(snapshot.coreCi.runId)));
