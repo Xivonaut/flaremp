@@ -30,12 +30,15 @@ class DeploymentTest(unittest.TestCase):
         site = self.source / 'website'
         site.mkdir()
         for name in deployment.REQUIRED:
+            (site / name).parent.mkdir(parents=True, exist_ok=True)
             (site / name).write_text('{}' if name.endswith('.json') else '// fixture')
         (site / 'index.html').write_text('<!doctype html><title>Fixture</title>'
                                          '<link rel="stylesheet" href="./showcase.css">'
                                          '<script src="./showcase.js"></script>'
                                          '<link rel="stylesheet" href="./scene-motion.css">'
-                                         '<script src="./scene-motion.js"></script>')
+                                         '<script src="./scene-motion.js"></script>'
+                                         '<script src="./object-motion/region-car.js"></script>'
+                                         '<script src="./object-motion/plaza-people.js"></script>')
         (site / 'check.mjs').write_text("import test from 'node:test'; test('valid',()=>{});\n")
         (site / 'README.md').write_text('must not be published')
         self.commit()
@@ -156,10 +159,32 @@ class DeploymentTest(unittest.TestCase):
         deployment.deploy(self.config, rollback=True)
         self.assertEqual((self.root / 'current').resolve(), prior)
 
+    def test_nested_object_assets_are_required_without_breaking_prior_rollback(self):
+        deployment.deploy(self.config)
+        active = (self.root / 'current').resolve()
+        patch = self.source / 'website' / 'object-motion' / 'coupe-clean-patch.webp'
+        patch.unlink()
+        self.commit()
+        with self.assertRaises(RuntimeError):
+            deployment.deploy(self.config)
+        self.assertEqual((self.root / 'current').resolve(), active)
+        prior = self.root / 'releases' / 'retained-camera-only'
+        shutil.copytree(active, prior)
+        shutil.rmtree(prior / 'object-motion')
+        (prior / 'index.html').write_text('<!doctype html><title>Prior camera</title>'
+                                         '<script src="./showcase.js"></script>'
+                                         '<script src="./scene-motion.js"></script>')
+        (prior / 'release.json').write_text(json.dumps({'commit': '2' * 40}))
+        manifest = json.loads((active / 'release.json').read_text())
+        manifest['previous'] = prior.name
+        (active / 'release.json').write_text(json.dumps(manifest))
+        deployment.deploy(self.config, rollback=True)
+        self.assertEqual((self.root / 'current').resolve(), prior)
+
     def test_new_public_scripts_are_syntax_checked_before_switch(self):
         deployment.deploy(self.config)
         active = (self.root / 'current').resolve()
-        for name in ('showcase.js', 'status-summary.js', 'scene-motion.js'):
+        for name in ('showcase.js', 'status-summary.js', 'scene-motion.js', 'object-motion/region-car.js', 'object-motion/plaza-people.js'):
             with self.subTest(script=name):
                 script = self.source / 'website' / name
                 script.write_text('const broken = ;')

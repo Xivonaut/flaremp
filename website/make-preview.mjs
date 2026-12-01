@@ -13,12 +13,16 @@ function replaceOnce(source,needle,replacement){
 
 // Bundle only the tracked, original presentation and saved development snapshot.
 // Reject raw-text closing tags; JSON is inert and escaped for the HTML parser.
-export function makePreview({html,css,script,snapshot,showcaseScript=read('showcase.js'),summaryScript=read('status-summary.js'),sceneMotionScript=read('scene-motion.js')}){
+export function makePreview({html,css,script,snapshot,showcaseScript=read('showcase.js'),summaryScript=read('status-summary.js'),sceneMotionScript=read('scene-motion.js'),objectMotionScript=read('object-motion/region-car.js'),peopleMotionScript=read('object-motion/plaza-people.js')}){
   if(!snapshot||!Array.isArray(snapshot.milestones)||typeof snapshot.updated!=='string'||!Number.isFinite(Date.parse(snapshot.updated))||!(/^[a-f0-9]{40}$/).test(snapshot.coreCommit||''))throw Error('Invalid saved snapshot');
   if(typeof script!=='string'||/<\/script/i.test(script))throw Error('Unsafe inline script template');
   let result=html;
   const publicExperience=html.includes('src="./showcase.js"');
   let mainScript=publicExperience?showcaseScript:script;
+  const peopleMotion=publicExperience&&html.includes('src="./object-motion/plaza-people.js"');
+  if(peopleMotion){if(typeof peopleMotionScript!=='string'||/<\/script/i.test(peopleMotionScript))throw Error('Unsafe inline script template');mainScript=peopleMotionScript+'\n'+mainScript;result=replaceOnce(result,'<script src="./object-motion/plaza-people.js" defer></script>','');}
+  const objectMotion=publicExperience&&html.includes('src="./object-motion/region-car.js"');
+  if(objectMotion){if(typeof objectMotionScript!=='string'||/<\/script/i.test(objectMotionScript))throw Error('Unsafe inline script template');mainScript=objectMotionScript+'\n'+mainScript;result=replaceOnce(result,'<script src="./object-motion/region-car.js" defer></script>','');}
   const photographicMotion=publicExperience&&html.includes('src="./scene-motion.js"');
   if(photographicMotion){if(typeof sceneMotionScript!=='string'||/<\/script/i.test(sceneMotionScript))throw Error('Unsafe inline script template');mainScript=sceneMotionScript+'\n'+mainScript;result=replaceOnce(result,'<script src="./scene-motion.js" defer></script>','');}
   for(const name of (publicExperience?['showcase.css',...(photographicMotion?['scene-motion.css']:[])]:['site.css','evidence.css','technology.css'])){if(!html.includes('<link rel="stylesheet" href="./'+name+'">'))throw Error('Unexpected preview template: '+name);}
@@ -26,9 +30,9 @@ export function makePreview({html,css,script,snapshot,showcaseScript=read('showc
   for(const name of styles){const link='<link rel="stylesheet" href="./'+name+'">';if(!result.includes(link))continue;const content=css[name]??read(name);if(typeof content!=='string'||/<\/style/i.test(content))throw Error('Unsafe inline style template: '+name);result=replaceOnce(result,link,'<style>\n'+content+'\n</style>');}
   const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));
   if(result.includes('url("./flare-bay-harbor.webp")'))result = replaceOnce(result, 'url("./flare-bay-harbor.webp")', 'url("data:image/webp;base64,' + harbor.toString('base64') + '")');
-  for(const name of ['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp','harbor-poster.webp','waterfront-poster.webp','evening-poster.webp','urban-street-v2.webp','urban-plaza-v2.webp','urban-creator-v2.webp','realistic-servers.webp','urban-aerial-v2.webp']){
+  for(const name of ['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp','harbor-poster.webp','waterfront-poster.webp','evening-poster.webp','urban-street-v2.webp','urban-plaza-v2.webp','urban-creator-v2.webp','realistic-servers.webp','urban-aerial-v2.webp','object-motion/coupe-clean-patch.webp','object-motion/plaza-start.webp','object-motion/plaza-arrival.webp','object-motion/plaza-quiet.webp','object-motion/plaza-walk.mp4']){
     if(!result.includes('./'+name)&&!mainScript.includes("'"+name+"'"))continue;
-    const data='data:image/webp;base64,'+readFileSync(new URL('./'+name,import.meta.url)).toString('base64');
+    const data='data:'+(name.endsWith('.mp4')?'video/mp4':'image/webp')+';base64,'+readFileSync(new URL('./'+name,import.meta.url)).toString('base64');
     if(publicExperience)mainScript=mainScript.replaceAll("'"+name+"'",JSON.stringify(data));
     result=result.replaceAll('url("./'+name+'")','url("'+data+'")').replaceAll('src="./'+name+'"','src="'+data+'"').replaceAll('poster="./'+name+'"','poster="'+data+'"').replaceAll('href="./'+name+'"','href="'+data+'"');
   }

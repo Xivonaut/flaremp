@@ -151,6 +151,13 @@ test('showcase keeps the five interactive chapters but separates the detailed ro
   for(const id of ['tech-streaming','tech-sync','tech-mesh','tech-world','tech-sdk','platform-client','platform-server','platform-creator','reallife-story','creator-blueprint','showcase-status','progress'])assert.ok(ids.includes(id),id);
   for(const link of showcaseHtml.matchAll(/href="#([^"]+)"/g))assert.ok(ids.includes(link[1]),link[1]);
   for(const hidden of ['status','build-brief-readout','release-evidence','tick-journey','version-demo','job-concept','soak-concept','language-map-title'])assert.ok(!ids.includes(hidden),hidden);
+  const operators=showcaseHtml.match(/<section class="chapter operator-facts"[\s\S]*?<\/section>/)?.[0];assert.ok(operators);
+  assert.ok(showcaseHtml.indexOf(operators)<showcaseHtml.indexOf('<section class="chapter access"'));
+  assert.equal((operators.match(/<dt>/g)||[]).length,7);assert.equal((operators.match(/<dd>/g)||[]).length,7);
+  assert.deepEqual([...operators.matchAll(/class="operator-status" data-state="([^"]+)">([^<]+)/g)].map(m=>[m[1],m[2]]),[['planned','Planned'],['local','Local foundation'],['planned','Planned'],['local','Local foundation'],['local','Local foundation'],['local','Local foundation'],['unknown','Not established']]);
+  const operatorWords=operators.replace(/<[^>]+>/g,' ').replace(/&amp;/g,'&').trim().split(/\s+/).length;assert.ok(operatorWords>=150&&operatorWords<=190);
+  assert.match(operators,/production authentication and encrypted networking remain pending/);assert.match(operators,/public client\/server downloads are not available/);
+  assert.doesNotMatch(operators,/<svg|<img|<video|<button|\b(?:128|256|512|1,000|32 GiB|16 GiB)\b/);
   assert.match(showcaseHtml,/href="\.\/development\.html#progress"/);assert.match(html,/href="\.\/index\.html">Return to the FLAREMP experience/);assert.match(showcaseHtml,/Downloads unavailable/);assert.match(showcaseHtml,/Server browser planned/);
   assert.match(showcaseHtml, /href="https:\/\/github\.com\/Xivonaut\/flaremp">Public source on GitHub/);
   assert.match(showcaseHtml, /Public development · release not available/);
@@ -1554,7 +1561,7 @@ test('reader controls preserve each pages default and select an independent chap
 
 test('original harbor assets preserve exact image bytes and stay self-contained offline',()=>{
   const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));
-  const allowed=[harbor,...['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp','harbor-poster.webp','waterfront-poster.webp','evening-poster.webp','urban-street-v2.webp','urban-plaza-v2.webp','urban-creator-v2.webp','realistic-servers.webp','urban-aerial-v2.webp'].map(name=>readFileSync(new URL('./'+name,import.meta.url)))];
+  const allowed=[harbor,...['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp','harbor-poster.webp','waterfront-poster.webp','evening-poster.webp','urban-street-v2.webp','urban-plaza-v2.webp','urban-creator-v2.webp','realistic-servers.webp','urban-aerial-v2.webp','object-motion/coupe-clean-patch.webp','object-motion/plaza-start.webp','object-motion/plaza-arrival.webp','object-motion/plaza-quiet.webp'].map(name=>readFileSync(new URL('./'+name,import.meta.url)))];
   assert.equal(harbor.toString('ascii', 8, 12), 'WEBP');
   for (const page of [html, showcaseHtml]) {
     const preview = makePreview({html:page, css:{'site.css':css,'technology.css':technologyCss,'evidence.css':evidenceCss,'archive.css':archiveCss}, script, snapshot});

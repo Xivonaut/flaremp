@@ -51,3 +51,22 @@
 .selection-detail{font-size:14px;line-height:1.55;color:var(--muted);max-width:38ch;min-height:44px}
 .feature-stage .caption{font-size:13px;line-height:1.55;max-width:70ch}
 @media(max-width:599px){.feature-stage .caption{font-size:12px}.selection-detail{font-size:13px}}
+
+/* Concise, evidence-scoped facts for prospective server operators. */
+.operator-facts{padding-block:64px;gap:28px 24px;border-top:1px solid var(--line)}
+.operator-heading{grid-column:1/-1;display:flex;align-items:end;justify-content:space-between;gap:24px}
+.operator-heading h2{font-size:clamp(30px,3.2vw,44px);line-height:1.04;max-width:14ch}
+.operator-heading>p{max-width:49ch;font-size:14px;line-height:1.55;color:var(--muted)}
+.operator-list{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 40px;margin:0}
+.operator-fact{min-width:0;padding:18px 0;border-top:1px solid var(--line)}
+.operator-fact dt{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:5px 16px;font-size:15px;line-height:1.4;font-weight:700}
+.operator-status{font-size:11px;line-height:1.4;font-weight:400;color:var(--muted)}
+.operator-status[data-state="local"]{color:var(--flare)}
+.operator-status[data-state="unknown"]{color:var(--paper)}
+.operator-fact dd{margin:8px 0 0;font-size:14px;line-height:1.55;color:#d5d9de;max-width:58ch}
+@media(max-width:899px){.operator-list{gap:0 24px}.operator-heading{align-items:start}.operator-heading>p{max-width:35ch}}
+@media(max-width:599px){.operator-facts{padding-block:48px;gap:24px 16px}.operator-heading{display:block}.operator-heading h2{font-size:32px;max-width:none;margin-bottom:16px}.operator-heading>p{max-width:42ch;font-size:13px}.operator-list{grid-template-columns:minmax(0,1fr)}.operator-fact{padding:16px 0}.operator-fact dt{font-size:15px}.operator-fact dd{font-size:13px}}
+
+/* Astra's raster subject moves inside a locked-off full-size source plate. */
+.feature-photo>.object-motion-film{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
+

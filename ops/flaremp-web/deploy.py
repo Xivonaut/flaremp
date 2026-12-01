@@ -17,6 +17,9 @@ PUBLIC_EXTENSIONS = {'.html', '.css', '.js', '.json', '.webp', '.png', '.jpg',
                      '.jpeg', '.svg', '.ico', '.woff', '.woff2', '.txt', '.xml', '.mp4'}
 REQUIRED = {'index.html', 'development.html', 'site.js', 'site.css',
             'showcase.js', 'showcase.css', 'status-summary.js', 'scene-motion.js', 'scene-motion.css',
+            'object-motion/region-car.js', 'object-motion/coupe-clean-patch.webp',
+            'object-motion/plaza-people.js', 'object-motion/plaza-walk.mp4',
+            'object-motion/plaza-start.webp', 'object-motion/plaza-arrival.webp', 'object-motion/plaza-quiet.webp',
             'flaremp-logo.webp', 'urban-street-v2.webp', 'urban-aerial-v2.webp',
             'urban-plaza-v2.webp', 'urban-creator-v2.webp',
             'evidence.css', 'technology.css', 'archive.css', 'status.json',
@@ -109,6 +112,11 @@ def health(config, revision):
                       '/urban-street-v2.webp'])
     if b'./scene-motion.js' in entrypoint or b'./scene-motion.css' in entrypoint:
         paths.extend(['/scene-motion.js', '/scene-motion.css'])
+    if b'./object-motion/region-car.js' in entrypoint:
+        paths.extend(['/object-motion/region-car.js', '/object-motion/coupe-clean-patch.webp'])
+    if b'./object-motion/plaza-people.js' in entrypoint:
+        paths.extend(['/object-motion/plaza-people.js', '/object-motion/plaza-walk.mp4',
+                      '/object-motion/plaza-start.webp', '/object-motion/plaza-arrival.webp', '/object-motion/plaza-quiet.webp'])
     for path in paths:
         with opener.open(base + path, timeout=8) as response:
             if response.status != 200 or not response.read(64):
@@ -178,10 +186,10 @@ def deploy(config, rollback=False, resume=False):
             source = work / 'source'
             source.mkdir()
             extract_website(archive, source)
-            if not REQUIRED.issubset({p.name for p in source.iterdir() if p.is_file()}):
+            if not all((source / relative).is_file() for relative in REQUIRED):
                 raise RuntimeError('Required website files are missing')
             json.loads((source / 'status.json').read_text())
-            for script in ('site.js', 'showcase.js', 'status-summary.js', 'scene-motion.js'):
+            for script in ('site.js', 'showcase.js', 'status-summary.js', 'scene-motion.js', 'object-motion/region-car.js', 'object-motion/plaza-people.js'):
                 command([config.get('node', '/usr/bin/node'), '--check', script], source, env)
             tests = command([config.get('node', '/usr/bin/node'), '--test', 'check.mjs'],
                             source, env, timeout=120)

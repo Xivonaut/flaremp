@@ -206,3 +206,33 @@ the source, with the ferry in exactly its ORIGINAL normalized position and scale
 except the ferry must be transparent. This is the user's original fictional
 boat, no game reference or copied third-party asset. Deliver only the transparent
 ferry layer with the same full panoramic framing.
+
+
+## Fixed-camera object derivatives, 2026-12-01
+
+The original `urban-street-v2.webp` and `urban-plaza-v2.webp` remain unchanged.
+The Astra-authored object controllers animate photographic subjects within
+fixed original scenery; they do not supply a game renderer or gameplay footage.
+
+- `object-motion/coupe-clean-patch.webp`: registered 892×244 repair of the
+  approved street plate, created with the built-in image editor. Runtime
+  vehicle/rim pixels come from the original street image. Full source prompt,
+  derivation and hashes: `docs/web/object-motion.md`.
+- `object-motion/plaza-walk.mp4`: silent 1280×720, 30 fps export of the approved
+  fixed-camera person animation. `plaza-start.webp`, `plaza-arrival.webp` and
+  `plaza-quiet.webp` provide the corresponding original-derived endpoint stills.
+  Figure studies, background repair, compositing and limitations are documented
+  in `docs/web/plaza-object-motion.md`. No animation atlases ship to the page.
+
+These derivatives use project-created original imagery; no external game or
+publisher assets were introduced. Existing licensed harbor films and credits
+remain unchanged. Quiet/offscreen/hidden/pause behavior applies to object motion;
+the person's clip is requested only for a visible selected walk. Portable
+previews embed these derivative bytes rather than making runtime requests.
+
+Production derivative SHA-256 values:
+- `coupe-clean-patch.webp`: `b765f3b251cc94d5d04530d9c487ffa02700dfe3d3feaf425c2cbbdc86bc653b`.
+- `plaza-walk.mp4`: `5b2ee5b2fad15ffd466a00be6dbb13275a7ba9c28a34dd8e37cca2bdc0d5bacd`.
+- `plaza-start.webp`: `10771a2cd131edca5a311f06d8cee334e6d459b9c2c8c7c4d168fb72f1ac0d05`.
+- `plaza-arrival.webp`: `0d1ea69a01b698632bfc640bb80bf7c9ecb4f37255588640e284ae0a0163e888`.
+- `plaza-quiet.webp`: `8bcc9276bcabe6e4cab3e5883f6fed0493de4a169b1a8266be2a4d4d35912269`.

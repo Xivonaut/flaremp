@@ -1,14 +1,17 @@
-# FLAREMP Web Experience (private prototype)
+# FLAREMP Web Experience
 
 ## Current architecture · 2026-12-01
 
 The public FLAREMP experience now has six chapters: Signal hero, Community,
 Creator blueprint, one five-topic feature stage, Development access and FAQ.
-`index.html` loads `showcase.css`, the Astra-authored `scene-motion.css` /
-`scene-motion.js`, `status-summary.js` and `showcase.js`. Feature selections
-replay finite photographic camera/exposure sequences made only from the four
-accepted original city images. The rejected SVG markers, diagrams and readout
-slabs have been removed. Pause and reduced motion retain each final crop. `development.html` keeps the detailed archive,
+`index.html` loads `showcase.css`, Astra's two `object-motion/` controllers,
+`status-summary.js` and `showcase.js`. The photographed coupe moves inside the
+fixed street plate for region, movement and near/wide relevance choices. A
+photographic person crosses the fixed plaza in the group example. SDK remains
+a static concept with concise technical text. The rejected SVG markers,
+diagram slabs and camera-only feature moves are no longer loaded. Pause,
+reduced motion and Save Data use final object positions or small stills.
+`development.html` keeps the detailed archive,
 its existing styles and `site.js`, with the same small `status-summary.js`
 dependency. The shared summary derives its foundation/date statement from the
 unchanged saved `status.json` rules. No feature interaction contacts a game,
@@ -29,7 +32,7 @@ not change the core or grant public client/server/SDK access.
 Local validation: `node --test website/check.mjs`. Private standalone reviews:
 `node website/make-preview.mjs /path/to/new.html`, adding `--development` for the
 archive. Both variants embed the exact saved status, matching stills, original
-art and their own scripts/styles. Public alternate photographic states keep working
+art and their own scripts/styles. Public alternate object-motion states keep working
 without network requests. Do not commit or publish these private previews.
 
 The following sections are chronological historical records. Statements about
@@ -1330,6 +1333,7 @@ Local validation includes JavaScript syntax, JSON parsing and the full
 increment has source and automated DOM checks; visual browser review
 was not repeated. No video, image or logo bytes changed.
 
+
 ## Public development visibility · 2026-12-01, 21:30 CET
 
 GitHub repository metadata was observed with `visibility=public`, default
@@ -1349,3 +1353,27 @@ deployment integration tests. The public-copy and repository-link regression is
 covered by the existing showcase test, including unavailable release wording.
 Both offline previews build with the updated static status. No new visual
 browser review was performed for this copy/link change.
+
+
+## Fixed-camera object motion and operator facts · 2026-12-01
+
+The accepted car and plaza prototypes are integrated through the Astra-authored
+controllers. The main page has no district switch and no feature camera zoom.
+The car uses one shared source/clean-patch pair; the person's 440 KiB film loads
+only for an explicitly selected visible walk. Quiet states use small posters.
+SDK is a static planned feature. The optional perspective mode says Scene view.
+
+Seven evidence-scoped operator facts appear immediately before Access, totaling
+154 words including title, intro and statuses. Public source visibility remains
+separate from client/server availability. The parallel public-copy commit
+98b74b080e50da85bc1c88f7861d8d4dd4c37def is retained, including the exact footer
+link, public summary assertions and preceding historical record.
+
+Validation: 193 web tests and six checked-deployment tests. The object module
+also executed from the complete inline offline bundle in a native Canvas
+renderer: fixed upper background pixels did not change; the car and relevance
+endframes changed. This measures the artwork only, not server performance.
+Both portable variants embed the object assets and preserve the private/noindex
+review label. Deployment validates nested required assets and supports rollback
+to retained releases without object controllers. Browser release review is
+separate from automated tests.
