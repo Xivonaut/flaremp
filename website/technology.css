@@ -554,6 +554,8 @@ body :is(#main, #page-top, .motion-dock) button.control.control#motion-toggle-mo
 
 /* Visitor features: plain-language points and grounded examples. */
 .showcase { background: #10191f; }
+.showcase .section .kicker { color: #d7ad93; }
+.showcase #technology > h2 em, .showcase .system-content h3 em, .showcase #creator-platform-title em, .showcase #blueprint-title em { color: #efb397; background: none; -webkit-text-fill-color: currentColor; text-shadow: none; }
 .showcase .release-visual svg { display: none; }
 .showcase .practical-atlas { padding: 28px 0; border: 0; border-block: 1px solid #d5c7b52b; border-radius: 0; background: none; box-shadow: none; }
 .showcase .practical-atlas .atlas-grid { display: grid; grid-template-columns: 1fr; gap: 0; }
@@ -616,7 +618,7 @@ body :is(#main, #page-top, .motion-dock) button.control.control#motion-toggle-mo
 .showcase .creator-chip, .showcase .creator-language, .showcase .ts-symbol { border-radius: 2px; background: none; box-shadow: none; border-color: #d5c7b540; color: #eee4d6; }
 .showcase .practical-blueprint { display: flex; flex-direction: column; justify-content: center; align-items: stretch; gap: 0; padding: 28px; min-height: 300px; border: 1px solid #d5c7b533; border-radius: 2px; background: #18272b; perspective: none; overflow: visible; }
 .showcase .practical-blueprint::before, .showcase .practical-blueprint::after { display: none; }
-.showcase .practical-blueprint .setup-line { display: flex; justify-content: space-between; gap: 20px; padding: 18px 0; border-bottom: 1px solid #d5c7b526; transition: opacity .2s ease; }
+.showcase .practical-blueprint .setup-line { display: flex; justify-content: space-between; gap: 20px; padding: 18px 0; border: 0; border-bottom: 1px solid #d5c7b526; border-radius: 0; background: none; box-shadow: none; transform: none; transition: opacity .2s ease; }
 .showcase .practical-blueprint .setup-line span { color: #b4c1bb; font-size: 14px; }
 .showcase .practical-blueprint .setup-line strong { color: #f7eee2; font-size: 18px; }
 .showcase .blueprint[data-inventory="off"] .practical-blueprint .blueprint-inventory, .showcase .blueprint[data-jobs="off"] .practical-blueprint .blueprint-jobs, .showcase .blueprint[data-hud="off"] .practical-blueprint .blueprint-hud { display: none; }
