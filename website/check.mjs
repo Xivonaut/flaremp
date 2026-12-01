@@ -73,7 +73,7 @@ test('decorative motion pauses offscreen for static and late-rendered sections w
 
 test('cinematic title and client/server simulations stay explicitly conceptual',()=>{
   assert.match(html, /<svg class="harbor-mark"[^>]+aria-hidden="true"[^>]+focusable="false">/);
-  assert.match(html, /<g id="flare-bay-ferry"/);
+  assert.match(html, /class="harbor-view" aria-hidden="true"/);
   assert.match(html,/<h1>FLARE<span>MP<\/span><\/h1>/);
   assert.match(html,/CLIENT PRESENTATION \/ CONCEPT/);
   assert.match(html,/AUTHORITATIVE LOOP \/ CONCEPT/);
@@ -1452,10 +1452,18 @@ test('cinematic reader controls select a static chapter stack independently',()=
   assert.doesNotMatch(block,/scrollTo|scrollIntoView|preventDefault|fetch\(/);
 });
 
-test('hero hologram retains original artwork, concept labelling and camera motion fallback',()=>{
-  assert.match(html,/class="hero-hologram" aria-hidden="true"/);assert.match(html,/class="hero-holo-art"/);assert.match(html,/Illustrative architecture/);
-  assert.match(css,/hero-holo-flow\{.*animation:holo-flow/);assert.match(css,/\.pause-motion \.hero-hologram/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.hero-hologram/);
-  assert.match(css,/max-width:850px\)\{\.hero\{padding-bottom:70px/);
+test('harbor artwork is shared by both views and embedded exactly once offline',()=>{
+  const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));
+  assert.equal(harbor.toString('ascii', 8, 12), 'WEBP');
+  for (const page of [html, showcaseHtml]) {
+    const preview = makePreview({html:page, css:{'site.css':css,'technology.css':technologyCss,'evidence.css':evidenceCss,'archive.css':archiveCss}, script, snapshot});
+    const images = [...preview.matchAll(/data:image\/webp;base64,([A-Za-z0-9+/=]+)/g)];
+    assert.equal(images.length, 1);
+    assert.deepEqual(Buffer.from(images[0][1], 'base64'), harbor);
+    assert.ok(!preview.includes('./flare-bay-harbor.webp'));
+    assert.ok(page.includes('Flare Bay · Concept artwork'));
+  }
+  assert.ok(css.includes('.pause-motion .harbor-view { transform: none; }'));
 });
 
 test('creator blueprint selects one gamemode and toggles independent server and client examples',()=>{

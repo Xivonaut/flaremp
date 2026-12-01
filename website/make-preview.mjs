@@ -18,6 +18,8 @@ export function makePreview({html,css,script,snapshot}){
   if(typeof script!=='string'||/<\/script/i.test(script))throw Error('Unsafe inline script template');
   let result=html;
   for(const name of styles){const link='<link rel="stylesheet" href="./'+name+'">';if(name==='archive.css'&&!result.includes(link))continue;const content=css[name];if(typeof content!=='string'||/<\/style/i.test(content))throw Error('Unsafe inline style template: '+name);result=replaceOnce(result,link,'<style>\n'+content+'\n</style>');}
+  const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));
+  result = replaceOnce(result, 'url("./flare-bay-harbor.webp")', 'url("data:image/webp;base64,' + harbor.toString('base64') + '")');
   const encoded=JSON.stringify(snapshot).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026');
   const originalTitle=result.includes('<title>FLAREMP — Development archive</title>')?'<title>FLAREMP — Development archive</title>':'<title>FLAREMP — Multiplayer, reimagined</title>';
   result=replaceOnce(result,originalTitle,'<title>FLAREMP — Private offline preview</title>');

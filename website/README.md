@@ -13,7 +13,7 @@ python3 -m http.server 8080 --bind 127.0.0.1
 
 Open `http://127.0.0.1:8080/` locally. The normal multi-file snapshot is served over HTTP; no deployment is configured or authorized. Browser visual QA is separate from the automated synthetic DOM tests.
 
-For a private portable review, run `node make-preview.mjs /path/to/new-preview.html` from `website/` (use an existing private directory outside the repository and a new filename). Add `--development` to generate the separate detailed archive preview. The single HTML file embeds the three original stylesheets, browser script and exact saved `status.json`; it needs no separate assets or status request. Cross-page links return to an in-file status or top-of-page anchor in the portable version. Open the generated file in a JavaScript-enabled browser. It is a dated snapshot, not live monitoring; regenerate to obtain newer saved evidence. Repository documentation links still require entitled access and an internet connection. The generator refuses to overwrite an existing file. Do not commit, deploy or share the generated private snapshot publicly.
+For a private portable review, run `node make-preview.mjs /path/to/new-preview.html` from `website/` (use an existing private directory outside the repository and a new filename). Add `--development` to generate the separate detailed archive preview. The single HTML file embeds the three original stylesheets, browser script, harbor WebP and exact saved `status.json`; it needs no separate assets or status request. Cross-page links return to an in-file status or top-of-page anchor in the portable version. Open the generated file in a JavaScript-enabled browser. It is a dated snapshot, not live monitoring; regenerate to obtain newer saved evidence. Repository documentation links still require entitled access and an internet connection. The generator refuses to overwrite an existing file. Do not commit, deploy or share the generated private snapshot publicly.
 
 ## Refreshing status
 
@@ -1119,3 +1119,9 @@ Built both offline previews and passed all 180 local website tests. Viewed the h
 The decorative hero sign is an original FLARE F with two light rays and harbor-wave strokes. The ferry in the shared terminal drawing combines a shallow hull, an offset cabin and a coral roof. Astra authored the SVG paths for this site from the project brief, using the existing FLARE palette. Neither addition imports images, traces reference artwork or uses game files.
 
 Verified the sign and ferry in desktop Chrome, including the terminal with motion paused. Both standalone previews built successfully. All 180 website tests passed locally (`node --test check.mjs`).
+
+## Flare Bay at dusk · 2026-12-01
+
+The visitor page and development archive use an original AI-generated concept image of the fictional ferry harbor, art-directed with Astra. A water-level view shows the ferry and quayside in natural evening light. The shared 1600 × 800 WebP is 220,208 bytes. The local preview generator embeds it once per standalone page.
+
+Local review covered both standalone previews in the 180-test web suite and a Chromium visual check of the visitor hero at desktop and 375 px mobile widths. The archived Rust foundation workflow refers to the previous web commit and is independent of visual review.
