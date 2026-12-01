@@ -1,0 +1,10 @@
+format=2
+sdk=1
+id=sdk-demo
+version=0.1.0
+kind=gamemode
+dependencies=
+permissions=world.read,events.publish,ui.publish
+cpu_us_per_tick=500
+memory_kib=1024
+events_per_tick=8

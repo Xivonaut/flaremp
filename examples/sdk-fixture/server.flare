@@ -1,0 +1,12 @@
+# Original SDK-authored fixture; no arbitrary scripts.
+format=2
+name=FLAREMP SDK fixture
+max_players=8
+tick_hz=30
+gamemode=sdk-demo
+resources=
+cpu_us_per_tick=1000
+memory_kib=4096
+events_per_tick=16
+grant.sdk-demo=world.read,events.publish,ui.publish
+pin.sdk-demo=0.1.0

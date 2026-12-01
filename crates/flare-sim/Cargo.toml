@@ -1,0 +1,13 @@
+[package]
+name = "flare-sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+flare-core = { path = "../flare-core" }
+flare-sync = { path = "../flare-sync" }
+flare-protocol = { path = "../flare-protocol" }
+flare-server = { path = "../flare-server" }
+flare-client = { path = "../flare-client" }

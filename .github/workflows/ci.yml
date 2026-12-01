@@ -1,0 +1,276 @@
+name: Rust foundation
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  node-fixtures:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Node environment
+        run: node --version
+      - name: Local TypeScript authoring and asset fixture tests
+        run: node --test sdk/fixture/index.test.ts sdk/fixture/bundle.test.ts sdk/fixture/assets.test.ts sdk/fixture/voice-routing.test.ts sdk/fixture/history-approval.test.ts sdk/fixture/authority-approval.test.ts
+      - name: Original asset cache profile smoke test
+        run: node examples/asset-fixture/profile.ts
+      - name: Original signed fixture profile smoke test
+        run: node examples/sdk-fixture/signed-profile.ts
+      - name: Original typed metadata authoring smoke test
+        run: node examples/sdk-fixture/print-metadata.ts
+      - name: Original typed complete program plan smoke test
+        run: node examples/sdk-fixture/print-program-plan.ts
+      - name: Original authored verified staging smoke test
+        run: node examples/sdk-fixture/authored-profile.ts
+      - name: Original typed fixture change review smoke test
+        run: node examples/sdk-fixture/review-profile.ts
+      - name: Original signed fixture review evidence smoke test
+        run: node examples/sdk-fixture/review-evidence-profile.ts
+      - name: Original current-bound reviewed revision smoke test
+        run: node examples/sdk-fixture/reviewed-revision-profile.ts
+      - name: Original local voice recipient profile smoke test
+        run: node examples/voice-fixture/profile.ts
+      - name: Original local resource inspector smoke test
+        run: node examples/asset-fixture/inspector.ts
+      - name: Original local resource inspector JSON smoke test
+        run: node examples/asset-fixture/inspector.ts --json
+      - name: Original local resource inspector timeline smoke test
+        run: node examples/asset-fixture/inspector.ts --timeline
+      - name: Combined local client diagnostics smoke test
+        run: node examples/asset-fixture/inspector.ts --client
+      - name: Combined local client diagnostics JSON smoke test
+        run: node examples/asset-fixture/inspector.ts --client-json
+      - name: Combined offline local client diagnostics HTML smoke test
+        run: node examples/asset-fixture/inspector.ts --client-html
+      - name: Combined bounded local client timeline JSON smoke test
+        run: node examples/asset-fixture/inspector.ts --client-timeline
+      - name: Combined offline local client timeline HTML smoke test
+        run: node examples/asset-fixture/inspector.ts --client-timeline-html
+      - name: Bounded local client diagnostic channel smoke test
+        run: node examples/asset-fixture/inspector.ts --client-channel
+      - name: Fenced local client panel HTML smoke test
+        run: node examples/asset-fixture/inspector.ts --client-panel-html
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: linux-x86_64
+            binary: target/release/flare-sim
+            server_binary: target/release/flare-server
+            client_binary: target/release/flare-client-fixture
+            authority_fixture: target/release/examples/authority_approval_fixture
+            checkpoint_restart_fixture: target/release/examples/checkpoint_restart_fixture
+          - os: windows-latest
+            artifact: windows-x86_64
+            binary: target/release/flare-sim.exe
+            server_binary: target/release/flare-server.exe
+            client_binary: target/release/flare-client-fixture.exe
+            authority_fixture: target/release/examples/authority_approval_fixture.exe
+            checkpoint_restart_fixture: target/release/examples/checkpoint_restart_fixture.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install stable Rust tools
+        run: rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+      - name: Rust environment
+        run: |
+          rustc +stable --version
+          cargo +stable --version
+      - name: Format
+        run: cargo +stable fmt --all -- --check
+      - name: Test
+        run: cargo +stable test --workspace --locked
+      - name: Simulator smoke test
+        run: cargo +stable run --locked -p flare-sim
+      - name: Local client fixture smoke test
+        run: cargo +stable run --locked -p flare-client --bin flare-client-fixture
+      - name: Paced local host smoke test
+        run: cargo +stable run --locked -p flare-server -- --ticks 3
+      - name: Scoped population host CLI smoke test
+        run: cargo +stable run --locked -p flare-server -- --population-scope 7 --ticks 3
+      - name: Resource configuration planning smoke test
+        run: cargo +stable run --locked -p flare-server -- --check-config examples/synthetic-gamemode/server.flare --resource-dir examples/synthetic-gamemode/resources
+      - name: Bounded resource lifecycle smoke test
+        run: cargo +stable run --locked -p flare-resources --example lifecycle
+      - name: Config-selected local fixture host smoke test
+        run: cargo +stable run --locked -p flare-server -- --fixture-config examples/synthetic-gamemode/server.flare --resource-dir examples/synthetic-gamemode/resources --ticks 3
+      - name: SDK-authored local data-only fixture smoke test
+        run: cargo +stable run --locked -p flare-server -- --fixture-config examples/sdk-fixture/server.flare --resource-dir examples/sdk-fixture/resources --program-dir examples/sdk-fixture/programs --ticks 3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Lint
+        run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
+      - name: Check declared minimum Rust toolchain (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal
+          cargo +1.85.1 check --locked --workspace --all-targets
+      - name: Build native workspace
+        run: cargo +stable build --locked --release --workspace
+      - name: Build native test-only authority approval fixture
+        run: cargo +stable build --locked --release -p flare-server --example authority_approval_fixture
+      - name: Build native test-only checkpoint restart fixture
+        run: cargo +stable build --locked --release -p flare-server --example checkpoint_restart_fixture
+      - name: Native hard-stop checkpoint restart verification
+        env:
+          FLARE_CHECKPOINT_RESTART_BIN: ${{ matrix.checkpoint_restart_fixture }}
+          FLARE_REQUIRE_CHECKPOINT_RESTART: '1'
+        run: node --test sdk/fixture/checkpoint-restart.test.ts
+      - name: Full-capacity owned server restart profile
+        env:
+          FLARE_CHECKPOINT_RESTART_BIN: ${{ matrix.checkpoint_restart_fixture }}
+        run: node examples/transport-fixture/checkpoint-restart-profile.ts 9999
+      - name: Full-capacity owned population server restart profile
+        env:
+          FLARE_CHECKPOINT_RESTART_BIN: ${{ matrix.checkpoint_restart_fixture }}
+        run: node examples/transport-fixture/checkpoint-restart-profile.ts 128 --population
+      - name: Signed local handover approval and native exact-byte claim
+        env:
+          FLARE_AUTHORITY_FIXTURE_BIN: ${{ matrix.authority_fixture }}
+          FLARE_REQUIRE_AUTHORITY_NATIVE: '1'
+        run: node --test sdk/fixture/authority-approval.test.ts
+      - name: Fixture integrity, verified-stage activation and offline history transfer
+        env:
+          FLARE_SERVER_FIXTURE_BIN: ${{ matrix.server_binary }}
+          FLARE_REQUIRE_NATIVE: '1'
+        run: node --test sdk/fixture/bundle.test.ts sdk/fixture/history-approval.test.ts
+      - name: Native accepted-view export and verified local asset readiness
+        env:
+          FLARE_CLIENT_FIXTURE_BIN: ${{ matrix.client_binary }}
+          FLARE_REQUIRE_NATIVE_CLIENT: '1'
+        run: node --test sdk/fixture/assets.test.ts
+      - name: Independent native local pipe transport fixture
+        env:
+          FLARE_SERVER_FIXTURE_BIN: ${{ matrix.server_binary }}
+          FLARE_CLIENT_FIXTURE_BIN: ${{ matrix.client_binary }}
+          FLARE_REQUIRE_NATIVE: '1'
+          FLARE_REQUIRE_NATIVE_CLIENT: '1'
+        run: node --test sdk/fixture/pipe-transport.test.ts
+      - name: Finite independent headless process pipe profile
+        env:
+          FLARE_SERVER_FIXTURE_BIN: ${{ matrix.server_binary }}
+          FLARE_CLIENT_FIXTURE_BIN: ${{ matrix.client_binary }}
+        run: node examples/transport-fixture/pipe-profile.ts 35
+      - name: Finite independent client process replacement profile
+        env:
+          FLARE_SERVER_FIXTURE_BIN: ${{ matrix.server_binary }}
+          FLARE_CLIENT_FIXTURE_BIN: ${{ matrix.client_binary }}
+        run: node examples/transport-fixture/pipe-profile.ts 31 35
+      - name: Finite supervised hard-stop and client replacement profile
+        env:
+          FLARE_SERVER_FIXTURE_BIN: ${{ matrix.server_binary }}
+          FLARE_CLIENT_FIXTURE_BIN: ${{ matrix.client_binary }}
+        run: node examples/transport-fixture/pipe-profile.ts 31 35 --hard-stop
+      - name: Finite supervised input-cut and client replacement profile
+        env:
+          FLARE_SERVER_FIXTURE_BIN: ${{ matrix.server_binary }}
+          FLARE_CLIENT_FIXTURE_BIN: ${{ matrix.client_binary }}
+        run: node examples/transport-fixture/pipe-profile.ts 17 35 --input-cut
+      - name: Synthetic load-profile smoke test
+        run: cargo +stable run --locked --release -p flare-sim --example load_profile -- 5
+      - name: Synthetic bounded-host load-profile smoke test
+        run: cargo +stable run --locked --release -p flare-server --example host_profile -- 5
+      - name: Local full-capacity authority handover smoke test
+        run: cargo +stable run --locked --release -p flare-server --example authority_profile -- 3
+      - name: Local parked handover recovery smoke test
+        run: cargo +stable run --locked --release -p flare-server --example authority_recovery_profile -- 3
+      - name: Bounded local authority registry smoke test
+        run: cargo +stable run --locked --release -p flare-server --example authority_registry_profile -- 4
+      - name: Registered runtime smoke (distributed, coincident and dense spread)
+        run: cargo +stable run --locked --release -p flare-server --example registered_runtime_profile -- 5
+      - name: Bounded client reconstruction and compatibility smoke
+        run: cargo +stable run --locked --release -p flare-sync --example client_history_profile -- 40
+      - name: Bounded client reconstruction legacy map smoke
+        run: cargo +stable run --locked --release -p flare-sync --example client_history_profile -- 40 map
+      - name: Config-selected resource host load-profile smoke test
+        run: cargo +stable run --locked --release -p flare-server --example resource_profile -- 5
+      - name: Per-resource local inspector smoke test
+        run: cargo +stable run --locked --release -p flare-server --example resource_profile -- 5 inspect
+      - name: Adaptive budget smoke test
+        run: cargo +stable run --locked --release -p flare-server --example host_profile -- 5 1024
+      - name: Aggregate output budget smoke test
+        run: cargo +stable run --locked --release -p flare-server --example host_profile -- 128 1024 65536
+      - name: Paced aggregate output budget smoke test
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5 1024 --output-budget 65536 --phases
+      - name: Independent paced fixture input smoke test
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5 1024 --output-budget 65536 --fixed-input --phases
+      - name: Separate keyframe budget smoke test
+        run: cargo +stable run --locked --release -p flare-server --example host_profile -- 128 1024 262144 64185
+      - name: Paced keyframe budget smoke test
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5 1024 --output-budget 262144 --keyframe-budget 64185 --fixed-input --phases
+      - name: Oscillating synthetic soak motion smoke test
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 65 1024 --output-budget 262144 --keyframe-budget 128370 --fixed-input --oscillating --phases
+      - name: Paced synthetic host profile
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5
+      - name: Fixed-memory paced summary smoke test
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5 eager --summary --memory
+      - name: Fixed-memory paced phase attribution smoke test
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5 1024 --phases
+      - name: Deterministic output pressure smoke test
+        run: cargo +stable run --locked --release -p flare-server --example pressure_profile -- 12 1024
+      - name: Output pressure before baseline expiry
+        run: cargo +stable run --locked --release -p flare-server --example pressure_profile -- 35 eager 33
+      - name: Repeated output pressure across baseline expiry
+        run: cargo +stable run --locked --release -p flare-server --example pressure_profile -- 70 1024 34
+      - name: Virtual impairment smoke test
+        run: cargo +stable run --locked --release -p flare-sim --example impairment_profile -- 2 100 60
+      - name: Budgeted impairment smoke test
+        run: cargo +stable run --locked --release -p flare-sim --example impairment_profile -- 2 100 60 128
+      - name: Prediction, render smoothing and interpolation smoke test
+        run: cargo +stable run --locked --release -p flare-sim --example prediction_profile -- 2 100 128
+      - name: Fixed-delay interpolation reference smoke test
+        run: cargo +stable run --locked --release -p flare-sim --example prediction_profile -- 2 100 128 fixed
+      - name: Budgeted local entity streaming smoke test
+        run: cargo +stable run --locked --release -p flare-sim --example entity_stream_profile -- 3 5
+      - name: Offline world checkpoint profile
+        run: cargo +stable run --locked --release -p flare-core --example checkpoint_profile
+      - name: Combined world and character checkpoint profile
+        run: cargo +stable run --locked --release -p flare-server --example population_profile -- 128 10000
+      - name: Scoped character logout and two cold readmission cycles
+        run: cargo +stable run --locked --release -p flare-server --example population_profile -- 128 10000 --logout-cycle
+      - name: Paced periodic combined world and character checkpoints
+        run: cargo +stable run --locked --release -p flare-server --example population_periodic_profile -- 5 2
+      - name: Moving population checkpoint phase summary smoke test
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 30 1024 --fixed-input --oscillating --population-checkpoints --phases --memory
+      - name: Isolated distributed local memory profile
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 5 eager --summary --layout distributed --memory
+      - name: Isolated clustered moving population memory profile
+        run: cargo +stable run --locked --release -p flare-server --example paced_profile -- 30 1024 --fixed-input --oscillating --population-checkpoints --phases --memory --layout clustered
+      - name: Offline recovery catalog profile
+        run: cargo +stable run --locked --release -p flare-server --example recovery_profile -- 3
+      - name: Offline correction evidence profile
+        run: cargo +stable run --locked --release -p flare-server --example correction_bundle_profile -- 5
+      - name: Offline correction history profile
+        run: cargo +stable run --locked --release -p flare-server --example correction_history_profile -- 3
+      - name: Local deterministic replay smoke test
+        run: cargo +stable run --locked --release -p flare-sim --example replay_profile -- 5
+      - name: Local replay delivery outage smoke test
+        run: cargo +stable run --locked --release -p flare-sim --example replay_profile -- 120 outage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flare-sim-${{ matrix.artifact }}
+          path: ${{ matrix.binary }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flare-server-local-${{ matrix.artifact }}
+          path: ${{ matrix.server_binary }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flare-client-fixture-${{ matrix.artifact }}
+          path: ${{ matrix.client_binary }}
+          if-no-files-found: error

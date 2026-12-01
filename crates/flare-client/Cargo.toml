@@ -1,0 +1,11 @@
+[package]
+name = "flare-client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+flare-core = { path = "../flare-core" }
+flare-protocol = { path = "../flare-protocol" }
+flare-sync = { path = "../flare-sync" }

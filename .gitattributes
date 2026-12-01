@@ -1,0 +1,4 @@
+# Exact raw-byte fixture locks are platform-independent in checked-out examples.
+*.flare text eol=lf
+*.flp text eol=lf
+*.fll text eol=lf
