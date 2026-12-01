@@ -2,40 +2,46 @@
 
 ## Current architecture · 2026-12-01
 
-The public FLAREMP experience now has six chapters: Signal hero, Community,
-Creator blueprint, one five-topic feature stage, Development access and FAQ.
-`index.html` loads `showcase.css`, Astra's two `object-motion/` controllers,
-`status-summary.js` and `showcase.js`. Region and near/wide relevance animate the original coupe in the fixed street
-plate. Movement compares independent Client display and Server accepted views
-of the same fixed crop, with external phases and three manual checkpoints. A
-group example now uses three quiet still views; the rejected walking clip is
-not loaded by the public page. SDK remains
-a static concept with concise technical text. The rejected SVG markers,
-diagram slabs and camera-only feature moves are no longer loaded. Pause,
-reduced motion and Save Data use final object positions or small stills.
-`development.html` keeps the detailed archive,
-its existing styles and `site.js`, with the same small `status-summary.js`
-dependency. The shared summary derives its foundation/date statement from the
-unchanged saved `status.json` rules. No feature interaction contacts a game,
-executes a plugin or queries a live service.
+The public FLAREMP page presents the multiplayer platform, a creator blueprint,
+five interactive feature scenes, seven concise server-operator facts, a small
+reference-server link, access status and FAQ. It loads only `showcase.css`,
+`status-summary.js` and `showcase.js`. Original stylized sunset/city SVG scenes
+explain relevance, movement, regional authority, group visibility and plugin
+packages. A shared state model updates geometry, readable HTML, pressed controls
+and live captions together. Finite 440–500 ms transitions make each selection
+visible; pause, reduced motion, Save Data and hidden tabs show the identical
+static outcome. Retired photographic object, walking, camera and two-photo
+comparison modules remain historical files and are not loaded by the main page.
 
-The original wordmark, favicon, accepted `urban-*-v2.webp` art and licensed MP4s
-are retained. Native links, fragment history, no-JS examples, finite media,
-Save Data, reduced motion and a single motion control remain available.
-See `docs/web/flaremp-layout-implementation.md` for the state contracts and
-verification, and `docs/web/flaremp-layout-plan.md` for the approved direction.
+FLAREMP supplies a client/server foundation and a planned extension system.
+Creators choose their own gamemodes. Our Reallife project is a separate planned
+reference server with its own jobs, economy, civic and housing concepts. The
+main page retains only a compact `#reallife-story` teaser linking to
+`./reference-server.html`. That standalone page loads its own CSS/JS and the
+original world art; its canonical URL is `https://reallife.flaremp.net/`. The
+relative main-page link works on the current host while DNS/vhost rollout is
+handled separately. No public game-server connection or release is offered.
+
+`development.html` keeps its engineering archive, existing styles and `site.js`.
+Both pages use the same validated saved summary from `status-summary.js` and
+unchanged `status.json`. The public source link does not imply a public client,
+server or SDK release. Original wordmark, favicon, hero, licensed video/credits
+and seven operator facts are retained. Native fragments, back/forward history,
+complete no-JS defaults, deferred media and poster fallbacks remain available.
+No feature interaction executes a plugin or contacts a game service.
 
 Production uses the existing checked automatic deployment from `main` through
-`ops/flaremp-web/deploy.py`: validate a complete immutable release, then switch
-atomically. New public entrypoints are required and syntax/HTTP checked;
-retained legacy releases remain valid rollback targets. A website commit does
-not change the core or grant public client/server/SDK access.
+`ops/flaremp-web/deploy.py`. Reference-page files are required and syntax/HTTP
+checked; conditional health checks preserve retained rollback targets. A website
+commit does not change the core. See
+`docs/web/feature-scenes-and-reference-scope.md` for current state contracts.
 
-Local validation: `node --test website/check.mjs`. Private standalone reviews:
+Validation: `node --test website/check.mjs` passes 194 tests, including all 184
+archive regressions. Deploy tests pass 8/8. Private standalone reviews use
 `node website/make-preview.mjs /path/to/new.html`, adding `--development` for the
-archive. Both variants embed the exact saved status, matching stills, original
-art and their own scripts/styles. Public alternate object-motion states keep working
-without network requests. Do not commit or publish these private previews.
+archive. The main inline bundle executes all current feature choices without
+runtime requests; it does not embed retired motion modules. Do not publish
+private review outputs or temporary QA/proof pages.
 
 The following sections are chronological historical records. Statements about
 shared entrypoints, earlier assets, missing deployment or previous review

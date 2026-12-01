@@ -1,36 +1,93 @@
-/* FLAREMP public experience. Every control renders a complete, stable local example.
-   No game connection, package execution, telemetry or external request is made. */
-// Copy and access boundaries only; object compositing is authored in object-motion/region-car.js.
+/* Public examples describe states; they do not execute platform or game code. */
 const FlareShowcase=(()=>{
-  const assets={street:'urban-street-v2.webp',aerial:'urban-aerial-v2.webp',plaza:'urban-plaza-v2.webp',creator:'urban-creator-v2.webp',patch:'object-motion/coupe-clean-patch.webp',worldArrival:'object-motion/plaza-arrival.webp',worldQuiet:'object-motion/plaza-quiet.webp'};
+  const assets={street:'urban-street-v2.webp',aerial:'urban-aerial-v2.webp',plaza:'urban-plaza-v2.webp',creator:'urban-creator-v2.webp'};
   const imageURL=asset=>asset.startsWith('data:')?asset:'./'+asset;
-  const captions={
-    sync:{predict:'Prediction · compare local movement on the left with the last accepted server position on the right. Illustrative local concept.',reconcile:'Server correction · the client overshoots, then snaps back to the shorter move accepted by the server.',smooth:'Small correction · the server keeps its accepted position while the client eases a small display offset away.',interpolate:'Other players · the server advances in snapshots; the client draws the motion between accepted positions.',hold:'Missing update · the client holds its last received position while the server continues. No client extrapolation.'},
-    mesh:{a:'At the harbor · the coupe is in the first part of the street. Region A owns the state in this planned handover concept.',prepare:'Approaching a region · the car approaches the crossing; Region A keeps authority while the next region prepares. Planned handover.',blocked:'Interrupted handover · the car brakes and rolls back before the crossing. Region A keeps authority. Planned concept, not a live transfer.',b:'After handover · the car crosses the intersection. Region B alone would own the accepted state after a validated cutover. Planned concept.'},
-    dimension:{a:'Public square · the original plaza suggests a shared community gathering. Dimension-based visibility is a local foundation.',b:'Private event · a still view of the gathering by the food truck. Separate event contexts and membership are planned.',planned:'Event setup · preparing and closing a community space is planned. An automatic instance manager is not available.'},
-    sdk:{preflight:'Package checks · exact versions and permissions can be checked in local test data. A valid plan does not activate a package.',lifecycle:'Local trial · fixed start, tick and stop operations are tested with original local fixtures. This is not a public script engine.',runtime:'Public plugins · a public TypeScript runtime and third-party activation remain planned. The photographed workspace is a creator concept.'}
-  };
-  function streaming(range='near'){return {caption:range==='wide'?'Wider area · the coupe remains visible farther down the same street. A local relevance concept, not live streaming.':'Nearby · the coupe disappears as it moves beyond the nearer area. A local relevance concept, not live streaming.'};}
-  function objectAssets(){return {source:imageURL(assets.street),patch:imageURL(assets.patch)};}
-  function worldStill(key){return imageURL(key==='b'?assets.worldArrival:key==='planned'?assets.worldQuiet:assets.plaza);}
-  function feature(attr,key){return {caption:captions[attr]?.[key]||''};}
-  function life(key='civic'){
-    const names={work:'street',civic:'plaza',home:'aerial'};
-    const caption={work:'Work & trade · the street is a setting for planned jobs, companies and trading.',civic:'Town & government · a waterfront gathering is a setting for planned community rules.',home:'Home & weather · a view of city blocks and private places. Homes and dynamic weather are planned.'};
-    return {src:imageURL(assets[names[key]||'plaza']),caption:caption[key]||caption.civic};
+  const objects=[{id:'character',name:'Your character',near:true,wide:true},{id:'van',name:'Nearby van',near:true,wide:true},{id:'barrier',name:'Road barrier',near:true,wide:true},{id:'coupe',name:'Parked coupe',near:false,wide:true},{id:'truck',name:'Food truck',near:false,wide:true},{id:'crane',name:'Harbor crane',near:false,wide:false}];
+  // Original schematic city language, isolated from the engineering archive.
+  // Geometry and readable HTML share the same illustrative state model.
+  const badge=(color,label)=>`<span><i style="--key:${color}"></i>${label}</span>`;
+  const mint='#74f9dd',pink='#ff8db7',amber='#ffca94',muted='#63738e';
+  function city(kind,content){
+    const id='flare-scene-'+kind;
+    return `<svg viewBox="0 0 640 260" aria-hidden="true" focusable="false"><defs><linearGradient id="${id}-sky" x2="0" y2="1"><stop stop-color="#28223f"/><stop offset="1" stop-color="#0c1729"/></linearGradient><linearGradient id="${id}-sun" x2="0" y2="1"><stop stop-color="#ffcb99"/><stop offset="1" stop-color="#fb6caa" stop-opacity=".12"/></linearGradient><pattern id="${id}-grid" width="40" height="32" patternUnits="userSpaceOnUse"><path d="M40 0H0V32" fill="none" stroke="#7aa4c4" stroke-opacity=".12"/></pattern></defs><path d="M0 0H640V260H0Z" fill="url(#${id}-sky)"/><circle cx="510" cy="47" r="68" fill="url(#${id}-sun)" opacity=".55"/><path d="M0 69H640M0 79H640M0 92H640" stroke="#131d30" stroke-width="5"/><path d="M0 105H640V260H0Z" fill="url(#${id}-grid)"/><g fill="#17283d" stroke="#40506d" stroke-width="1"><path d="M0 103V65H24V44H47V83H65V60H85V104M105 102V75H133V49H154V101M175 103V69H198V39H216V70H240V103M413 103V74H433V52H458V103M554 103V60H581V35H604V76H624V55H640V103"/></g><path d="M0 249L146 115M640 249L494 115M0 230H640" stroke="#6e83a3" stroke-opacity=".16" fill="none"/>${content}</svg>`;
   }
-  function blueprint(selection={mode:'reallife',inventory:true,jobs:false,hud:true}){
-    const sandbox=selection.mode==='sandbox',server=[selection.inventory?'Inventory (Crate, Key)':'',selection.jobs?'Jobs (Depot → Pier)':''].filter(Boolean).join(' · ')||'No server plugins selected';
-    const client=selection.hud?'Custom HUD / Destination: Pier':'No client plugins selected';
-    return {name:sandbox?'Sandbox':'Reallife',rule:sandbox?'Choose either starting district':'Deliver the cargo to open the dock',server,client,summary:`${sandbox?'Custom sandbox':'Reallife vision'} · server: ${[selection.inventory?'Inventory':'',selection.jobs?'Jobs':''].filter(Boolean).join(', ')||'None selected'} · client: ${selection.hud?'Custom HUD':'None selected'}. Planned example only.`};
+  function scene(kind,key,model){
+    let art='',legend='';
+    if(kind==='streaming'){
+      const positions=[[314,175],[362,172],[252,201],[155,135],[466,193],[565,125]];
+      const radius=key==='wide'?213:103;
+      art=`<g fill="#1e3047" stroke="#45607c"><path d="M66 107h109v42H66zM71 181h100v45H71zM435 111h92v42h-92zM489 205h86v33h-86z"/><path d="M20 164H620M204 102V250M414 102V250" fill="none" stroke="#64718a" stroke-width="5"/></g><ellipse cx="314" cy="175" rx="${radius}" ry="${radius*.34}" fill="#74f9dd0d" stroke="${mint}" stroke-width="2" stroke-dasharray="6 6" data-scene-reveal/><g fill="none" stroke="${mint}" stroke-opacity=".5">${objects.map((o,i)=>model.included.includes(o.id)?`<path d="M314 175L${positions[i].join(' ')}"/>`:'').join('')}</g>${objects.map((o,i)=>{const [x,y]=positions[i],on=model.included.includes(o.id),color=i===0?pink:on?mint:muted;return `<g data-scene-object="${o.id}" data-visible="${on}" data-scene-reveal transform="translate(${x} ${y})" opacity="${on?1:.4}"><circle r="15" fill="${on?'#163e40':'#182438'}" stroke="${color}" stroke-width="2"/><path d="${i===0?'M-7 8V3Q0-3 7 3V8M-3-7a3 3 0 1 0 6 0a3 3 0 1 0-6 0':i===2?'M-8 5L0-8L8 5ZM-4 5V9M4 5V9':i===5?'M-8 6V-8H6M-4-7V6M-9 7H8':'M-8-4H6L10 2V6H-10V1ZM-5 6V9M6 6V9'}" fill="none" stroke="${color}" stroke-width="1.7"/></g>`;}).join('')}`;
+      legend=badge(pink,'You')+badge(mint,key==='wide'?'Wider relevance area':'Nearby relevance area')+badge(muted,'Outside objects stay dim');
+    }else if(kind==='sync'){
+      const states={predict:{accepted:260,display:470,start:190,ghost:0,label:'Estimate ahead of confirmation'},reconcile:{accepted:300,display:300,start:500,ghost:500,label:'Rejected estimate → accepted state'},smooth:{accepted:360,display:360,start:410,ghost:410,label:'Small visual offset → accepted state'},interpolate:{accepted:470,display:325,start:180,ghost:180,label:'Display between snapshots A and B'},hold:{accepted:480,display:230,start:230,ghost:0,label:'Display holds the last received state'}};
+      const m=states[key]||states.predict;
+      art=`<path d="M55 175H585" stroke="#31435d" stroke-width="40"/><path d="M55 157H585M55 193H585" stroke="#68839d" stroke-width="1.5"/><path d="M55 175H585" stroke="#91a1b3" stroke-dasharray="14 14" stroke-opacity=".45"/>${key==='interpolate'?'<path d="M180 144H470" stroke="#ffca94" stroke-width="3" stroke-dasharray="5 5"/><circle cx="180" cy="175" r="11" fill="none" stroke="#ffca94" stroke-width="3"/>':''}${m.ghost?`<circle cx="${m.ghost}" cy="175" r="17" fill="none" stroke="${pink}" stroke-width="2" stroke-dasharray="4 4" opacity=".5"/>`:''}<path d="M${m.accepted} 121L${m.accepted+12} 133L${m.accepted} 145L${m.accepted-12} 133Z" fill="${mint}"/><path d="M${m.accepted} 145V159" stroke="${mint}" stroke-width="2"/><g data-motion-marker data-enter-x="${m.start-m.display}" data-display-position="${m.display}"><circle cx="${m.display}" cy="175" r="17" fill="#412742" stroke="${pink}" stroke-width="3"/><circle cx="${m.display}" cy="175" r="5" fill="${pink}"/></g>${key==='hold'?`<path d="M221 210V228M239 210V228" stroke="${pink}" stroke-width="5"/>`:key==='reconcile'?`<path d="M487 205L513 231M513 205L487 231" stroke="${pink}" stroke-width="3"/>`:''}`;
+      legend=badge(pink,'Display')+badge(mint,'Accepted state')+`<strong>${m.label}</strong>`;
+    }else if(kind==='mesh'){
+      const b=model.owner==='b',cx=b?471:169;
+      art=`<path d="M36 116L270 101L294 228L59 244Z" fill="${b?'#17283d':'#153d43'}" stroke="${b?muted:mint}" stroke-width="2"/><path d="M370 101L604 116L581 244L346 228Z" fill="${b?'#153d43':'#17283d'}" stroke="${b?mint:muted}" stroke-width="2"/><g fill="none" stroke="#6b8c9f" stroke-opacity=".45"><path d="M83 146L253 135M94 181L261 170M110 217L268 204M390 135L558 146M381 170L547 181M374 204L532 217M143 111L177 236M211 106L244 231M428 106L399 231M494 111L463 236"/></g><path d="M320 99V246" stroke="${key==='blocked'?pink:'#8291ad'}" stroke-dasharray="5 6" stroke-width="2"/>${key==='prepare'?`<path d="M210 175H420" fill="none" stroke="${amber}" stroke-dasharray="7 6" stroke-width="3" data-scene-reveal/><circle cx="471" cy="175" r="23" fill="none" stroke="${amber}" stroke-dasharray="5 4" stroke-width="2"/>`:key==='blocked'?`<path d="M210 175H307M310 163L332 187M332 163L310 187" stroke="${pink}" stroke-width="4" fill="none"/>`:key==='b'?`<path d="M210 175H441" stroke="${mint}" stroke-width="3"/><path d="M430 166L442 175L430 184" stroke="${mint}" fill="none" stroke-width="3"/>`:''}<g data-motion-marker data-enter-x="${b?-302:0}" data-scene-owner="${model.owner}"><circle cx="${cx}" cy="175" r="25" fill="#163e40" stroke="${mint}" stroke-width="2"/><path d="M${cx-9} 175L${cx-2} 182L${cx+11} 167" fill="none" stroke="${mint}" stroke-width="4"/><circle cx="${cx}" cy="175" r="34" fill="none" stroke="${mint}" stroke-opacity=".3"/></g>`;
+      legend=badge(mint,'Single writer: Region '+model.owner.toUpperCase())+badge(key==='blocked'?pink:amber,{a:'B waiting',prepare:'B ready · awaiting cutover',blocked:'Cutover blocked · A retains control',b:'A released write permission'}[key]);
+    }else if(kind==='world'){
+      const privateGroup=key==='b',setup=key==='planned';
+      art=`<path d="M40 181L175 111L310 181L175 248Z" fill="${!setup&&!privateGroup?'#164044':'#17283d'}" stroke="${!setup&&!privateGroup?mint:muted}" stroke-width="2"/><path d="M330 181L465 111L600 181L465 248Z" fill="${privateGroup?'#432944':'#17283d'}" stroke="${privateGroup?pink:muted}" stroke-width="2"/><path d="M175 128V230M62 181H288M465 128V230M352 181H578" stroke="#7893ac" stroke-opacity=".25"/><path d="M319 110V249" stroke="#8995ae" stroke-dasharray="4 7" opacity=".4"/>${setup?`<path d="M445 166H485M465 146V186" stroke="${amber}" stroke-width="3"/><path d="M420 181L465 158L510 181L465 204Z" fill="none" stroke="${amber}" stroke-dasharray="5 5"/>`:model.members.map((name,i)=>{const x=(privateGroup?423:124)+i*46,y=176+(i%2?18:0);return `<g data-scene-member="${name.toLowerCase()}" data-scene-reveal><ellipse cx="${x}" cy="${y+15}" rx="17" ry="8" fill="${privateGroup?pink:mint}" opacity=".18"/><path d="M${x-10} ${y+12}V${y}Q${x} ${y-8} ${x+10} ${y}V${y+12}" fill="${privateGroup?'#71385a':'#24616a'}" stroke="${privateGroup?pink:mint}" stroke-width="2"/><circle cx="${x}" cy="${y-13}" r="7" fill="${privateGroup?pink:mint}"/></g>`;}).join('')}`;
+      legend=badge(mint,'Public context')+badge(pink,'Private context')+`<strong>${setup?'Setup · no members assigned':model.members.length+' illustrative members in '+(privateGroup?'private':'public')+' context'}</strong>`;
+    }else{
+      const fixture=key==='lifecycle',runtime=key==='runtime';
+      const box=(x,y,w,h,color,content='')=>`<path d="M${x} ${y}l14-10h${w}v${h}l-14 10h-${w}Z" fill="#172b40" stroke="${color}" stroke-width="2"/><path d="M${x} ${y}h${w}v${h}M${x+w} ${y}l14-10" fill="none" stroke="${color}" opacity=".45"/>${content}`;
+      art=runtime?`${box(245,125,136,82,muted)}<path d="M292 160V148a21 21 0 0 1 42 0v12M286 160H340V195H286Z" fill="#302b41" stroke="${amber}" stroke-width="3"/><path d="M115 171H230M405 171H525" stroke="${muted}" stroke-dasharray="6 7" stroke-width="2"/>`:fixture?`<path d="M130 178H510" stroke="${mint}" stroke-width="3"/>${[110,270,430].map((x,i)=>box(x,133,85,76,[mint,amber,pink][i],`<g data-scene-reveal><circle cx="${x+43}" cy="168" r="17" fill="${[mint,amber,pink][i]}" opacity=".13"/><path d="${i===0?`M${x+38} 156l17 12-17 12Z`:i===1?`M${x+33} 168H${x+53}M${x+43} 158V178`:`M${x+35} 160h16v16h-16Z`}" fill="none" stroke="${[mint,amber,pink][i]}" stroke-width="3"/></g>`)).join('')}`:`<path d="M219 176H278M362 176H420" stroke="${mint}" stroke-width="3"/>${box(75,135,130,78,pink,'')}${box(284,146,64,59,mint,`<path d="M300 176l9 9 18-21" fill="none" stroke="${mint}" stroke-width="4"/>`)}${box(436,126,112,39,mint)}${box(436,186,112,39,amber)}<g data-scene-reveal><path d="M100 157h82M100 174h56M100 191h68" stroke="${pink}" stroke-width="3"/></g>`;
+      legend=fixture?badge(mint,'Start')+badge(amber,'Tick')+badge(pink,'Stop · fixed local fixture'):runtime?badge(amber,'Public runtime · planned')+badge(muted,'No package activation'):badge(pink,'Package 1.0.0')+badge(mint,'Version review')+badge(amber,'Permission review');
+    }
+    return `<div class="concept-scene-art">${city(kind,art)}</div><div class="concept-scene-key">${legend}</div>`;
+  }
+  const step=(label,value)=>`<li><span>${label}</span><strong>${value}</strong></li>`;
+  const result=(title,body,note,kind='')=>`<div class="state-result ${kind}"><strong>${title}</strong><p>${body}</p><small>${note}</small></div>`;
+  function streaming(key='near'){
+    const range=key==='wide'?'wide':'near',inside=objects.filter(o=>o[range]),outside=objects.filter(o=>!o[range]);
+    const bucket=(label,list,included)=>`<div class="object-bucket"><h4>${label}<span>${list.length}</span></h4><ul>${list.map(o=>`<li data-example-object="${o.id}" data-included="${included}"><strong>${o.name}</strong><span>${included?'Included':'Outside'}</span></li>`).join('')}</ul></div>`;
+    return {html:`<div class="state-head"><strong>${inside.length} of ${objects.length} example objects included</strong><small>Illustrative set · not server capacity</small></div><div class="object-buckets">${bucket('Included',inside,true)}${bucket('Outside',outside,false)}</div>`,summary:`${range==='wide'?'Wider area':'Nearby'} includes ${inside.map(o=>o.name.toLowerCase()).join(', ')}. These are illustrative objects, not a player or performance measurement.`,included:inside.map(o=>o.id),outside:outside.map(o=>o.id)};
+  }
+  const movement={
+    predict:{title:'Shown before confirmation',steps:['Move forward','Waiting for server','Estimated position'],body:'Your input appears immediately. The server has not confirmed this estimate yet.',note:'Estimate · not authoritative',result:'prediction'},
+    reconcile:{title:'Rejected estimate replaced',steps:['Movement estimate','Estimate rejected','Accepted position'],body:'Discard the rejected estimate and rebuild the display from the accepted server position.',note:'The server decides the accepted state',result:'correction'},
+    smooth:{title:'Only the display eases back',steps:['Small accepted correction','Logical state updated','Visual offset fades'],body:'The accepted state is already fixed. A small display offset is eased away.',note:'Display-only adjustment',result:'smoothing'},
+    interpolate:{title:'A position between snapshots',steps:['Snapshots A and B','Both accepted','Display between A and B'],body:'Remote movement is drawn between two received states instead of inventing a new server state.',note:'Presentation between accepted updates',result:'interpolation'},
+    hold:{title:'Hold the last received position',steps:['No new snapshot','No newer update received','Keep last position'],body:'Wait at the last received position. The client does not invent a future position.',note:'Missing update · no extrapolation',result:'hold'}
+  };
+  function sync(key='predict'){
+    const m=movement[key]||movement.predict;
+    return {html:`<ol class="movement-steps" aria-label="Input, check and visible result">${m.steps.map((v,i)=>step(['Input','Check','Display'][i],v)).join('')}</ol><div data-movement-result="${m.result}">${result(m.title,m.body,m.note)}</div>`,summary:`${m.title}. ${m.body}`,result:m.result};
+  }
+  function mesh(key='a'){
+    if(!['a','prepare','blocked','b'].includes(key))key='a';
+    const owner=key==='b'?'b':'a',states={a:['Active writer','Waiting'],prepare:['Active writer','Ready · waiting for cutover'],blocked:['Active writer','Waiting · handover stopped'],b:['Standby','Active writer']}[key];
+    const note={a:'B has no write permission.',prepare:'Preparing B does not give it write permission.',blocked:'No cutover occurred. A remains the only writer.',b:'After validated cutover, A gives up write permission.'}[key];
+    return {owner,html:`<div class="authority-summary"><span>Exactly one active writer</span><strong>Region ${owner.toUpperCase()}</strong></div><div class="region-cards">${['a','b'].map((r,i)=>`<article class="region-state" data-region="${r}" data-writer="${r===owner}"><h4>Region ${r.toUpperCase()}</h4><strong>${states[i]}</strong><small>${r===owner?'Write permission granted':'No write permission'}</small></article>`).join('')}</div><p class="state-note">${note} <span>Planned handover concept.</span></p>`,summary:`Region ${owner.toUpperCase()} is the only active writer. ${note} Live regional handover remains planned.`};
+  }
+  const members={a:['Alex','Morgan','Sam'],b:['Riley','Taylor']};
+  function world(key='a'){
+    const setup=key==='planned',active=setup?[]:members[key==='b'?'b':'a'],other=setup?[]:members[key==='b'?'a':'b'];
+    const context=setup?'Event setup':key==='b'?'Private event':'Public square';
+    return {members:active,html:`<div class="state-head"><strong>${context}</strong><small>${setup?'Planned lifecycle':'Illustrative members · not live players'}</small></div><div class="group-context"><div><span class="state-label">Members in this context</span>${active.length?`<ul class="participant-list">${active.map(m=>`<li data-example-member="${m.toLowerCase()}">${m}</li>`).join('')}</ul>`:'<p class="empty-context">No members assigned</p>'}</div><div><span class="state-label">${setup?'Lifecycle goal':'Other context'}</span><p>${setup?'Prepare the context, then close it and release membership.':other.join(' · ')}</p></div></div><p class="state-note">${setup?'Instance preparation and closure are planned.':'Dimension filtering is a local foundation; automatic event instances remain planned.'}</p>`,summary:`${context}: ${setup?'no members assigned; instance lifecycle is planned':active.join(', ')+' are in the illustrative context; '+other.join(', ')+' are outside it'}.`};
+  }
+  function sdk(key='preflight'){
+    if(!['preflight','lifecycle','runtime'].includes(key))key='preflight';
+    const states={preflight:{title:'Metadata review',body:'Compare an exact version and requested permissions with an operator’s selection.',note:'Review only · no package activation',status:'Local data example'},lifecycle:{title:'Fixed local fixture',body:'Start, tick and stop use bounded original test operations. No general script engine runs here.',note:'Illustration only · no code is executed by this page',status:'Local fixture only'},runtime:{title:'Public runtime planned',body:'A public TypeScript plugin runtime and third-party activation are not available.',note:'No public runtime or activation',status:'Not available'}};
+    const m=states[key];
+    return {phase:key,html:`<div class="package-card"><div class="state-head"><strong>community-tools <span>1.0.0</span></strong><small>Illustrative package</small></div><dl class="package-facts"><div><dt>Requested permissions</dt><dd><code>world.read</code><code>events.publish</code></dd></div><div><dt>Check / runtime status</dt><dd>${m.status}</dd></div></dl></div>${key==='lifecycle'?'<ol class="fixture-steps" aria-label="Local fixture lifecycle"><li>Start</li><li>Tick</li><li>Stop</li></ol>':''}${result(m.title,m.body,m.note,key==='runtime'?'state-unavailable':'')}`,summary:`${m.title}. ${m.body} ${m.note}.`};
+  }
+  function feature(name,key){const model=(name==='streaming'?streaming:name==='sync'?sync:name==='mesh'?mesh:name==='world'?world:sdk)(key);return {...model,scene:scene(name,key,model)};}
+  function blueprint(selection={mode:'custom',inventory:true,jobs:false,hud:true}){
+    const sandbox=selection.mode==='sandbox',server=[selection.inventory?'Inventory (Crate, Key)':'',selection.jobs?'Jobs (optional task example)':''].filter(Boolean).join(' · ')||'No server plugins selected';
+    const client=selection.hud?'Custom HUD / optional interface example':'No client plugins selected';
+    return {name:sandbox?'Sandbox':'Custom gamemode',rule:sandbox?'Define open-ended activities for your community.':'Define your own rules, goals and progression.',server,client,summary:`${sandbox?'Sandbox':'Custom gamemode'} · optional server examples: ${[selection.inventory?'Inventory':'',selection.jobs?'Jobs':''].filter(Boolean).join(', ')||'None selected'} · optional client example: ${selection.hud?'Custom HUD':'None selected'}. Public runtime planned.`};
   }
   function perspective(key='player'){
-    if(key==='server')return {src:imageURL(assets.aerial),kind:'mesh',state:'a',title:'Server / One accepted state',caption:'A single authority accepts world state. Public server releases are planned.'};
-    if(key==='world')return {src:imageURL(assets.plaza),kind:'world',state:'a',title:'World / A shared place',caption:'A photographic study of a planned shared world context.'};
-    return {src:imageURL(assets.street),kind:'sync',state:'predict',title:'Player / A responsive screen',caption:'A photographic movement concept. A graphical client is planned.'};
+    if(key==='server')return {src:imageURL(assets.aerial),title:'Server / One accepted state',caption:'The local foundation owns authoritative state. Public server releases are planned.'};
+    if(key==='world')return {src:imageURL(assets.plaza),title:'World / A shared context',caption:'Visibility and membership belong to platform concepts; each server defines its gameplay.'};
+    return {src:imageURL(assets.street),title:'Player / A presentation',caption:'Prediction and interpolation are presentation concepts. A graphical client is planned.'};
   }
   const featureForHash=hash=>({'#platform-client':'sync','#platform-server':'mesh','#platform-creator':'sdk','#tech-streaming':'streaming','#tech-sync':'sync','#tech-mesh':'mesh','#tech-world':'world','#tech-sdk':'sdk'})[hash]||null;
-  return {streaming,feature,life,blueprint,perspective,featureForHash,objectAssets,worldStill};
+  return {feature,blueprint,perspective,featureForHash,streaming,sync,mesh,world,sdk};
 })();
 
 if(typeof document!=='undefined')(()=>{
@@ -38,46 +95,31 @@ if(typeof document!=='undefined')(()=>{
   const root=document.documentElement,reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)'),connection=window.navigator?.connection;
   const motion=$('#motion-toggle'),featureStage=$('#feature-stage'),features=all('[data-feature]');
   let paused=false,activeFeature='streaming',activeRole='player',view='reading';
-  let featureBusyUntil=0,interactionTimer=0;
+  let featureBusyUntil=0;
   const quiet=()=>paused||reduceMotion.matches||connection?.saveData||document.hidden;
   const setPressed=(selector,attribute,value)=>{for(const button of all(selector))button.setAttribute('aria-pressed',String(button.dataset[attribute]===value));};
-  const pendingScenes=new Set(),objectScenes=new Map();
-  const objectTopics=new Set(['streaming','sync','mesh']);
-  const frameFor=name=>$(`#${{streaming:'interest',sync:'sync',mesh:'mesh',world:'dimension',sdk:'sdk'}[name]}-demo`);
-  function sceneState(name){return name==='streaming'?choice.range:choice[{sync:'sync',mesh:'mesh',world:'dimension',sdk:'sdk'}[name]];}
-  function visibleFrame(frame){return !frame.closest?.('[hidden]')&&inViewport(frame);}
-  function showObject(name,animate){
-    const frame=frameFor(name),state=sceneState(name);let record=objectScenes.get(name);
-    if(!record){
-      // Do not decode/composite below-the-fold scenes until they are selected and visible.
-      if(!visibleFrame(frame))return;
-      const module=window.FlareObjectMotion;if(!module)return;
-      const assets=FlareShowcase.objectAssets();
-      const controller=module.mount(frame,{...assets,initial:state,comparison:name==='sync'});
-      if(!controller)return;
-      record={controller,version:0,ready:false};objectScenes.set(name,record);
-      controller.ready.then(ok=>{record.ready=ok;});
-    }
-    const version=++record.version;
-    const play=()=>{if(version!==record.version||!record.ready)return;record.controller.play(state,animate&&visibleFrame(frame)&&!quiet());};
-    if(record.ready)play();else record.controller.ready.then(play);
+  const stateAnimations=new Map();
+  function settleStateAnimations(){for(const animations of stateAnimations.values())for(const animation of animations)animation.cancel();stateAnimations.clear();}
+  function animateState(name,panel,scene){
+    const animations=new Set();stateAnimations.set(name,animations);
+    const run=(node,frames,delay=0,duration=440)=>{if(!node?.animate)return;const animation=node.animate(frames,{duration,delay,easing:'cubic-bezier(.2,.8,.2,1)'});animations.add(animation);animation.onfinish=()=>{animations.delete(animation);if(!animations.size&&stateAnimations.get(name)===animations)stateAnimations.delete(name);};};
+    for(const [i,node] of [...scene.querySelectorAll('[data-scene-reveal]')].entries())run(node,[{opacity:.08},{opacity:Number(node.getAttribute('opacity')||1)}],Math.min(i*55,275));
+    for(const node of scene.querySelectorAll('[data-motion-marker]')){const offset=Number(node.getAttribute('data-enter-x')||0);run(node,offset?[{transform:`translateX(${offset}px)`,opacity:.45},{transform:'translateX(0)',opacity:1}]:[{opacity:.25},{opacity:1}],0,500);}
+    for(const [i,node] of [...panel.querySelectorAll('.object-bucket li,.participant-list li,.fixture-steps li')].entries())run(node,[{opacity:.1,transform:'translateY(12px)'},{opacity:1,transform:'none'}],Math.min(i*55,275));
+    for(const [i,node] of [...panel.querySelectorAll('.movement-steps li')].entries())run(node,[{opacity:.3,transform:'translateY(10px)',backgroundColor:'#74f9dd25'},{opacity:1,transform:'none',backgroundColor:'transparent'}],i*70);
+    for(const node of panel.querySelectorAll('.state-result,.region-state[data-writer="true"],.package-card'))run(node,[{opacity:.2,transform:'translateY(12px)'},{opacity:1,transform:'none'}],80);
   }
   function paintFeature(name,animate=false){
-    const attr={sync:'sync',mesh:'mesh',world:'dimension',sdk:'sdk'}[name];
-    const model=name==='streaming'?FlareShowcase.streaming(choice.range):FlareShowcase.feature(attr,choice[attr]);
-    const frame=frameFor(name),id={streaming:'interest',sync:'sync',mesh:'mesh',world:'dimension',sdk:'sdk'}[name];
-    $(`#${id}-caption`).textContent=model.caption;frame.dataset.featureState=sceneState(name);
-    if(name==='mesh')frame.dataset.objectOwner=choice.mesh==='b'?'b':'a';
-    if(name==='world')frame.querySelector('img').src=FlareShowcase.worldStill(choice.dimension);
-    if(objectTopics.has(name)){
-      const visible=visibleFrame(frame);
-      if(animate&&!visible)pendingScenes.add(name);else pendingScenes.delete(name);
-      showObject(name,animate&&visible);
-      if(animate){const duration=name==='sync'?5100:4100;featureBusyUntil=Date.now()+duration;refreshMedia();window.clearTimeout(interactionTimer);interactionTimer=window.setTimeout(refreshMedia,duration);}
-    }
+    const key=name==='streaming'?choice.range:choice[{sync:'sync',mesh:'mesh',world:'dimension',sdk:'sdk'}[name]];
+    const model=FlareShowcase.feature(name,key),panel=$(`[data-state-panel="${name}"]`),scene=$(`[data-feature-scene="${name}"]`);
+    for(const animation of stateAnimations.get(name)||[])animation.cancel();stateAnimations.delete(name);
+    panel.innerHTML=model.html;panel.dataset.state=key;scene.innerHTML=model.scene;scene.dataset.state=key;
+    const id={streaming:'interest',sync:'sync',mesh:'mesh',world:'dimension',sdk:'sdk'}[name];
+    $(`#${id}-caption`).textContent=model.summary;
+    if(animate&&!quiet())animateState(name,panel,scene);
   }
-  const choice={range:'near',sync:'predict',mesh:'a',dimension:'a',sdk:'preflight',life:'civic'};
-  const blueprint={mode:'reallife',inventory:true,jobs:false,hud:true};
+  const choice={range:'near',sync:'predict',mesh:'a',dimension:'a',sdk:'preflight'};
+  const blueprint={mode:'custom',inventory:true,jobs:false,hud:true};
   function renderBlueprint(animate=false){
     const model=FlareShowcase.blueprint(blueprint),node=$('#creator-blueprint');
     node.dataset.mode=blueprint.mode;for(const key of ['inventory','jobs','hud'])node.dataset[key]=blueprint[key]?'on':'off';
@@ -87,9 +129,9 @@ if(typeof document!=='undefined')(()=>{
     for(const button of all('[data-blueprint-plugin]'))button.setAttribute('aria-pressed',String(blueprint[button.dataset.blueprintPlugin]));
 
   }
-  function renderLife(){const model=FlareShowcase.life(choice.life);$('[data-life-scene] img').src=model.src;$('#life-caption').textContent=model.caption;$('#reallife-story').dataset.life=choice.life;setPressed('[data-life]','life',choice.life);}
   function selectFeature(name,animate=true){
     if(!features.some(n=>n.dataset.feature===name))return;
+    if(name!==activeFeature)settleStateAnimations();
     activeFeature=name;for(const panel of features)panel.hidden=panel.dataset.feature!==name;
     for(const link of all('.feature-nav a')){if(FlareShowcase.featureForHash(link.hash)===name)link.setAttribute('aria-current','true');else link.removeAttribute('aria-current');}
     featureStage.dataset.active=name;paintFeature(name,animate);
@@ -107,10 +149,9 @@ if(typeof document!=='undefined')(()=>{
 
   }
   const bind=(attr,valid,action)=>{for(const button of all(`[data-${attr}]`))button.addEventListener('click',()=>{const key=button.getAttribute(`data-${attr}`);if(valid.includes(key))action(key);});};
-  bind('life',['work','civic','home'],key=>{choice.life=key;renderLife(true)});
   bind('interest',['near','wide'],key=>{choice.range=key;setPressed('[data-interest]','interest',key);paintFeature('streaming',true)});
   for(const [attr,values,name] of [['sync',['predict','reconcile','smooth','interpolate','hold'],'sync'],['mesh',['a','prepare','blocked','b'],'mesh'],['dimension',['a','b','planned'],'world'],['sdk',['preflight','lifecycle','runtime'],'sdk']])bind(attr,values,key=>{choice[attr]=key;setPressed(`[data-${attr}]`,attr,key);paintFeature(name,true)});
-  bind('blueprint-mode',['reallife','sandbox'],key=>{blueprint.mode=key;renderBlueprint(true)});
+  bind('blueprint-mode',['custom','sandbox'],key=>{blueprint.mode=key;renderBlueprint(true)});
   bind('blueprint-plugin',['inventory','jobs','hud'],key=>{blueprint[key]=!blueprint[key];renderBlueprint(true)});
   bind('signal-view',['cinematic','reading'],key=>{view=key;renderPerspective(true)});
   bind('perspective',['player','server','world'],key=>{activeRole=key;renderPerspective(true)});
@@ -127,7 +168,7 @@ if(typeof document!=='undefined')(()=>{
     root.classList.toggle('pause-motion',paused);root.classList.toggle('quiet-motion',!!quiet());
     motion.setAttribute('aria-pressed',String(paused||reduceMotion.matches));motion.disabled=reduceMotion.matches;
     motion.textContent=reduceMotion.matches?'Motion reduced':paused?'Resume motion':'Pause motion';
-    if(quiet()){heroWorld.style.transform='none';for(const scene of objectScenes.values())scene.controller.settle();}
+    if(quiet()){heroWorld.style.transform='none';settleStateAnimations();}
     refreshMedia();scheduleHero();
   }
   motion.addEventListener('click',()=>{if(reduceMotion.matches)return;paused=!paused;syncMotion()});
@@ -172,12 +213,10 @@ if(typeof document!=='undefined')(()=>{
   if(typeof window.IntersectionObserver==='function'){
     mediaObserver=new window.IntersectionObserver(entries=>{for(const e of entries){if(e.isIntersecting&&e.intersectionRatio>=.18)visible.add(e.target);else visible.delete(e.target);}refreshMedia();},{threshold:[0,.18]});
     for(const video of films)mediaObserver.observe(video);
-    const featureObserver=new window.IntersectionObserver(entries=>{for(const entry of entries){const name=entry.target.closest('[data-feature]')?.dataset.feature;if(!entry.isIntersecting&&objectScenes.has(name))objectScenes.get(name).controller.settle();if(entry.isIntersecting&&name===activeFeature&&pendingScenes.has(name))paintFeature(name,true);}},{threshold:.18});
-    for(const name of ['streaming','sync','mesh','world','sdk'])featureObserver.observe(frameFor(name));
     const sceneObserver=new window.IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){e.target.classList.add('scene-entered');sceneObserver.unobserve(e.target);}},{threshold:.1});
     for(const scene of all('.community-photo,.creator-photo'))sceneObserver.observe(scene);
   }
-  renderLife();renderBlueprint();for(const name of ['streaming','sync','mesh','world','sdk'])paintFeature(name,false);renderPerspective();
+  renderBlueprint();for(const name of ['streaming','sync','mesh','world','sdk'])paintFeature(name,false);renderPerspective();
   selectFeature(FlareShowcase.featureForHash(window.location.hash)||activeFeature);followHash();
   root.classList.add('experience-ready');syncMotion();
   // Load exactly the same saved summary used by the engineering archive; offline previews never fetch.

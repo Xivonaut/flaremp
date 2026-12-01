@@ -72,3 +72,63 @@
 /* Astra's raster subject moves inside a locked-off full-size source plate. */
 .feature-photo>.object-motion-film{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
 
+/* Clear feature states live below untouched atmospheric photographs. */
+.feature-photo,.showcase-feature[data-feature="streaming"] .feature-photo{aspect-ratio:2.4/1}
+.feature-photo>img{visibility:visible;transform:none!important;animation:none!important;transition:none!important}
+.feature-state{padding:18px;border:1px solid var(--line);background:#151e27;min-width:0}
+.state-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;margin-bottom:14px}
+.state-head>strong{font-size:16px;line-height:1.35}.state-head>small{font-size:11px}
+.object-buckets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.object-bucket h4{display:flex;align-items:center;justify-content:space-between;font-size:12px;line-height:1.4;margin-bottom:8px;color:var(--muted)}
+.object-bucket h4>span{font-size:13px;color:var(--paper)}.object-bucket ul{list-style:none;padding:0;margin:0;display:grid;gap:6px}
+.object-bucket li{display:flex;align-items:center;justify-content:space-between;gap:6px 10px;padding:8px 10px;border:1px solid var(--line);font-size:12px;line-height:1.35;min-width:0}
+.object-bucket li>strong{font-size:12px;font-weight:600}.object-bucket li>span{font-size:10px;color:var(--muted)}
+.object-bucket li[data-included="true"]{border-left:3px solid var(--flare)}
+.object-bucket li[data-included="false"]{border-style:dashed}
+.movement-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;list-style:none;padding:0;margin:0 0 14px}
+.movement-steps li{padding-bottom:10px;border-bottom:1px solid var(--line);min-width:0}
+.movement-steps span,.state-label{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:5px}
+.movement-steps strong{font-size:13px;font-weight:600;line-height:1.35;display:block}
+.state-result{padding:14px 16px;border-left:3px solid var(--flare);background:var(--ink-deep)}
+.state-result>strong{font-size:20px;letter-spacing:-.025em;line-height:1.2;display:block;margin-bottom:8px}
+.state-result>p{font-size:13px;line-height:1.5;margin-bottom:8px;max-width:62ch}.state-result>small{font-size:11px}
+.authority-summary{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px}
+.authority-summary>span{font-size:12px;color:var(--muted)}.authority-summary>strong{font-size:22px;letter-spacing:-.03em;color:var(--flare)}
+.region-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.region-state{border:1px solid var(--line);padding:14px;min-width:0}
+.region-state[data-writer="true"]{border-left:4px solid var(--flare);background:#ffaf8a08}
+.region-state h4{font-size:16px;margin-bottom:9px}.region-state>strong{display:block;font-size:13px;line-height:1.35}.region-state>small{display:block;font-size:10px;margin-top:8px}
+.state-note{font-size:12px;line-height:1.5;margin-top:12px;color:#d5d9de}.state-note>span{color:var(--muted)}
+.group-context{display:grid;grid-template-columns:1.15fr 1fr;gap:18px}.group-context>div{min-width:0}.group-context p{font-size:13px;line-height:1.5}
+.participant-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:8px 0 0}
+.participant-list>li{padding:7px 10px;border-left:2px solid var(--flare);background:#fff5e808;font-size:13px}
+.empty-context{padding:10px 0;border-bottom:1px dashed var(--line);color:var(--muted)}
+.package-card{margin-bottom:12px}.package-card .state-head>strong>span{color:var(--flare);font-weight:400;margin-left:10px;font-size:13px}
+.package-facts{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;margin:0}.package-facts dt{font-size:10px;color:var(--muted);margin-bottom:6px}.package-facts dd{margin:0;font-size:13px;line-height:1.5}
+.package-facts code{display:inline-block;font-size:11px;margin:0 8px 4px 0;color:var(--paper);overflow-wrap:anywhere}
+.fixture-steps{display:flex;gap:10px;list-style:none;padding:0;margin:0 0 12px}.fixture-steps>li{padding:6px 12px;border-bottom:1px solid var(--line);font-size:12px}
+.state-unavailable{border-left-style:dashed}.feature-stage .state-summary{font-size:11px;margin-top:10px;min-height:0;color:var(--muted)}
+.reference-teaser{padding-block:48px;display:flex;align-items:center;justify-content:space-between;gap:24px;border-top:1px solid var(--line)}
+.reference-teaser h2{font-size:clamp(28px,3vw,40px);margin:12px 0 14px}.reference-teaser p{font-size:14px;color:#d5d9de}.reference-teaser>.small,.reference-teaser>small{flex-shrink:0;font-size:12px;line-height:1.65}
+.creator-photo.scene-entered>img{animation:none!important;transform:none!important}
+@media(max-width:899px){.feature-state{padding:16px}.object-buckets{gap:12px}.object-bucket li{flex-wrap:wrap}.movement-steps{gap:10px}.region-state{padding:12px}.state-result>strong{font-size:19px}}
+@media(max-width:599px){.feature-state{padding:14px}.state-head{margin-bottom:12px}.state-head>strong{font-size:14px}.state-head>small{font-size:10px}.object-buckets{gap:10px}.object-bucket li{padding:7px 8px}.object-bucket li>strong{font-size:11px}.object-bucket li>span{font-size:9px}.movement-steps{gap:9px;margin-bottom:12px}.movement-steps strong{font-size:11px}.movement-steps span{font-size:9px;letter-spacing:0}.state-result{padding:12px}.state-result>strong{font-size:18px}.state-result>p{font-size:12px}.state-result>small{font-size:10px}.authority-summary>span{font-size:11px}.authority-summary>strong{font-size:20px}.region-cards{gap:9px}.region-state{padding:11px}.region-state h4{font-size:15px}.region-state>strong{font-size:11px}.region-state>small{font-size:9px}.state-note{font-size:11px}.group-context{gap:14px}.group-context p{font-size:12px}.participant-list>li{font-size:12px;padding:6px 8px}.package-facts{gap:12px}.package-facts dd{font-size:12px}.package-card .state-head>strong>span{font-size:12px}.reference-teaser{display:block;padding-block:40px}.reference-teaser>small{display:block;margin-top:20px}.reference-teaser p{font-size:13px}}
+.feature-stage .state-summary{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip-path:inset(50%)!important;white-space:nowrap!important;border:0!important}
+
+/* Original sunset city scenes. All state labels remain readable HTML. */
+.feature-concept-scene{border:1px solid #91a1c04d;background:#0c1729;min-width:0;overflow:hidden}
+.concept-scene-art{aspect-ratio:640/260;position:relative;overflow:hidden}
+.concept-scene-art svg{width:100%;height:100%;display:block}
+.concept-scene-key{display:flex;flex-wrap:wrap;align-items:center;gap:7px 20px;min-height:48px;padding:12px 16px;border-top:1px solid #91a1c033;background:#111b2d;font-size:12px;line-height:1.45;color:#d9e3ed}
+.concept-scene-key>span{display:flex;align-items:center;gap:8px;min-width:0}
+.concept-scene-key i{display:block;width:9px;height:9px;flex-shrink:0;background:var(--key);box-shadow:0 0 9px color-mix(in srgb,var(--key) 35%,transparent)}
+.concept-scene-key>strong{font-size:12px;font-weight:600;flex-basis:100%;color:#e8e4ed}
+.feature-stage .feature-state{background:linear-gradient(125deg,#162435,#171e2e);border-color:#91a1c04d}
+.feature-stage .choices button[aria-pressed="true"]{box-shadow:inset 0 -4px 0 #ffe0c4}
+.object-bucket li[data-included="true"],.participant-list>li{border-left-color:#74f9dd;background:#74f9dd09}
+.region-state[data-writer="true"]{border-left-color:#74f9dd;background:#74f9dd09}
+.authority-summary>strong{color:#74f9dd}
+.feature-state .state-label,.feature-state .movement-steps span,.feature-state .package-facts dt{font-size:12px}
+.object-bucket li>strong,.object-bucket li>span,.region-state>small{font-size:12px}
+.feature-state .state-result>small{font-size:12px}
+@media(max-width:599px){.concept-scene-key{padding:10px 12px;gap:7px 14px;font-size:12px}.concept-scene-key>strong{font-size:12px}.feature-state .state-head>small{font-size:12px}.feature-state .object-bucket li>strong,.feature-state .object-bucket li>span,.feature-state .region-state>small{font-size:12px}.feature-state .movement-steps strong{font-size:12px}.feature-state .state-label,.feature-state .movement-steps span,.feature-state .package-facts dt{font-size:12px}.feature-state .region-state>strong{font-size:12px}.object-bucket li>span{display:none}.region-state>small{line-height:1.45}.group-context{grid-template-columns:1fr}.group-context>div+div{padding-top:10px;border-top:1px solid var(--line)}}

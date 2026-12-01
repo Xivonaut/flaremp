@@ -15,7 +15,7 @@ import urllib.request
 
 PUBLIC_EXTENSIONS = {'.html', '.css', '.js', '.json', '.webp', '.png', '.jpg',
                      '.jpeg', '.svg', '.ico', '.woff', '.woff2', '.txt', '.xml', '.mp4'}
-REQUIRED = {'index.html', 'development.html', 'site.js', 'site.css',
+REQUIRED = {'index.html', 'development.html', 'reference-server.html', 'reference-server.css', 'reference-server.js', 'site.js', 'site.css',
             'showcase.js', 'showcase.css', 'status-summary.js', 'scene-motion.js', 'scene-motion.css',
             'object-motion/region-car.js', 'object-motion/coupe-clean-patch.webp', 'object-motion/movement-compare.css',
             'object-motion/plaza-people.js', 'object-motion/plaza-walk.mp4',
@@ -119,6 +119,8 @@ def health(config, revision):
                       '/object-motion/plaza-start.webp', '/object-motion/plaza-arrival.webp', '/object-motion/plaza-quiet.webp'])
     if b'./object-motion/movement-compare.css' in entrypoint:
         paths.append('/object-motion/movement-compare.css')
+    if b'./reference-server.html' in entrypoint:
+        paths.extend(['/reference-server.html', '/reference-server.css', '/reference-server.js'])
     for path in paths:
         with opener.open(base + path, timeout=8) as response:
             if response.status != 200 or not response.read(64):
@@ -191,7 +193,7 @@ def deploy(config, rollback=False, resume=False):
             if not all((source / relative).is_file() for relative in REQUIRED):
                 raise RuntimeError('Required website files are missing')
             json.loads((source / 'status.json').read_text())
-            for script in ('site.js', 'showcase.js', 'status-summary.js', 'scene-motion.js', 'object-motion/region-car.js', 'object-motion/plaza-people.js'):
+            for script in ('site.js', 'showcase.js', 'reference-server.js', 'status-summary.js', 'scene-motion.js', 'object-motion/region-car.js', 'object-motion/plaza-people.js'):
                 command([config.get('node', '/usr/bin/node'), '--check', script], source, env)
             tests = command([config.get('node', '/usr/bin/node'), '--test', 'check.mjs'],
                             source, env, timeout=120)

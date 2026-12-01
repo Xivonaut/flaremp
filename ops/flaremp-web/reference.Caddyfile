@@ -1,0 +1,34 @@
+# Imported once from the existing /etc/caddy/Caddyfile after the checked web
+# release includes reference-server.html/css/js. DNS: reallife A 5.231.3.251.
+(flaremp_reference_site) {
+    root * /srv/flaremp/current
+    encode zstd gzip
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy strict-origin-when-cross-origin
+        X-Frame-Options DENY
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        Cache-Control "no-cache"
+    }
+    @aliases path /index.html /reference-server.html
+    redir @aliases / permanent
+    @home path /
+    rewrite @home /reference-server.html
+    @public path /reference-server.html /reference-server.css /reference-server.js /flaremp-logo.webp /favicon.svg /urban-plaza-v2.webp /urban-street-v2.webp /urban-aerial-v2.webp
+    handle @public {
+        file_server
+    }
+    handle {
+        respond 404
+    }
+}
+
+reallife.flaremp.net {
+    import flaremp_reference_site
+}
+
+# Same routing contract, reachable only on the server for deployment checks.
+http://127.0.0.1:19877 {
+    bind 127.0.0.1
+    import flaremp_reference_site
+}

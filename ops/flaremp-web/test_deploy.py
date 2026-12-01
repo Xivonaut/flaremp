@@ -39,7 +39,8 @@ class DeploymentTest(unittest.TestCase):
                                          '<script src="./scene-motion.js"></script>'
                                          '<script src="./object-motion/region-car.js"></script>'
                                          '<link rel="stylesheet" href="./object-motion/movement-compare.css">'
-                                         '<script src="./object-motion/plaza-people.js"></script>')
+                                         '<script src="./object-motion/plaza-people.js"></script>'
+                                         '<a href="./reference-server.html">Reference server</a>')
         (site / 'check.mjs').write_text("import test from 'node:test'; test('valid',()=>{});\n")
         (site / 'README.md').write_text('must not be published')
         self.commit()
@@ -204,10 +205,31 @@ class DeploymentTest(unittest.TestCase):
         deployment.deploy(self.config, rollback=True)
         self.assertEqual((self.root / 'current').resolve(), prior)
 
+    def test_reference_site_is_required_but_older_platform_release_can_roll_back(self):
+        deployment.deploy(self.config)
+        active = (self.root / 'current').resolve()
+        (self.source / 'website' / 'reference-server.js').unlink()
+        self.commit()
+        with self.assertRaises(RuntimeError):
+            deployment.deploy(self.config)
+        self.assertEqual((self.root / 'current').resolve(), active)
+        prior = self.root / 'releases' / 'retained-without-reference'
+        shutil.copytree(active, prior)
+        for name in ('reference-server.html', 'reference-server.css', 'reference-server.js'):
+            (prior / name).unlink()
+        (prior / 'index.html').write_text('<!doctype html><title>Prior</title>'
+                                         '<script src="./showcase.js"></script>')
+        (prior / 'release.json').write_text(json.dumps({'commit': '4' * 40}))
+        manifest = json.loads((active / 'release.json').read_text())
+        manifest['previous'] = prior.name
+        (active / 'release.json').write_text(json.dumps(manifest))
+        deployment.deploy(self.config, rollback=True)
+        self.assertEqual((self.root / 'current').resolve(), prior)
+
     def test_new_public_scripts_are_syntax_checked_before_switch(self):
         deployment.deploy(self.config)
         active = (self.root / 'current').resolve()
-        for name in ('showcase.js', 'status-summary.js', 'scene-motion.js', 'object-motion/region-car.js', 'object-motion/plaza-people.js'):
+        for name in ('showcase.js', 'reference-server.js', 'status-summary.js', 'scene-motion.js', 'object-motion/region-car.js', 'object-motion/plaza-people.js'):
             with self.subTest(script=name):
                 script = self.source / 'website' / name
                 script.write_text('const broken = ;')
