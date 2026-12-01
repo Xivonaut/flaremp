@@ -238,7 +238,6 @@ pub struct OwnedImpairmentReport {
     pub resync_requests: u64,
     pub rejected_commands: u64,
     pub host_backpressure: u64,
-    pub ingress_backpressure: u64,
     pub initialized: u64,
     pub replaced: u64,
     pub retired: u64,
@@ -413,7 +412,6 @@ fn run_owned_inner(scenario: Scenario, timed: bool) -> (OwnedImpairmentReport, O
                 match progress.state {
                     SubmitState::Submitted => assert_eq!(progress.consumed, frame.len()),
                     SubmitState::Backpressure => {
-                        report.ingress_backpressure += 1;
                         panic!("bounded original fixture unexpectedly backpressured")
                     }
                     SubmitState::NeedMore => panic!("incomplete original record"),

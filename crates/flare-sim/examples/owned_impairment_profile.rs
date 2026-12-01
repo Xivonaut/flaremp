@@ -57,10 +57,7 @@ fn main() {
             );
         }
         assert_eq!(
-            report.upstream.overflow
-                + report.downstream.overflow
-                + report.host_backpressure
-                + report.ingress_backpressure,
+            report.upstream.overflow + report.downstream.overflow + report.host_backpressure,
             0
         );
     }

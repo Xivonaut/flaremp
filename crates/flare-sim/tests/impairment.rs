@@ -26,10 +26,7 @@ fn owned_triplets_converge_deterministically_under_virtual_loss_and_renewal() {
         assert!(report.latency_p99_us <= 266_667);
         assert!(report.peak_pending_inputs <= flare_client::MAX_PENDING_INPUTS);
         assert_eq!(
-            report.upstream.overflow
-                + report.downstream.overflow
-                + report.host_backpressure
-                + report.ingress_backpressure,
+            report.upstream.overflow + report.downstream.overflow + report.host_backpressure,
             0
         );
         assert_eq!(

@@ -1665,7 +1665,7 @@ Elapsed 119,967/120,492 ms. Last closed windows span 100,026–109,028 ms and 11
 Dense slowest tick 28: 79.877 ms work including 60.879 ms replication (35.137 ms staging, 16.665 ms relevance); clustered ticks 301–600 P99 bound 35.7 ms and five overruns. Wall-clock phase attribution is not CPU or preemption attribution. Overall P99 passes, but one complete dense window misses and 12 deadline overruns remain; stable 30 Hz and 72-hour acceptance do not advance. Linux whole-process RSS measured at one-second intervals only; Windows measurement and physical transport remain open.
 
 Final separate virtual impairment with 128/10,000 per layout again converged 128/128 clients each, 5% periodic loss, 0–250 ms jitter, duplicates/reordering, accepted-view virtual P99 133.333 ms, zero missing baselines and queue pressure. No combined paced impairment or physical network claim.
-# Owned-sync virtual impairment evidence (2026-12-01; ADR-145)
+## Owned-sync virtual impairment evidence (2026-12-01; ADR-145)
 
 Run `cargo run --locked --release -p flare-sim --example owned_impairment_profile -- 128 10000 120 1024`. Two original 128-player/10,000-entity layouts, 197 finite virtual ticks each, same-owner generation renewal halfway through movement and expiry after settling. The 5% periodic loss applies to logical upstream records and atomic downstream triplets, not physical packets. Full cap checks require convergence, generation replacement, expiry, no overflow/pressure and exact record/byte conservation.
 
@@ -1680,4 +1680,6 @@ Run `cargo run --locked --release -p flare-sim --example owned_impairment_profil
 | Converged / expired | 128 / 128 | 128 / 128 |
 
 Combined process high-water RSS 85,940 KiB (Linux child getrusage, sequential layouts); not individual-layout memory or a soak. Report timing is from one shared-host release run, not acceptance on dedicated hardware. The isolated host-only timer surrounds `tick_once`, excluding in-process framing, virtual delivery, client work and setup. See verification for raw counters and limits.
+
+Post-lint-fix repeat: deterministic counters were unchanged; P99 1.032/9.010 ms and max 1.068/41.335 ms distributed/coincident. The dense maximum exceeded the 33.333 ms tick interval. The short unpaced evidence does not establish a sustained deadline guarantee.
 
