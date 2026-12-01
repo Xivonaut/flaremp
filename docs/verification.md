@@ -475,6 +475,40 @@ First and last closed windows contain ten samples each, final partial windows se
 
 Final local verification: 356 Rust tests, 215 strict Node tests (zero failures/skips), format, warning-denied Clippy, all-target check, release builds, 58 native and 25 Node smoke commands passed. Both 12-cycle fixed unpaced reports exactly match the earlier ADR-150 reference fields; both 24-cycle fixed paced reports match their independent unpaced references. Initial head `3aa43f31218bbab7634d97a89fb2cccada4a8b65` passed [PR 46597732148](https://github.com/Xivonaut/flaremp/actions/runs/46597732148) and [push 46597723960](https://github.com/Xivonaut/flaremp/actions/runs/46597723960), eight green jobs and six valid native artifacts per run; final exact-head CI required for finite diagnostics only.
 
+ADR-151 exact-head acceptance: `e8f12eb702d3ef5b1872d62baa3d3796cc7ca62e` passed [PR 46610271860](https://github.com/Xivonaut/flaremp/actions/runs/46610271860) and [push 46610265563](https://github.com/Xivonaut/flaremp/actions/runs/46610265563), eight green jobs, six expected non-expired nonzero native artifacts with SHA-256 metadata per run. PR #10 merged cleanly with unchanged head/base at `13523bce2a862a23f3560c26a115b5777e6d5023`. No sustained acceptance.
+
+### ADR-152 concurrent 1,024-client scale precursor (2026-12-01)
+
+Separate sequential layout processes on shared Linux x86_64, Rust 1.85.1 release, 9 logical processors available. `owned_scale_profile 8 128 10000 2 distributed` and `clustered`: eight independent worlds, 1,024 clients and 80,000 entities total, 514 ticks/world, 4,112 pooled samples/layout. All eight worlds pass exact full report parity against the independent unpaced reference (run after RSS sampling), all per-world caps/fairness/recovery/convergence/expiry and link conservation checks, 2,048 client-cycle completions of each event/layout, zero host backpressure or link overflow. Numeric IDs are local to the world namespace; no world-to-world traffic. Pooled ranks are merged bucket counts, not averages. Actual overlap uses earliest final completion minus latest first tick.
+
+| Layout | Actual common active s | Start spread ms | Pooled host P50/P95/P99 bound / max ms | Pooled loop P50/P95/P99 bound / max ms | Misses | Host/loop >100 ms samples | RSS max KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Distributed | 17.099 | 2.049 | 1.1/2.2/6.8/52.438 | 1.5/3.4/14.8/83.037 | 14 | 0/0 | 41,696 |
+| Clustered | 17.302 | 2.392 | 4.7/11.1/16.7/150.949 | 5.6/14.1/21.7/165.733 | 24 | 6/8 | 660,712 |
+
+| World | Host P99 bound ms | Loop P99 bound ms | Misses | Worst excess ms |
+|---|---:|---:|---:|---:|
+| distributed 0 | 6.8 | 12.6 | 2 | 11.294 |
+| distributed 1 | 7.0 | 17.5 | 4 | 49.909 |
+| distributed 2 | 7.7 | 19.6 | 3 | 9.482 |
+| distributed 3 | 5.4 | 11.7 | 0 | 0.000 |
+| distributed 4 | 4.9 | 11.9 | 0 | 0.000 |
+| distributed 5 | 5.0 | 12.8 | 0 | 0.000 |
+| distributed 6 | 9.0 | 22.8 | 3 | 14.009 |
+| distributed 7 | 6.0 | 13.9 | 2 | 9.988 |
+| clustered 0 | 15.8 | 16.4 | 4 | 116.409 |
+| clustered 1 | 15.9 | 18.8 | 3 | 127.569 |
+| clustered 2 | 17.2 | 21.4 | 2 | 125.990 |
+| clustered 3 | 15.9 | 19.3 | 2 | 137.183 |
+| clustered 4 | 16.1 | 23.7 | 4 | 97.281 |
+| clustered 5 | 13.8 | 20.4 | 3 | 95.063 |
+| clustered 6 | 15.4 | 22.1 | 3 | 121.873 |
+| clustered 7 | 17.9 | 22.5 | 3 | 76.290 |
+
+Worst distributed world 1 tick 288, 49.909 ms excess, lag/pre/host/post 0.205/22.027/52.438/8.571 ms; 128 deliveries, 19,687 payload bytes, zero deferrals. Worst dense world 3 tick 19, 137.183 ms excess, lag/pre/host/post 4.782/14.703/142.900/8.129 ms; host replication 120.960 ms, 24 deliveries, 104 aggregate deferrals, 121,096 aggregate / 102,696 keyframe bytes (within caps). No causal CPU inference. Total logical downstream offered bytes 86,064,576/357,431,048, not physical throughput. Process RSS has 18 samples each, zero unavailable; distributed first closed window 1,828–39,092 KiB and partial final 38,704–41,696; dense 1,960–660,712 and 519,600–657,352. Overall P99 bounds pass numeric target, but 38 deadline misses and dense overflows remain. This is measured 1,024 concurrent synthetic clients across isolated worlds, NOT single-world/mesh capacity or sustained/real-network acceptance. Longer overlapping runs and exact-head CI pending.
+
+Initial local verification: 358 Rust tests (0 failed/skipped), format, warning-denied Clippy, all-target check and release scale example build pass. New tests verify histogram pooling against exact reference including overflow, and concurrent two-world identity/overlap, pooled count and report parity. Native one-cycle full-capacity smoke commands added in both layouts; exact-head CI pending.
+
 ## CI diagnosis and acceptance
 
 On 2026-12-01, exact head `6cd2e5540616fca890bd692adeee7c38f7ee000d` (push 46542444540 / PR 46542453716) reached actual runner steps on both platforms. Both independent Node fixture jobs passed. The Linux and Windows native jobs reached the warning-denied Clippy step after their workspace tests and failed on the same `clippy::assertions_on_constants` diagnostic (Rust stable 1.100.1, `crates/flare-server/src/soak.rs:904`). Replace the runtime constant platform assertion in the existing sampler test with compile-time platform selection: Linux must start and finish the sampler; other platforms must return unsupported. No lint suppression, CI weakening or platform feature change. Recheck the new exact head and artifacts before merge.

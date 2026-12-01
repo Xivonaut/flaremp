@@ -419,6 +419,48 @@ enum ElapsedSamples {
     Fixed(Box<flare_server::soak::Histogram>),
 }
 
+enum TimingMode {
+    Exact,
+    Fixed,
+    Gated(ScaleGate),
+}
+
+struct ScaleGate {
+    world: usize,
+    ready: std::sync::mpsc::SyncSender<usize>,
+    start: std::sync::mpsc::Receiver<()>,
+    observed: std::sync::mpsc::SyncSender<ScaleObservation>,
+}
+
+struct ScaleObservation {
+    first: std::time::Instant,
+    last: std::time::Instant,
+    host: Box<flare_server::soak::Histogram>,
+    fixture_loop: Box<flare_server::soak::Histogram>,
+}
+
+pub const MAX_SCALE_WORLDS: usize = 8;
+
+#[derive(Debug)]
+pub struct OwnedScaleWorld {
+    pub world: usize,
+    pub report: OwnedImpairmentReport,
+    pub timing: OwnedTickTiming,
+}
+
+#[derive(Debug)]
+pub struct OwnedScaleReport {
+    pub worlds: Vec<OwnedScaleWorld>,
+    pub clients: usize,
+    pub entities: usize,
+    pub common_active_us: u64,
+    pub start_spread_us: u64,
+    pub pooled_host: OwnedHistogramSummary,
+    pub pooled_loop: OwnedHistogramSummary,
+    pub deadline_overruns: u64,
+    pub logical_downstream_bytes: u64,
+}
+
 impl ElapsedSamples {
     fn new(fixed: bool) -> Self {
         if fixed {
@@ -557,37 +599,54 @@ fn owned_control(command: Command) -> Vec<u8> {
 }
 
 pub fn run_owned(scenario: Scenario) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, false, None, false, 1, false).0
+    run_owned_inner(scenario, false, false, None, false, 1, TimingMode::Exact).0
 }
 
 /// Measures tick_once only; transport simulation, framing and client work are
 /// outside the sample. Timing is not part of the deterministic report.
 pub fn profile_owned(scenario: Scenario) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, false, None, false, 1, false)
+    run_owned_inner(scenario, true, false, None, false, 1, TimingMode::Exact)
 }
 
 /// Same bounded original link model, with a client baseline-cache loss and a
 /// trusted endpoint replacement during movement, no live connections.
 pub fn run_owned_recovery(scenario: Scenario) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, true, None, false, 1, false).0
+    run_owned_inner(scenario, false, true, None, false, 1, TimingMode::Exact).0
 }
 
 pub fn profile_owned_recovery(scenario: Scenario) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, None, false, 1, false)
+    run_owned_inner(scenario, true, true, None, false, 1, TimingMode::Exact)
 }
 
 pub fn run_owned_budgeted_recovery(
     scenario: Scenario,
     budget: OwnedRecoveryBudget,
 ) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, true, Some(budget), false, 1, false).0
+    run_owned_inner(
+        scenario,
+        false,
+        true,
+        Some(budget),
+        false,
+        1,
+        TimingMode::Exact,
+    )
+    .0
 }
 
 pub fn profile_owned_budgeted_recovery(
     scenario: Scenario,
     budget: OwnedRecoveryBudget,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, Some(budget), false, 1, false)
+    run_owned_inner(
+        scenario,
+        true,
+        true,
+        Some(budget),
+        false,
+        1,
+        TimingMode::Exact,
+    )
 }
 
 /// Pace the original finite recovery fixture using the same non-catch-up
@@ -596,7 +655,15 @@ pub fn profile_paced_owned_budgeted_recovery(
     scenario: Scenario,
     budget: OwnedRecoveryBudget,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, Some(budget), true, 1, false)
+    run_owned_inner(
+        scenario,
+        true,
+        true,
+        Some(budget),
+        true,
+        1,
+        TimingMode::Exact,
+    )
 }
 
 /// A bounded sequence of recovery cycles retaining the same world, session,
@@ -608,7 +675,16 @@ pub fn run_retained_owned_recovery(
     budget: OwnedRecoveryBudget,
     cycles: u64,
 ) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, true, Some(budget), false, cycles, false).0
+    run_owned_inner(
+        scenario,
+        false,
+        true,
+        Some(budget),
+        false,
+        cycles,
+        TimingMode::Exact,
+    )
+    .0
 }
 
 pub fn profile_retained_owned_recovery(
@@ -616,7 +692,15 @@ pub fn profile_retained_owned_recovery(
     budget: OwnedRecoveryBudget,
     cycles: u64,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, Some(budget), true, cycles, false)
+    run_owned_inner(
+        scenario,
+        true,
+        true,
+        Some(budget),
+        true,
+        cycles,
+        TimingMode::Exact,
+    )
 }
 
 pub fn profile_unpaced_retained_owned_recovery(
@@ -624,7 +708,15 @@ pub fn profile_unpaced_retained_owned_recovery(
     budget: OwnedRecoveryBudget,
     cycles: u64,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, Some(budget), false, cycles, false)
+    run_owned_inner(
+        scenario,
+        true,
+        true,
+        Some(budget),
+        false,
+        cycles,
+        TimingMode::Exact,
+    )
 }
 
 /// Opt-in local elapsed histogram with bounded cycle windows and no raw
@@ -635,7 +727,107 @@ pub fn profile_fixed_retained_owned_recovery(
     cycles: u64,
     paced: bool,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, Some(budget), paced, cycles, true)
+    run_owned_inner(
+        scenario,
+        true,
+        true,
+        Some(budget),
+        paced,
+        cycles,
+        TimingMode::Fixed,
+    )
+}
+
+/// Concurrent original local worlds, no shared world state or external I/O.
+/// Setup completes before a bounded start gate; observations use monotonic
+/// actual first/last tick boundaries to prove overlap, not just thread count.
+pub fn profile_owned_scale(
+    scenario: Scenario,
+    budget: OwnedRecoveryBudget,
+    cycles: u64,
+    worlds: usize,
+) -> OwnedScaleReport {
+    use std::{sync::mpsc::sync_channel, time::Instant};
+    assert!((1..=MAX_SCALE_WORLDS).contains(&worlds));
+    assert!((1..=MAX_FIXED_RETAINED_CYCLES).contains(&cycles));
+    let (ready_tx, ready_rx) = sync_channel(worlds);
+    let (obs_tx, obs_rx) = sync_channel(worlds);
+    let results = std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(worlds);
+        let mut starts = Vec::with_capacity(worlds);
+        for world in 0..worlds {
+            let (start_tx, start) = sync_channel(1);
+            starts.push(start_tx);
+            let gate = ScaleGate {
+                world,
+                ready: ready_tx.clone(),
+                start,
+                observed: obs_tx.clone(),
+            };
+            handles.push(scope.spawn(move || {
+                let (report, timing) = run_owned_inner(
+                    scenario,
+                    true,
+                    true,
+                    Some(budget),
+                    true,
+                    cycles,
+                    TimingMode::Gated(gate),
+                );
+                OwnedScaleWorld {
+                    world,
+                    report,
+                    timing,
+                }
+            }));
+        }
+        drop(ready_tx);
+        drop(obs_tx);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut ready = [false; MAX_SCALE_WORLDS];
+        for _ in 0..worlds {
+            let world = ready_rx
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("all worlds ready before deadline");
+            assert!(world < worlds && !ready[world]);
+            ready[world] = true;
+        }
+        for start in starts {
+            start.try_send(()).expect("release ready world");
+        }
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("scale worker"))
+            .collect::<Vec<_>>()
+    });
+    let observations: Vec<_> = obs_rx.try_iter().collect();
+    assert_eq!(observations.len(), worlds);
+    let earliest = observations.iter().map(|o| o.first).min().unwrap();
+    let latest = observations.iter().map(|o| o.first).max().unwrap();
+    let first_finish = observations.iter().map(|o| o.last).min().unwrap();
+    let mut pooled_host = flare_server::soak::Histogram::default();
+    let mut pooled_loop = flare_server::soak::Histogram::default();
+    for observation in &observations {
+        pooled_host.merge(&observation.host);
+        pooled_loop.merge(&observation.fixture_loop);
+    }
+    OwnedScaleReport {
+        clients: scenario.players * worlds,
+        entities: scenario.entities * worlds,
+        common_active_us: first_finish.saturating_duration_since(latest).as_micros() as u64,
+        start_spread_us: latest.duration_since(earliest).as_micros() as u64,
+        pooled_host: histogram_summary(&pooled_host),
+        pooled_loop: histogram_summary(&pooled_loop),
+        deadline_overruns: results
+            .iter()
+            .map(|w| w.timing.pacing.unwrap().deadline_overruns)
+            .sum(),
+        logical_downstream_bytes: results
+            .iter()
+            .map(|w| w.report.downstream.offered_bytes)
+            .sum(),
+        worlds: results,
+    }
 }
 
 fn run_owned_inner(
@@ -645,8 +837,9 @@ fn run_owned_inner(
     budget: Option<OwnedRecoveryBudget>,
     paced: bool,
     cycles: u64,
-    fixed: bool,
+    mode: TimingMode,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
+    let fixed = !matches!(&mode, TimingMode::Exact);
     assert!((1..=if fixed { MAX_FIXED_RETAINED_CYCLES } else { 12 }).contains(&cycles));
     assert!(cycles == 1 || recovery && budget.is_some());
     assert!((1..=MAX_PLAYERS).contains(&scenario.players));
@@ -738,7 +931,21 @@ fn run_owned_inner(
     let mut report = OwnedImpairmentReport::default();
     let mut latency = VirtualLatencyHistogram::default();
     let mut timings = ElapsedSamples::new(fixed);
+    let gate = match mode {
+        TimingMode::Gated(gate) => Some(gate),
+        _ => None,
+    };
+    if let Some(gate) = &gate {
+        gate.ready
+            .try_send(gate.world)
+            .expect("bounded ready queue");
+        gate.start
+            .recv_timeout(Duration::from_secs(60))
+            .expect("bounded scale start");
+    }
     let origin = paced.then(std::time::Instant::now);
+    let mut first_started = None;
+    let mut last_completed = None;
     let mut schedule = flare_server::TickSchedule::default();
     let mut loop_samples = ElapsedSamples::new(fixed);
     let mut phase_samples: [_; 4] = std::array::from_fn(|_| ElapsedSamples::new(fixed));
@@ -762,6 +969,9 @@ fn run_owned_inner(
                 std::thread::sleep(wait);
             }
             let started = origin.elapsed();
+            if gate.is_some() {
+                first_started.get_or_insert(origin + started);
+            }
             pacing.max_start_lag_us = pacing
                 .max_start_lag_us
                 .max(started.saturating_sub(schedule.deadline()).as_micros() as u64);
@@ -1159,6 +1369,9 @@ fn run_owned_inner(
         }
         if let (Some(origin), Some(started)) = (origin, loop_start) {
             let completed = origin.elapsed();
+            if gate.is_some() {
+                last_completed = Some(origin + completed);
+            }
             let loop_us = completed.saturating_sub(started).as_micros() as u64;
             loop_samples.push(loop_us);
             if let Some(h) = &mut window_loop {
@@ -1293,6 +1506,25 @@ fn run_owned_inner(
         pacing: paced.then_some(pacing),
         fixed: fixed.then_some(fixed_timing),
     };
+    if let Some(gate) = gate {
+        let ElapsedSamples::Fixed(host) = timings else {
+            unreachable!("gated fixed timing")
+        };
+        let ElapsedSamples::Fixed(fixture_loop) = loop_samples else {
+            unreachable!("gated fixed timing")
+        };
+        assert!(
+            gate.observed
+                .try_send(ScaleObservation {
+                    first: first_started.unwrap(),
+                    last: last_completed.unwrap(),
+                    host,
+                    fixture_loop
+                })
+                .is_ok(),
+            "bounded observation queue"
+        );
+    }
     (report, timing)
 }
 
@@ -1567,6 +1799,31 @@ fn run_inner(scenario: Scenario, predict: bool, clock_policy: ClockPolicy) -> Im
 #[cfg(test)]
 mod pacing_tests {
     use super::*;
+
+    #[test]
+    fn pooled_histogram_matches_reference_with_overflow() {
+        use flare_server::soak::Histogram;
+        let mut a = Histogram::default();
+        let mut b = Histogram::default();
+        let mut reference = Histogram::default();
+        for us in [0, 100, 101, 100_001] {
+            let d = Duration::from_micros(us);
+            a.record(d);
+            reference.record(d);
+        }
+        for us in [200, 300, 150_000] {
+            let d = Duration::from_micros(us);
+            b.record(d);
+            reference.record(d);
+        }
+        a.merge(&b);
+        assert_eq!(a.count(), reference.count());
+        assert_eq!(a.overflow(), reference.overflow());
+        assert_eq!(a.max(), reference.max());
+        for p in 1..=100 {
+            assert_eq!(a.percentile(p), reference.percentile(p));
+        }
+    }
 
     #[test]
     fn fixed_elapsed_percentiles_report_overflow_and_upper_bounds() {

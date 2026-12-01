@@ -248,6 +248,19 @@ impl Default for Histogram {
 }
 
 impl Histogram {
+    /// Pool independent fixed histograms without averaging percentiles.
+    pub fn merge(&mut self, other: &Self) {
+        let count = self
+            .count
+            .checked_add(other.count)
+            .expect("histogram count overflow");
+        for (bucket, additional) in self.buckets.iter_mut().zip(&other.buckets) {
+            *bucket += additional;
+        }
+        self.count = count;
+        self.max = self.max.max(other.max);
+    }
+
     pub fn record(&mut self, value: Duration) {
         if self.count == u64::MAX {
             return;
