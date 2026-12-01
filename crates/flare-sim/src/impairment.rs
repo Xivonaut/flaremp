@@ -239,6 +239,52 @@ fn percentile(sorted: &[u64], p: usize) -> u64 {
     }
 }
 
+// Every virtual record is polled on the next 30 Hz boundary, so at most
+// ceil(250 ms * 30 Hz) = 8 ticks elapse. A gap of d ticks has exactly
+// floor(d * 1e6 / 30) or that value + 1 microseconds, depending on phase.
+// Keep exact nearest-rank percentiles, not approximate wall-clock bins.
+const MAX_VIRTUAL_LATENCY_TICKS: usize =
+    (MAX_DELAY_US * TICK_HZ as u64).div_ceil(1_000_000) as usize;
+
+#[derive(Default)]
+struct VirtualLatencyHistogram {
+    buckets: [[u64; 2]; MAX_VIRTUAL_LATENCY_TICKS + 1],
+    count: u64,
+}
+
+impl VirtualLatencyHistogram {
+    fn record(&mut self, sent_tick: u64, received_tick: u64) {
+        let gap = received_tick
+            .checked_sub(sent_tick)
+            .expect("monotonic virtual tick");
+        assert!(gap <= MAX_VIRTUAL_LATENCY_TICKS as u64);
+        let latency = time_us(received_tick) - time_us(sent_tick);
+        let floor = time_us(gap);
+        let offset = latency.checked_sub(floor).expect("rational tick rounding");
+        assert!(offset <= 1);
+        self.buckets[gap as usize][offset as usize] += 1;
+        self.count += 1;
+    }
+
+    fn percentile(&self, percent: u8) -> u64 {
+        assert!((1..=100).contains(&percent));
+        if self.count == 0 {
+            return 0;
+        }
+        let rank = (u128::from(self.count) * u128::from(percent)).div_ceil(100) as u64;
+        let mut cumulative = 0;
+        for (gap, counts) in self.buckets.iter().enumerate() {
+            for (offset, count) in counts.iter().enumerate() {
+                cumulative += count;
+                if cumulative >= rank {
+                    return time_us(gap as u64) + offset as u64;
+                }
+            }
+        }
+        unreachable!("rank cannot exceed recorded count")
+    }
+}
+
 /// Deterministic complete-triplet impairment over trusted local framed endpoints.
 /// Unit of loss is one upstream record or one complete downstream triplet,
 /// not an independent network packet for each sidecar.
@@ -573,7 +619,7 @@ fn run_owned_inner(
         host.spawn_fixture_object(0, at).unwrap();
     }
     let mut report = OwnedImpairmentReport::default();
-    let mut latency = Vec::new();
+    let mut latency = VirtualLatencyHistogram::default();
     let mut timings = Vec::new();
     let origin = paced.then(std::time::Instant::now);
     let mut schedule = flare_server::TickSchedule::default();
@@ -898,7 +944,7 @@ fn run_owned_inner(
                                 report.max_reconnect_ticks.max(tick - reconnect);
                         }
                         report.applied += 1;
-                        latency.push(now - time_us(snapshot.tick));
+                        latency.record(snapshot.tick, tick);
                         match peer.predictor.observe(&peer.view, &leases, &poses).unwrap() {
                             OwnedCorrection::Initialized => report.initialized += 1,
                             OwnedCorrection::Replaced { discarded } => {
@@ -1055,11 +1101,10 @@ fn run_owned_inner(
     report.stale_epoch_records_fenced = report.upstream.fenced + report.downstream.fenced;
     report.min_client_deliveries = peers.iter().map(|p| p.sent_deliveries).min().unwrap();
     report.max_client_deliveries = peers.iter().map(|p| p.sent_deliveries).max().unwrap();
-    latency.sort_unstable();
-    report.latency_p50_us = percentile(&latency, 50);
-    report.latency_p95_us = percentile(&latency, 95);
-    report.latency_p99_us = percentile(&latency, 99);
-    report.latency_max_us = latency.last().copied().unwrap_or(0);
+    report.latency_p50_us = latency.percentile(50);
+    report.latency_p95_us = latency.percentile(95);
+    report.latency_p99_us = latency.percentile(99);
+    report.latency_max_us = latency.percentile(100);
     timings.sort_unstable();
     loop_samples.sort_unstable();
     pacing.samples = loop_samples.len();
@@ -1362,6 +1407,28 @@ fn run_inner(scenario: Scenario, predict: bool, clock_policy: ClockPolicy) -> Im
 #[cfg(test)]
 mod pacing_tests {
     use super::*;
+
+    #[test]
+    fn virtual_latency_histogram_matches_exact_sorted_samples() {
+        let mut h = VirtualLatencyHistogram::default();
+        assert_eq!(h.percentile(50), 0);
+        assert_eq!(h.percentile(100), 0);
+        let mut reference = Vec::new();
+        for sent in 1..=31 {
+            for gap in 0..=MAX_VIRTUAL_LATENCY_TICKS as u64 {
+                for _ in 0..=gap % 3 {
+                    h.record(sent, sent + gap);
+                    reference.push(time_us(sent + gap) - time_us(sent));
+                }
+            }
+        }
+        reference.sort_unstable();
+        assert_eq!(h.count, reference.len() as u64);
+        for p in 1..=100 {
+            assert_eq!(h.percentile(p as u8), percentile(&reference, p));
+        }
+        assert_eq!(h.percentile(100), 266_667);
+    }
 
     #[test]
     fn overrun_attribution_selects_largest_phase_with_stable_ties() {
