@@ -1765,3 +1765,14 @@ Two isolated, sequential 128/10,000 retained-world processes, 3,084 ticks each, 
 
 Dense longest deferral streak 15; per-cycle min/max enqueues range from 141 to 184. Worst dense global tick 2026: 7.075 ms deadline excess, 38.038 ms host, inclusive replication 28.122 ms (staging 14.845 ms); all 128 deliveries, 16,512 payload bytes, no keyframe/aggregate deferrals. No causal inference or speculative optimization. Sample vectors grow with bounded tick count; RSS includes setup and retained allocator state. Exact P50/P95/P99/max, per-cycle fairness, RSS windows and prior misses in [verification](verification.md). These are finite shared-host measurements, not sustained timing/72-hour or production-network acceptance.
 
+### ADR-151 fixed-memory 24-cycle retained-world observations (2026-12-01)
+
+Separate original synthetic 128/10,000 processes, 6,168 ticks each, independent exact unpaced report parity including all 24 cycle rows. All 3,072 client-cycle completions per layout, no budget/overflow/backpressure violation in virtual links; 16 fixed global elapsed histograms and first/worst/last complete cycle statistics.
+
+| Layout | Host P99 upper bound ms | Loop P99 upper bound ms | Deadline misses | Loop samples >100 ms | Sampled RSS max KiB | Logical downstream bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| Distributed | 6.4 | 10.3 | 16 | 1 | 6,912 | 126,592,739 |
+| Coincident | 22.8 | 30.9 | 59 | 4 | 84,456 | 537,993,944 |
+
+Dense first/worst cycle host bounds 37.8/33.3 ms fail the numerical target even with 100 µs rounding. Worst excess 74.003/81.947 ms, both with 128 deliveries and zero deferrals. Exact observed maxima and phase counts, window P99 bounds and RSS in [verification](verification.md). No sustained acceptance or causal performance/memory improvement claim. Next: ~1,000 synthetic concurrent clients across eight isolated worlds, followed by larger single-world or mesh capacity gates; distinct from physical network or real game readiness.
+

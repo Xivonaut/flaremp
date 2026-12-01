@@ -365,6 +365,111 @@ pub struct OwnedTickTiming {
     pub p99_us: u64,
     pub max_us: u64,
     pub pacing: Option<OwnedPacingTiming>,
+    /// Present only on the opt-in fixed-memory path. Numeric percentiles
+    /// above are conservative upper bounds in that mode, not exact ranks.
+    pub fixed: Option<OwnedFixedTiming>,
+}
+
+pub const MAX_FIXED_RETAINED_CYCLES: u64 = 24;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OwnedHistogramSummary {
+    pub samples: u64,
+    pub overflow: u64,
+    pub p50: Option<flare_server::soak::Bound>,
+    pub p95: Option<flare_server::soak::Bound>,
+    pub p99: Option<flare_server::soak::Bound>,
+    pub max_us: u64,
+}
+
+fn histogram_summary(h: &flare_server::soak::Histogram) -> OwnedHistogramSummary {
+    OwnedHistogramSummary {
+        samples: h.count(),
+        overflow: h.overflow(),
+        p50: h.percentile(50),
+        p95: h.percentile(95),
+        p99: h.percentile(99),
+        max_us: h.max().map_or(0, |d| d.as_micros() as u64),
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OwnedCycleTiming {
+    pub end_tick: u64,
+    pub host: OwnedHistogramSummary,
+    pub fixture_loop: OwnedHistogramSummary,
+    pub deadline_overruns: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OwnedFixedTiming {
+    pub host: OwnedHistogramSummary,
+    pub fixture_loop: OwnedHistogramSummary,
+    pub phases: [OwnedHistogramSummary; 4],
+    pub host_phases: [OwnedHistogramSummary; 4],
+    pub replication_phases: [OwnedHistogramSummary; 6],
+    pub completed_windows: u64,
+    pub first_window: Option<OwnedCycleTiming>,
+    pub worst_window: Option<OwnedCycleTiming>,
+    pub last_window: Option<OwnedCycleTiming>,
+}
+
+enum ElapsedSamples {
+    Exact(Vec<u64>),
+    Fixed(Box<flare_server::soak::Histogram>),
+}
+
+impl ElapsedSamples {
+    fn new(fixed: bool) -> Self {
+        if fixed {
+            Self::Fixed(Box::default())
+        } else {
+            Self::Exact(Vec::new())
+        }
+    }
+    fn push(&mut self, us: u64) {
+        match self {
+            Self::Exact(v) => v.push(us),
+            Self::Fixed(h) => h.record(Duration::from_micros(us)),
+        }
+    }
+    fn finish(&mut self) {
+        if let Self::Exact(v) = self {
+            v.sort_unstable();
+        }
+    }
+    fn count(&self) -> usize {
+        match self {
+            Self::Exact(v) => v.len(),
+            Self::Fixed(h) => h.count() as usize,
+        }
+    }
+    fn max(&self) -> u64 {
+        match self {
+            Self::Exact(v) => v.last().copied().unwrap_or(0),
+            Self::Fixed(h) => h.max().map_or(0, |d| d.as_micros() as u64),
+        }
+    }
+    fn percentile(&self, rank: u8) -> u64 {
+        match self {
+            Self::Exact(v) => percentile(v, rank as usize),
+            Self::Fixed(h) => match h.percentile(rank) {
+                Some(flare_server::soak::Bound::AtMost(bound)) => {
+                    (bound.as_micros() as u64).min(self.max())
+                }
+                // Explicit overflow in the typed summary; the numeric field
+                // remains a conservative upper bound (observed maximum).
+                Some(flare_server::soak::Bound::Above(_)) => self.max(),
+                None => 0,
+            },
+        }
+    }
+    fn summary(&self) -> OwnedHistogramSummary {
+        match self {
+            Self::Fixed(h) => histogram_summary(h),
+            Self::Exact(_) => unreachable!("fixed summary only"),
+        }
+    }
 }
 
 /// Elapsed timing of the complete original local fixture loop. Separate
@@ -452,37 +557,37 @@ fn owned_control(command: Command) -> Vec<u8> {
 }
 
 pub fn run_owned(scenario: Scenario) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, false, None, false, 1).0
+    run_owned_inner(scenario, false, false, None, false, 1, false).0
 }
 
 /// Measures tick_once only; transport simulation, framing and client work are
 /// outside the sample. Timing is not part of the deterministic report.
 pub fn profile_owned(scenario: Scenario) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, false, None, false, 1)
+    run_owned_inner(scenario, true, false, None, false, 1, false)
 }
 
 /// Same bounded original link model, with a client baseline-cache loss and a
 /// trusted endpoint replacement during movement, no live connections.
 pub fn run_owned_recovery(scenario: Scenario) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, true, None, false, 1).0
+    run_owned_inner(scenario, false, true, None, false, 1, false).0
 }
 
 pub fn profile_owned_recovery(scenario: Scenario) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, None, false, 1)
+    run_owned_inner(scenario, true, true, None, false, 1, false)
 }
 
 pub fn run_owned_budgeted_recovery(
     scenario: Scenario,
     budget: OwnedRecoveryBudget,
 ) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, true, Some(budget), false, 1).0
+    run_owned_inner(scenario, false, true, Some(budget), false, 1, false).0
 }
 
 pub fn profile_owned_budgeted_recovery(
     scenario: Scenario,
     budget: OwnedRecoveryBudget,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, Some(budget), false, 1)
+    run_owned_inner(scenario, true, true, Some(budget), false, 1, false)
 }
 
 /// Pace the original finite recovery fixture using the same non-catch-up
@@ -491,7 +596,7 @@ pub fn profile_paced_owned_budgeted_recovery(
     scenario: Scenario,
     budget: OwnedRecoveryBudget,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, Some(budget), true, 1)
+    run_owned_inner(scenario, true, true, Some(budget), true, 1, false)
 }
 
 /// A bounded sequence of recovery cycles retaining the same world, session,
@@ -503,7 +608,7 @@ pub fn run_retained_owned_recovery(
     budget: OwnedRecoveryBudget,
     cycles: u64,
 ) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, true, Some(budget), false, cycles).0
+    run_owned_inner(scenario, false, true, Some(budget), false, cycles, false).0
 }
 
 pub fn profile_retained_owned_recovery(
@@ -511,7 +616,7 @@ pub fn profile_retained_owned_recovery(
     budget: OwnedRecoveryBudget,
     cycles: u64,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, Some(budget), true, cycles)
+    run_owned_inner(scenario, true, true, Some(budget), true, cycles, false)
 }
 
 pub fn profile_unpaced_retained_owned_recovery(
@@ -519,7 +624,18 @@ pub fn profile_unpaced_retained_owned_recovery(
     budget: OwnedRecoveryBudget,
     cycles: u64,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, Some(budget), false, cycles)
+    run_owned_inner(scenario, true, true, Some(budget), false, cycles, false)
+}
+
+/// Opt-in local elapsed histogram with bounded cycle windows and no raw
+/// elapsed sample vectors. Unpaced mode is a deterministic reference.
+pub fn profile_fixed_retained_owned_recovery(
+    scenario: Scenario,
+    budget: OwnedRecoveryBudget,
+    cycles: u64,
+    paced: bool,
+) -> (OwnedImpairmentReport, OwnedTickTiming) {
+    run_owned_inner(scenario, true, true, Some(budget), paced, cycles, true)
 }
 
 fn run_owned_inner(
@@ -529,8 +645,9 @@ fn run_owned_inner(
     budget: Option<OwnedRecoveryBudget>,
     paced: bool,
     cycles: u64,
+    fixed: bool,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    assert!((1..=12).contains(&cycles));
+    assert!((1..=if fixed { MAX_FIXED_RETAINED_CYCLES } else { 12 }).contains(&cycles));
     assert!(cycles == 1 || recovery && budget.is_some());
     assert!((1..=MAX_PLAYERS).contains(&scenario.players));
     assert!((2 * scenario.players..=MAX_ENTITIES).contains(&scenario.entities));
@@ -620,13 +737,17 @@ fn run_owned_inner(
     }
     let mut report = OwnedImpairmentReport::default();
     let mut latency = VirtualLatencyHistogram::default();
-    let mut timings = Vec::new();
+    let mut timings = ElapsedSamples::new(fixed);
     let origin = paced.then(std::time::Instant::now);
     let mut schedule = flare_server::TickSchedule::default();
-    let mut loop_samples = Vec::new();
-    let mut phase_samples: [Vec<u64>; 4] = Default::default();
-    let mut host_phase_samples: [Vec<u64>; 4] = Default::default();
-    let mut replication_phase_samples: [Vec<u64>; 6] = Default::default();
+    let mut loop_samples = ElapsedSamples::new(fixed);
+    let mut phase_samples: [_; 4] = std::array::from_fn(|_| ElapsedSamples::new(fixed));
+    let mut host_phase_samples: [_; 4] = std::array::from_fn(|_| ElapsedSamples::new(fixed));
+    let mut replication_phase_samples: [_; 6] = std::array::from_fn(|_| ElapsedSamples::new(fixed));
+    let mut window_host = fixed.then(Box::<flare_server::soak::Histogram>::default);
+    let mut window_loop = fixed.then(Box::<flare_server::soak::Histogram>::default);
+    let mut window_overruns = 0;
+    let mut fixed_timing = OwnedFixedTiming::default();
     let mut pacing = OwnedPacingTiming::default();
     let cycle_ticks = expiry + 16;
     let mut cycle_report = OwnedCycleReport::default();
@@ -829,7 +950,11 @@ fn run_owned_inner(
         let host_completed = origin.map(|origin| origin.elapsed());
         assert_eq!(tr.tick, tick);
         if let Some(start) = start {
-            timings.push(start.elapsed().as_micros() as u64);
+            let us = start.elapsed().as_micros() as u64;
+            timings.push(us);
+            if let Some(h) = &mut window_host {
+                h.record(Duration::from_micros(us));
+            }
         }
         report.rejected_commands += tr.rejected as u64;
         report.host_backpressure += tr.backpressure as u64;
@@ -1034,7 +1159,11 @@ fn run_owned_inner(
         }
         if let (Some(origin), Some(started)) = (origin, loop_start) {
             let completed = origin.elapsed();
-            loop_samples.push(completed.saturating_sub(started).as_micros() as u64);
+            let loop_us = completed.saturating_sub(started).as_micros() as u64;
+            loop_samples.push(loop_us);
+            if let Some(h) = &mut window_loop {
+                h.record(Duration::from_micros(loop_us));
+            }
             let host_started = host_started.unwrap();
             let host_completed = host_completed.unwrap();
             let phases = [
@@ -1065,6 +1194,7 @@ fn run_owned_inner(
             }
             let (_, excess) = schedule.complete(completed);
             pacing.deadline_overruns += u64::from(!excess.is_zero());
+            window_overruns += u64::from(!excess.is_zero());
             if !excess.is_zero() {
                 pacing.dominant_overrun_counts[dominant_phase(phases)] += 1;
                 let excess_us = excess.as_micros() as u64;
@@ -1087,6 +1217,28 @@ fn run_owned_inner(
                 pacing.max_deadline_excess_us.max(excess.as_micros() as u64);
             pacing.elapsed_us = completed.as_micros() as u64;
         }
+        if fixed && cycle_tick == cycle_ticks {
+            let host = window_host.as_mut().unwrap();
+            let fixture_loop = window_loop.as_mut().unwrap();
+            let window = OwnedCycleTiming {
+                end_tick: tick,
+                host: histogram_summary(host),
+                fixture_loop: histogram_summary(fixture_loop),
+                deadline_overruns: window_overruns,
+            };
+            fixed_timing.completed_windows += 1;
+            fixed_timing.first_window.get_or_insert(window);
+            if fixed_timing.worst_window.is_none_or(|old| {
+                (window.fixture_loop.max_us, window.host.max_us)
+                    > (old.fixture_loop.max_us, old.host.max_us)
+            }) {
+                fixed_timing.worst_window = Some(window);
+            }
+            fixed_timing.last_window = Some(window);
+            **host = flare_server::soak::Histogram::default();
+            **fixture_loop = flare_server::soak::Histogram::default();
+            window_overruns = 0;
+        }
     }
     for peer in &peers {
         report.upstream.merge(peer.up.stats);
@@ -1105,33 +1257,41 @@ fn run_owned_inner(
     report.latency_p95_us = latency.percentile(95);
     report.latency_p99_us = latency.percentile(99);
     report.latency_max_us = latency.percentile(100);
-    timings.sort_unstable();
-    loop_samples.sort_unstable();
-    pacing.samples = loop_samples.len();
-    pacing.loop_p50_us = percentile(&loop_samples, 50);
-    pacing.loop_p95_us = percentile(&loop_samples, 95);
-    pacing.loop_p99_us = percentile(&loop_samples, 99);
-    pacing.loop_max_us = loop_samples.last().copied().unwrap_or(0);
+    timings.finish();
+    loop_samples.finish();
+    pacing.samples = loop_samples.count();
+    pacing.loop_p50_us = loop_samples.percentile(50);
+    pacing.loop_p95_us = loop_samples.percentile(95);
+    pacing.loop_p99_us = loop_samples.percentile(99);
+    pacing.loop_max_us = loop_samples.max();
     for i in 0..4 {
-        phase_samples[i].sort_unstable();
-        host_phase_samples[i].sort_unstable();
-        pacing.phase_p99_us[i] = percentile(&phase_samples[i], 99);
-        pacing.host_phase_p99_us[i] = percentile(&host_phase_samples[i], 99);
+        phase_samples[i].finish();
+        host_phase_samples[i].finish();
+        pacing.phase_p99_us[i] = phase_samples[i].percentile(99);
+        pacing.host_phase_p99_us[i] = host_phase_samples[i].percentile(99);
     }
     for (p99, samples) in pacing
         .replication_phase_p99_us
         .iter_mut()
         .zip(&mut replication_phase_samples)
     {
-        samples.sort_unstable();
-        *p99 = percentile(samples, 99);
+        samples.finish();
+        *p99 = samples.percentile(99);
+    }
+    if fixed {
+        fixed_timing.host = timings.summary();
+        fixed_timing.fixture_loop = loop_samples.summary();
+        fixed_timing.phases = phase_samples.map(|s| s.summary());
+        fixed_timing.host_phases = host_phase_samples.map(|s| s.summary());
+        fixed_timing.replication_phases = replication_phase_samples.map(|s| s.summary());
     }
     let timing = OwnedTickTiming {
-        p50_us: percentile(&timings, 50),
-        p95_us: percentile(&timings, 95),
-        p99_us: percentile(&timings, 99),
-        max_us: timings.last().copied().unwrap_or(0),
+        p50_us: timings.percentile(50),
+        p95_us: timings.percentile(95),
+        p99_us: timings.percentile(99),
+        max_us: timings.max(),
         pacing: paced.then_some(pacing),
+        fixed: fixed.then_some(fixed_timing),
     };
     (report, timing)
 }
@@ -1407,6 +1567,24 @@ fn run_inner(scenario: Scenario, predict: bool, clock_policy: ClockPolicy) -> Im
 #[cfg(test)]
 mod pacing_tests {
     use super::*;
+
+    #[test]
+    fn fixed_elapsed_percentiles_report_overflow_and_upper_bounds() {
+        use flare_server::soak::Bound;
+        let mut h = ElapsedSamples::new(true);
+        for us in [0, 1, 101, 100_000, 100_001, 150_000] {
+            h.push(us);
+        }
+        h.finish();
+        let s = h.summary();
+        assert_eq!(s.samples, 6);
+        assert_eq!(s.overflow, 2);
+        assert_eq!(s.p50, Some(Bound::AtMost(Duration::from_micros(200))));
+        assert_eq!(s.p95, Some(Bound::Above(Duration::from_millis(100))));
+        assert_eq!(s.p99, Some(Bound::Above(Duration::from_millis(100))));
+        assert_eq!(h.percentile(95), 150_000);
+        assert_eq!(h.max(), 150_000);
+    }
 
     #[test]
     fn virtual_latency_histogram_matches_exact_sorted_samples() {

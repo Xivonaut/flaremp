@@ -1,7 +1,8 @@
 use flare_sim::impairment::{
-    profile_owned, profile_owned_budgeted_recovery, profile_owned_recovery,
-    profile_paced_owned_budgeted_recovery, profile_retained_owned_recovery,
+    profile_fixed_retained_owned_recovery, profile_owned, profile_owned_budgeted_recovery,
+    profile_owned_recovery, profile_paced_owned_budgeted_recovery, profile_retained_owned_recovery,
     profile_unpaced_retained_owned_recovery, OwnedRecoveryBudget, Scenario,
+    MAX_FIXED_RETAINED_CYCLES,
 };
 use flare_sync::ReplicationPolicy;
 
@@ -38,6 +39,7 @@ fn main() {
     let mut repeat = None;
     let mut retained = None;
     let mut memory = false;
+    let mut fixed = false;
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--layout" if layouts.len() == 2 => {
@@ -62,10 +64,14 @@ fn main() {
                     .expect("retained count")
                     .parse()
                     .expect("retained count");
-                assert!((1..=12).contains(&count), "retained count must be 1..=12");
+                assert!(
+                    (1..=MAX_FIXED_RETAINED_CYCLES).contains(&count),
+                    "retained count exceeds fixed cap"
+                );
                 retained = Some(count);
             }
             "--memory" if !memory => memory = true,
+            "--fixed-timing" if !fixed => fixed = true,
             _ => panic!("duplicate or unknown trailing profile argument"),
         }
     }
@@ -76,6 +82,14 @@ fn main() {
     assert!(
         retained.is_none() || budgeted && layouts.len() == 1 && repeat.is_none(),
         "retained requires one explicit budgeted layout and excludes repeat"
+    );
+    assert!(
+        !fixed || retained.is_some(),
+        "fixed timing requires retained mode"
+    );
+    assert!(
+        fixed || retained.is_none_or(|n| n <= 12),
+        "exact timing supports at most 12 retained cycles"
     );
     let sampler = memory
         .then(flare_server::soak::ProcessMemorySampler::start)
@@ -97,7 +111,9 @@ fn main() {
             };
             let retained_cycles = retained.unwrap_or(1);
             let total_ticks = (movement_ticks + 77) * retained_cycles;
-            let (report, timing) = if retained.is_some() && paced {
+            let (report, timing) = if fixed {
+                profile_fixed_retained_owned_recovery(scenario, budget, retained_cycles, paced)
+            } else if retained.is_some() && paced {
                 profile_retained_owned_recovery(scenario, budget, retained_cycles)
             } else if retained.is_some() {
                 profile_unpaced_retained_owned_recovery(scenario, budget, retained_cycles)
@@ -111,6 +127,23 @@ fn main() {
                 profile_owned(scenario)
             };
             println!("layout={} cycle={cycle} players={players} entities={entities} ticks={total_ticks} report={report:?} host_tick={timing:?}", if clustered {"clustered"} else {"distributed"});
+            if fixed {
+                let f = timing.fixed.expect("fixed histograms");
+                assert_eq!(f.host.samples, total_ticks);
+                assert_eq!(f.completed_windows, retained_cycles);
+                assert_eq!(f.last_window.unwrap().end_tick, total_ticks);
+                if paced {
+                    assert_eq!(f.fixture_loop.samples, total_ticks);
+                    for phase in f
+                        .phases
+                        .iter()
+                        .chain(&f.host_phases)
+                        .chain(&f.replication_phases)
+                    {
+                        assert_eq!(phase.samples, total_ticks);
+                    }
+                }
+            }
             if let Some(expected) = &reference {
                 assert_eq!(&report, expected, "deterministic cycle parity");
             } else {

@@ -444,6 +444,37 @@ ADR-150 exact-head acceptance: `0b7fe8ee784765363ed79efab30f0b517a2cf6aa` passed
 
 ADR-151 initial virtual-latency increment: fixed 18-counter exact histogram, no sample vector or sort for owned accepted-view latency. New unit test checks empty/zero, every tick-gap/rounding phase, duplicates and all percentile ranks 1–100 against sorted samples, including 266,667 µs maximum. Local format, 354 Rust tests (0 failed/skipped), Clippy, all-target check and release example build pass. Both twelve-cycle 128/10,000 unpaced retained reports match ADR-150 byte-for-byte, including all deterministic latency fields and per-cycle fairness records. Elapsed timing vectors still remain; opt-in fixed-memory elapsed timing/phase windows and longer isolated evidence are pending. No new elapsed performance or RSS improvement claimed.
 
+### ADR-151 fixed-memory 24-cycle evidence (2026-12-01)
+
+Original synthetic 128-player/10,000-entity fixture, Rust 1.85.1 release, shared Linux x86_64, 9 logical processors available, CPU model unavailable. Separate sequential layout processes, `owned_impairment_profile 128 10000 180 1024 --paced-budgeted-recovery --layout distributed|clustered --retained 24 --fixed-timing --memory`, plus independent unpaced fixed-mode references. Both complete with exact deterministic report parity including all 24 cycle records. Each world retains 6,168 ticks, 12,336 total. All 3,072 client-cycle baseline recoveries, reconnects, convergences and expiries per layout pass; every cycle checks identity, generation, fairness and conservation, zero overflow/backpressure or budget violations. Distributed 780,288 host enqueues (254/client/cycle), no deferrals; dense 503,543 enqueues, 245,890 aggregate and 30,855 keyframe deferrals, 141–184 enqueues/client/cycle, longest streak 15. Aggregate/keyframe maxima remain 50,562/38,786 and 121,268/102,696 bytes. Logical downstream offered bytes 126,592,739/537,993,944; accepted-view virtual P50/P95/P99/max 0/66.667/133.333/133.334 ms and 0/133.333/200.000/266.667 ms. No physical wire claim.
+
+| Layout | Host P50/P95/P99 upper bounds / exact max ms | Loop P50/P95/P99 upper bounds / exact max ms | Misses | Host/loop >100 ms samples | RSS max KiB |
+|---|---:|---:|---:|---:|---:|
+| Distributed | 1.1/2.0/6.4/78.978 | 1.5/2.9/10.3/107.235 | 16 | 0/1 | 6,912 |
+| Coincident | 6.3/11.7/22.8/99.963 | 7.0/13.5/30.9/109.522 | 59 | 0/4 | 84,456 |
+
+All 16 global elapsed histograms have 6,168 samples; only loop has overflow in either layout. Every finite rank is an upper bound rounded to 100 µs, not an exact percentile; exact observed maxima shown. Elapsed 206.452/208.936 s. Phase P99 upper bounds lag/pre/host/post 2.4/3.2/6.4/1.0 and 3.0/3.3/22.8/4.6 ms; host phases commands/sim/index/replication 0.8/0.2/3.3/2.1 and 1.5/0.1/7.4/15.4 ms; replication subphases relevance/staging/selection/frame/enqueue/residual 1.0/0.3/0.2/0.2/0.5/0.3 and 5.2/6.1/4.0/1.6/4.0/0.7 ms. Independent ranks are not additive.
+
+| Layout/window (end tick) | Host P99 bound/max ms | Loop P99 bound/max ms | Misses | Loop overflow |
+|---|---:|---:|---:|---:|
+| Distributed first (257) | 13.6/29.906 | 26.0/32.067 | 0 | 0 |
+| Distributed worst (4626) | 14.1/76.609 | 30.3/107.235 | 2 | 1 |
+| Distributed last (6168) | 6.2/24.335 | 10.7/54.858 | 2 | 0 |
+| Coincident first (257) | 37.8/66.685 | 57.7/99.891 | 5 | 0 |
+| Coincident worst (4883) | 33.3/99.963 | 63.5/109.522 | 6 | 1 |
+| Coincident last (6168) | 15.9/62.082 | 17.9/65.493 | 1 | 0 |
+
+Each retained window is a complete 257-tick cycle, 24 completed per layout; worst by loop maximum. Dense first/worst cycle host P99 fail 25 ms even accounting for bucket rounding. Overall host P99 upper bounds meet the numerical target but 75 total deadline misses and window failures rule out sustained acceptance. Distributed dominant miss counts lag/pre/host/post 0/3/13/0; dense 1/4/51/3. Worst distributed tick 4523, excess 74.003 ms: lag/pre/host/post 0.101/1.029/76.609/29.595 ms; host phases 0.249/0.018/23.001/53.237 ms; replication 26.950/3.859/1.932/1.774/9.998/8.721 ms. 128 deliveries, 18,962 payload bytes, zero deferral/keyframes. Worst dense tick 4878, excess 81.947 ms: lag/pre/host/post 5.758/8.461/99.963/1.097 ms; host phases 10.764/0.180/8.694/80.243 ms; replication 20.791/35.396/6.688/0.832/11.924/4.609 ms; 128 deliveries, 9,344 payload bytes, no deferral/keyframes. Elapsed attribution is not causal CPU profiling; no candidate optimization claimed.
+
+| RSS layout | Successful/unavailable | First/last sample KiB | Overall min/max KiB | First window min/max | Last closed window min/max | Partial final window min/max |
+|---|---:|---:|---:|---:|---:|---:|
+| Distributed | 207/0 | 1,908/6,780 | 1,908/6,912 | 1,908/6,620 | 6,328/6,860 | 6,324/6,780 |
+| Coincident | 209/0 | 1,872/71,576 | 1,872/84,456 | 1,872/84,456 | 45,428/83,296 | 35,536/83,540 |
+
+First and last closed windows contain ten samples each, final partial windows seven/nine samples. RSS samples include setup and allocator retention; lower maxima than earlier 12-cycle sample-vector runs are observations only, not matched causal memory improvement or leak proof. Fixed-mode storage shape is bounded by construction; longer dedicated hardware and sustained 72-hour evidence, physical transport and real game integration remain open.
+
+Final local verification: 356 Rust tests, 215 strict Node tests (zero failures/skips), format, warning-denied Clippy, all-target check, release builds, 58 native and 25 Node smoke commands passed. Both 12-cycle fixed unpaced reports exactly match the earlier ADR-150 reference fields; both 24-cycle fixed paced reports match their independent unpaced references. Initial head `3aa43f31218bbab7634d97a89fb2cccada4a8b65` passed [PR 46597732148](https://github.com/Xivonaut/flaremp/actions/runs/46597732148) and [push 46597723960](https://github.com/Xivonaut/flaremp/actions/runs/46597723960), eight green jobs and six valid native artifacts per run; final exact-head CI required for finite diagnostics only.
+
 ## CI diagnosis and acceptance
 
 On 2026-12-01, exact head `6cd2e5540616fca890bd692adeee7c38f7ee000d` (push 46542444540 / PR 46542453716) reached actual runner steps on both platforms. Both independent Node fixture jobs passed. The Linux and Windows native jobs reached the warning-denied Clippy step after their workspace tests and failed on the same `clippy::assertions_on_constants` diagnostic (Rust stable 1.100.1, `crates/flare-server/src/soak.rs:904`). Replace the runtime constant platform assertion in the existing sampler test with compile-time platform selection: Linux must start and finish the sampler; other platforms must return unsupported. No lint suppression, CI weakening or platform feature change. Recheck the new exact head and artifacts before merge.
