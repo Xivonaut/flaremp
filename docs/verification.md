@@ -535,6 +535,8 @@ Exact previous code head `db463d17246a5a4df43fbceed4610cb52ab236c6` passed [PR r
 
 Fresh local verification after the eight-cycle runs: 358 Rust tests, zero failures/ignored; offline locked workspace format, warning-denied all-target Clippy and all-target check passed. The follow-up changes documentation only; source is unchanged.
 
+ADR-152 finite diagnostic acceptance: exact final head `ebdc91c00b07514e6c5f79592b1d9c600b1043b0` passed [PR 46623710333](https://github.com/Xivonaut/flaremp/actions/runs/46623710333) and [push 46623700491](https://github.com/Xivonaut/flaremp/actions/runs/46623700491), all eight jobs green, six non-expired nonzero native artifacts with SHA-256 metadata at that head per run. PR #11 merged with unchanged base/head at `0ec10789b238e21161a4a798ad3bf0fc760f36e1`. No one-world, sustained or full-stack acceptance.
+
 ## CI diagnosis and acceptance
 
 On 2026-12-01, exact head `6cd2e5540616fca890bd692adeee7c38f7ee000d` (push 46542444540 / PR 46542453716) reached actual runner steps on both platforms. Both independent Node fixture jobs passed. The Linux and Windows native jobs reached the warning-denied Clippy step after their workspace tests and failed on the same `clippy::assertions_on_constants` diagnostic (Rust stable 1.100.1, `crates/flare-server/src/soak.rs:904`). Replace the runtime constant platform assertion in the existing sampler test with compile-time platform selection: Linux must start and finish the sampler; other platforms must return unsupported. No lint suppression, CI weakening or platform feature change. Recheck the new exact head and artifacts before merge.
