@@ -45,6 +45,65 @@ fn paced_owned_recovery_preserves_virtual_results_and_records_full_loop() {
 }
 
 #[test]
+fn fixed_retained_timing_preserves_report_and_bounded_cycle_windows() {
+    use flare_sim::impairment::{
+        profile_fixed_retained_owned_recovery, run_retained_owned_recovery, OwnedRecoveryBudget,
+    };
+    let scenario = Scenario {
+        players: 2,
+        entities: 100,
+        movement_ticks: 60,
+        settle_ticks: 60,
+        clustered: true,
+        policy: Some(ReplicationPolicy::new(1024).unwrap()),
+    };
+    let budget = OwnedRecoveryBudget {
+        aggregate_bytes: 150_000,
+        keyframe_bytes: 8 * flare_sync::MAX_FULL_FRAME_BYTES,
+    };
+    let reference = run_retained_owned_recovery(scenario, budget, 2);
+    let (unpaced, unpaced_timing) =
+        profile_fixed_retained_owned_recovery(scenario, budget, 2, false);
+    assert_eq!(unpaced, reference);
+    assert!(unpaced_timing.pacing.is_none());
+    let unpaced_fixed = unpaced_timing.fixed.unwrap();
+    assert_eq!(unpaced_fixed.host.samples, 274);
+    assert_eq!(unpaced_fixed.fixture_loop.samples, 0);
+    assert!(unpaced_fixed.fixture_loop.p99.is_none());
+    assert_eq!(unpaced_fixed.completed_windows, 2);
+    let (report, timing) = profile_fixed_retained_owned_recovery(scenario, budget, 2, true);
+    assert_eq!(report, reference);
+    let fixed = timing.fixed.unwrap();
+    assert_eq!(fixed.host.samples, 274);
+    assert_eq!(fixed.fixture_loop.samples, 274);
+    for phase in fixed
+        .phases
+        .iter()
+        .chain(&fixed.host_phases)
+        .chain(&fixed.replication_phases)
+    {
+        assert_eq!(phase.samples, 274);
+    }
+    assert_eq!(fixed.completed_windows, 2);
+    let first = fixed.first_window.unwrap();
+    let last = fixed.last_window.unwrap();
+    assert_eq!((first.end_tick, last.end_tick), (137, 274));
+    assert_eq!((first.host.samples, last.host.samples), (137, 137));
+    assert_eq!(
+        (first.fixture_loop.samples, last.fixture_loop.samples),
+        (137, 137)
+    );
+    assert_eq!(
+        first.deadline_overruns + last.deadline_overruns,
+        timing.pacing.unwrap().deadline_overruns
+    );
+    assert_eq!(
+        fixed.worst_window.unwrap().fixture_loop.max_us,
+        fixed.fixture_loop.max_us
+    );
+}
+
+#[test]
 fn retained_owned_recovery_preserves_global_ticks_and_cumulative_accounting() {
     use flare_sim::impairment::{
         run_owned_budgeted_recovery, run_retained_owned_recovery, OwnedRecoveryBudget,

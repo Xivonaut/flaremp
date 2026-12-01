@@ -247,3 +247,7 @@ ADR-149 adds opt-in local replication subphase observations and worst-missed-tic
 ADR-150 retains only the original local fixture world for a bounded maximum of twelve cycles. The writer still decides lease assignment and expiry; the previous predictor must be inactive and empty before subsequent assignment, the current generation is required, and trusted local reconnect uses a distinct connection ID for each cycle. No external endpoint, real identity claim, or authorization relaxation.
 
 Per-cycle diagnostic counters are bounded by the same twelve-cycle limit and contain no identity or payload content. The fixture checks strictly increasing connection and lease generations, unchanged session identity at reconnect, and exact tick sequence, without changing production authority or transport behavior.
+
+ADR-151 replaces only the trusted synthetic accepted-view latency sample vector with fixed-size exact tick-gap counters. Impossible gaps fail the fixture; no real client clock or external endpoint is used. It has no effect on authoritative validation, admission or network behavior.
+
+The opt-in fixed elapsed mode uses a fixed number of bounded histograms, explicit overflow, and only first/worst/last complete cycle timing summaries. It permits at most 24 retained synthetic cycles with bounded deterministic cycle records; the legacy 12-cycle cap is unchanged. No caller-supplied path, PID, endpoint or external data is introduced.
