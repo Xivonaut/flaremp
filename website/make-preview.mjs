@@ -20,8 +20,19 @@ export function makePreview({html,css,script,snapshot}){
   for(const name of styles){const link='<link rel="stylesheet" href="./'+name+'">';if(name==='archive.css'&&!result.includes(link))continue;const content=css[name];if(typeof content!=='string'||/<\/style/i.test(content))throw Error('Unsafe inline style template: '+name);result=replaceOnce(result,link,'<style>\n'+content+'\n</style>');}
   const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));
   result = replaceOnce(result, 'url("./flare-bay-harbor.webp")', 'url("data:image/webp;base64,' + harbor.toString('base64') + '")');
+  for(const name of ['harbor-clear.webp','ferry-cutout.webp']){
+    if(!result.includes('./'+name))continue;
+    const data='data:image/webp;base64,'+readFileSync(new URL('./'+name,import.meta.url)).toString('base64');
+    result=result.replaceAll('url("./'+name+'")','url("'+data+'")').replaceAll('src="./'+name+'"','src="'+data+'"');
+  }
   const encoded=JSON.stringify(snapshot).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026');
-  const originalTitle=result.includes('<title>FLAREMP — Development archive</title>')?'<title>FLAREMP — Development archive</title>':'<title>FLAREMP — Multiplayer, reimagined</title>';
+  if(result.includes('<link rel="icon" type="image/svg+xml" href="./favicon.svg">')){
+    const favicon=readFileSync(new URL('./favicon.svg',import.meta.url));
+    result=replaceOnce(result,'href="./favicon.svg"','href="data:image/svg+xml;base64,'+favicon.toString('base64')+'"');
+  }
+  result=result.replace('<meta name="robots" content="index,follow,max-image-preview:large">','<meta name="robots" content="noindex,nofollow">');
+  const originalTitle=result.match(/<title>[^<]+<\/title>/)?.[0];
+  if(!originalTitle)throw Error('Missing preview title');
   result=replaceOnce(result,originalTitle,'<title>FLAREMP — Private offline preview</title>');
   const note='<p class="offline-preview-note">Private offline preview · saved evidence only. No live services, downloads or game integration.</p>';
   if(result.includes('class="showcase-update"')){
@@ -44,3 +55,4 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
     console.log('Private offline preview written: '+output);
   }catch(error){console.error(error.message);process.exitCode=1;}
 }
+

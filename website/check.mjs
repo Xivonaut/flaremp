@@ -44,7 +44,7 @@ test('navigation targets exist and motion fallback is present',()=>{
   assert.match(html,/<link rel="stylesheet" href="\.\/evidence\.css">/);
   assert.match(html,/<link rel="stylesheet" href="\.\/technology\.css">/);
   assert.match(html,/<script src="\.\/site\.js" defer><\/script>/);
-  assert.match(html,/No affiliation with Rockstar Games/);
+  assert.match(html,/No third-party game content or game integration is included/);
   assert.doesNotMatch(html,/<(?:script|img)[^>]+(?:src)="https?:\/\//i);
 });
 
@@ -77,7 +77,7 @@ test('cinematic title and client/server simulations stay explicitly conceptual',
   assert.match(html,/<h1>FLARE<span>MP<\/span><\/h1>/);
   assert.match(html,/CLIENT PRESENTATION \/ CONCEPT/);
   assert.match(html,/AUTHORITATIVE LOOP \/ CONCEPT/);
-  assert.match(html,/GTA VI integration conditional on an authorized interface/);
+  assert.match(html,/any future game integration conditional on a supported, authorized interface/);
   assert.match(html,/no game integration yet/);
   assert.match(css,/\.scan-wave\{[^}]*animation:/);
   assert.match(css,/\.server-wire span::before\{[^}]*animation:/);
@@ -1479,14 +1479,17 @@ test('cinematic reader controls select a static chapter stack independently',()=
   assert.doesNotMatch(block,/scrollTo|scrollIntoView|preventDefault|fetch\(/);
 });
 
-test('harbor artwork is shared by both views and embedded exactly once offline',()=>{
+test('original harbor assets preserve exact image bytes and stay self-contained offline',()=>{
   const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));
+  const allowed=[harbor,...['harbor-clear.webp','ferry-cutout.webp'].map(name=>readFileSync(new URL('./'+name,import.meta.url)))];
   assert.equal(harbor.toString('ascii', 8, 12), 'WEBP');
   for (const page of [html, showcaseHtml]) {
     const preview = makePreview({html:page, css:{'site.css':css,'technology.css':technologyCss,'evidence.css':evidenceCss,'archive.css':archiveCss}, script, snapshot});
     const images = [...preview.matchAll(/data:image\/webp;base64,([A-Za-z0-9+/=]+)/g)];
-    assert.equal(images.length, 1);
-    assert.deepEqual(Buffer.from(images[0][1], 'base64'), harbor);
+    assert.equal(images.filter(image=>Buffer.from(image[1],'base64').equals(harbor)).length,1);
+    for(const image of images)assert.ok(allowed.some(asset=>Buffer.from(image[1],'base64').equals(asset)),'Unknown offline raster asset');
+    assert.ok(!preview.includes('./harbor-clear.webp'));
+    assert.ok(!preview.includes('./ferry-cutout.webp'));
     assert.ok(!preview.includes('./flare-bay-harbor.webp'));
     assert.ok(page.includes('Flare Bay · Concept artwork'));
   }
@@ -1569,4 +1572,5 @@ test('earlier Rust profiles remain historical after dense refinement',async()=>{
     const panel=ids['#status'].children.find(x=>x.className==='benchmark '+name+'-panel');assert.ok(panel);assert.match(panel.children[0].textContent,/Historical/);assert.match(panel.children[2].textContent,/not rerun/);
   }
 });
+
 

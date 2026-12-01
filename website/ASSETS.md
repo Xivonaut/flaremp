@@ -1,0 +1,66 @@
+# Original FLAREMP visual assets
+
+This website uses the project's original generated harbor artwork and original
+code-native SVG illustrations. No game files, screenshots, maps, character
+designs, fonts, game logos or third-party game assets are imported. The public
+presentation does not use game/publisher trademarks or claim authorization or
+an official affiliation. This is a provenance record, not legal clearance or a
+guarantee that no rights claim can ever be made.
+
+## Existing source
+
+`flare-bay-harbor.webp`: original AI-generated concept artwork of the fictional
+Flare Bay waterfront, 1600 × 800. The prior website review record of 2026-12-01
+identifies it as original generated artwork, not a game screenshot. It remains
+the source image for both edits below and the social preview image.
+
+`favicon.svg`: original F, two light rays and harbor-wave strokes reused from
+the existing site-authored harbor signet. No external icon/font package.
+
+## Layered departure scene, 2026-12-01
+
+Created using the built-in image generation/editing tool with the original
+harbor as the only image input. The original generated PNGs were preserved;
+selected assets were encoded as WebP for the website, without cropping or
+changing their composition. Both layers are 1774 × 887. Alpha is preserved
+for the ferry. The original input was not overwritten.
+
+- `harbor-clear.webp`: empty harbor background, 274,730 bytes.
+- `ferry-cutout.webp`: transparent original ferry layer, 114,084 bytes.
+- Departure, wake and reflection use CSS and original SVG geometry. They are
+  decorative website animation, not gameplay footage or a renderer.
+- Reduced-motion and the site's pause controls keep the boat static and hide
+  its wake/reflection. There is no scroll interception or additional pinned
+  hero duration.
+
+### Clean harbor prompt
+
+Use case: precise-object-edit. Asset type: background plate for a scroll-animated
+website hero. Input image is the user's ORIGINAL AI-generated fictional Flare Bay
+harbor artwork, not a game screenshot. Primary request: remove ONLY the ferry
+boat, all its mooring ropes and the boat-specific dark reflection from this
+image, replacing those areas with realistically continuous gently rippling
+harbor water and the naturally revealed quayside behind it. Preserve the camera,
+every building, palm, quay, shoreline, sunset light, colors and composition
+unchanged. Preserve exact 2:1 panoramic canvas, 1600x800 composition. The ferry
+will be composited as a separate layer later, so the clean plate must show NO
+boat, no ghost silhouette, no wake and no leftover ropes. Original, unbranded
+waterfront, no references to games or franchises, no new logos, no text, no
+watermark. Photorealistic natural golden-hour light. Deliver the clean empty
+harbor plate only.
+
+### Transparent ferry prompt
+
+Use case: background-extraction. Asset type: transparent foreground layer for
+animating the user's own original fictional harbor artwork. Extract ONLY the
+exact ferry from the input image onto a genuinely transparent alpha background.
+Preserve its exact original three-quarter perspective, pale weathered cream
+superstructure, teal hull, coral trim, mast, lifebuoys, natural warm sunset
+lighting and details. Remove all mooring ropes, all quay, buildings, palms, sky,
+water, shadows and reflections. No invented lettering, names, branding or
+watermarks. Critical composition: keep the full 2:1 panoramic canvas matching
+the source, with the ferry in exactly its ORIGINAL normalized position and scale
+(ferry roughly x32% to64% and y19% to78% of canvas), not a tight crop. Everything
+except the ferry must be transparent. This is the user's original fictional
+boat, no game reference or copied third-party asset. Deliver only the transparent
+ferry layer with the same full panoramic framing.

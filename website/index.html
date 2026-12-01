@@ -3,9 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex,nofollow">
-<meta name="description" content="FLAREMP — an independent multiplayer infrastructure project. Explore the technology and transparent development roadmap.">
-<title>FLAREMP — Multiplayer, reimagined</title>
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="description" content="FLAREMP is an AI-assisted gamemode platform in development for creators, streamers and communities to build their own server and custom game world.">
+<title>FLAREMP — AI-assisted gamemodes for creators</title>
+<link rel="canonical" href="https://flaremp.net/">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg">
+<meta name="theme-color" content="#10171f">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FLAREMP">
+<meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://flaremp.net/">
+<meta property="og:title" content="Your idea. Your server. — FLAREMP">
+<meta property="og:description" content="An AI-assisted gamemode platform in development. A new way for creators, streamers and communities to build their own multiplayer world.">
+<meta property="og:image" content="https://flaremp.net/flare-bay-harbor.webp">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="800">
+<meta property="og:image:alt" content="Original Flare Bay harbor artwork at sunset — FLAREMP">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Your idea. Your server. — FLAREMP">
+<meta name="twitter:description" content="An AI-assisted gamemode platform in development for creators, streamers and communities.">
+<meta name="twitter:image" content="https://flaremp.net/flare-bay-harbor.webp">
+<meta name="twitter:image:alt" content="Original Flare Bay harbor artwork at sunset">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://flaremp.net/#organization","name":"FLAREMP","url":"https://flaremp.net/","logo":"https://flaremp.net/favicon.svg","description":"Independent development project building an AI-assisted gamemode platform for creators, streamers and communities."},{"@type":"WebSite","@id":"https://flaremp.net/#website","name":"FLAREMP","alternateName":"FlareMP","url":"https://flaremp.net/","inLanguage":"en","publisher":{"@id":"https://flaremp.net/#organization"}},{"@type":"WebPage","@id":"https://flaremp.net/#webpage","url":"https://flaremp.net/","name":"FLAREMP — AI-assisted gamemodes for creators","description":"An AI-assisted gamemode platform in development for creators, streamers and communities to build their own server and custom gamemode.","isPartOf":{"@id":"https://flaremp.net/#website"},"inLanguage":"en"}]}
+</script>
 <link rel="stylesheet" href="./site.css">
 <link rel="stylesheet" href="./evidence.css">
 <link rel="stylesheet" href="./technology.css">
@@ -28,9 +49,13 @@
   <a href="#page-top" class="motion-top-link">Back to top</a>
 </div>
 <main id="main">
-<div class="hero-stage" id="hero-stage">
+<div class="hero-stage" id="hero-stage" data-layout="viewport">
 <section class="hero" id="cinematic-hero">
-<div class="harbor-view" aria-hidden="true"></div>
+<div class="harbor-view harbor-departure" aria-hidden="true">
+  <img class="harbor-ferry-reflection" src="./ferry-cutout.webp" alt="" width="1774" height="887" decoding="async">
+  <svg class="harbor-wake" viewBox="0 0 1774 887" preserveAspectRatio="xMidYMid slice" focusable="false"><path d="M1080 748Q1220 784 1450 772M1065 758Q1230 827 1550 812M1100 738Q1250 757 1400 740"/></svg>
+  <img class="harbor-ferry" src="./ferry-cutout.webp" alt="" width="1774" height="887" fetchpriority="high" decoding="async">
+</div>
 <div class="hero-copy">
 <div class="hero-eyebrow"><svg class="harbor-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" fill="currentColor" aria-hidden="true" focusable="false">
   <g transform="rotate(-8 80 80)">
@@ -39,12 +64,12 @@
     <path d="M18 127q22-23 49-13 22 9 40 1 17-8 31-7l-4 11q-13 0-28 8-20 9-42-1-21-9-49 10z"/>
     <path d="M21 142q24-18 46-9 19 8 38 1l17-7-5 10-13 6q-18 8-39-1-18-8-46 6z"/>
   </g>
-</svg> Flare Bay · Port district</div>
+</svg> The AI-assisted gamemode platform</div>
 <h1>FLARE<span>MP</span></h1>
-<div class="hero-subline">A whole new world of multiplayer.</div>
-<p>One world for players, server owners and creators. A server-authoritative foundation, with GTA VI integration conditional on an authorized interface.</p>
-<div class="hero-actions"><a class="cta" href="#technology">Explore the technology</a><a class="hero-secondary" href="#creators">Build your world</a></div>
-<p class="hero-disclaimer">Independent project · in development · no game integration yet</p>
+<div class="hero-subline">Your idea.<br>Your server.</div>
+<p>An AI-assisted platform in development for creators, streamers and communities. Build your own server. Shape your own gamemode.</p>
+<div class="hero-actions"><a class="cta" href="#creators">Build your world</a><a class="hero-secondary" href="#technology">Explore the platform</a></div>
+<p class="hero-disclaimer">Platform in development · AI-assisted creation planned · no game integration yet</p>
 </div>
 <small class="harbor-credit">Flare Bay · Concept artwork</small>
 <div class="hero-scroll-cue" aria-hidden="true"><span class="scroll-mouse"><i></i></span><span>SCROLL TO EXPLORE</span></div>
@@ -383,12 +408,21 @@
 <section class="section" id="creators">
 <div class="chapter-portal chapter-build">
 <div class="chapter-scenery" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><span></span></div>
-<div class="chapter-copy"><span class="chapter-index">03 / THE CREATORS</span><strong>Build your<br><em>own world.</em></strong><p>Gamemodes and plugins are part of the planned creator platform.</p></div>
+<div class="chapter-copy"><span class="chapter-index">03 / THE CREATORS</span><strong>Your audience.<br><em>Your world.</em></strong><p>An AI-assisted creator platform is the vision. Your own server and gamemode are the goal.</p></div>
 <span class="chapter-label" aria-hidden="true">FLARE // CREATOR VISION</span>
 </div>
-<div class="kicker">For builders</div>
-<h2>Your world. Your rules.</h2>
-<p class="intro">A planned modular SDK, resource manifests, developer tooling and configurable gamemodes. The official Reallife experience is planned after the infrastructure passes its acceptance gates.</p>
+<div class="kicker">For creators, streamers &amp; communities</div>
+<h2>Your community.<br>Your own world.</h2>
+<p class="intro">A roleplay world for your viewers. A custom game for your community. A server built around your idea. FLAREMP’s planned AI assistance is designed to help turn that vision into a gamemode you can shape, extend and run on your own server.</p>
+<section class="creator-vision" aria-labelledby="creator-vision-title">
+  <div class="creator-vision-heading"><div><span class="creator-vision-label">The planned creator experience</span><h3 id="creator-vision-title">You bring the idea.<br>We build the tools.</h3></div><p>You decide what makes your world different. AI assistance should help with the work, while you stay in creative control.</p></div>
+  <div class="creator-vision-flow">
+    <article><span class="creator-vision-category">Your vision</span><h4>Describe your world.</h4><p>Start with the experience you want to create. Planned AI tools will help turn your brief into a clear gamemode structure.</p></article>
+    <article><span class="creator-vision-category">Your gamemode</span><h4>Make the rules.</h4><p>Shape the jobs, economy, events and systems that make it yours, with planned AI assistance and reusable creator modules.</p></article>
+    <article><span class="creator-vision-category">Your community</span><h4>Run your own server.</h4><p>The goal is your own server with your own gamemode, ready for your audience. Public releases and server setup tools are still in development.</p></article>
+  </div>
+  <p class="creator-vision-note">Product vision · AI-assisted creation and server provisioning are planned, not currently available.</p>
+</section>
 <article class="creator-platform platform-destination" id="platform-creator" tabindex="-1" aria-labelledby="creator-platform-title">
 <div class="creator-platform-head"><div><span class="badge planned">Creator platform · planned</span><h3 id="creator-platform-title">Create. Extend.<br><em>Make it yours.</em></h3></div><div class="creator-language"><span class="ts-symbol" aria-hidden="true">TS</span><div><strong>TypeScript first</strong><p>JavaScript compatibility planned. No Rust expertise required for creator packages.</p></div></div></div>
 <div class="creator-targets">
@@ -514,20 +548,30 @@
 <button type="button" class="release-disabled" disabled>Server browser planned</button>
 </article>
 </div>
-<p class="release-foot">Original browser-local concepts · no game integration · no live service · no public deployment</p>
+<p class="release-foot">Browser-local concepts · public project website · game integration, hosted servers and downloads are not available yet.</p>
 </section>
 </section>
 <section class="showcase-update" id="progress" aria-labelledby="showcase-update-title">
   <div><span class="kicker">Project status</span><h2 id="showcase-update-title">The journey has just begun.</h2><p id="showcase-status" aria-live="polite">Private development · release not available.</p></div>
   <a class="hero-secondary" href="./development.html#progress">Development details</a>
 </section>
+<section class="section creator-faq" id="questions" aria-labelledby="creator-faq-title">
+  <div class="kicker">Before you build</div>
+  <h2 id="creator-faq-title">A few things to know.</h2>
+  <details><summary>What is FLAREMP?</summary><p>FLAREMP is an independent AI-assisted gamemode platform in development. The aim is to help creators, streamers and communities build their own multiplayer server with a custom gamemode.</p></details>
+  <details><summary>Who is FLAREMP for?</summary><p>Creators who want to build a new experience, streamers who want a world for their audience, and communities that want their own server and rules. Developer tooling and reusable modules are also part of the planned platform.</p></details>
+  <details><summary>What will the AI assistance do?</summary><p>The planned AI tools will help turn a creative brief into a gamemode structure and support the creation of game systems. Creators will stay in control of their design. These AI features are product goals, not available tools today.</p></details>
+  <details><summary>Can I create or download a server today?</summary><p>Not yet. This website presents the project and interactive browser-local concepts. Public client and server downloads, AI creation tools and server provisioning are still in development.</p></details>
+  <details><summary>Does the project include third-party game content?</summary><p>No. FLAREMP is an independent project with original visual assets and synthetic demonstrations. No third-party game assets are distributed. Any future game integration requires a supported, authorized interface.</p></details>
+</section>
 </main>
 <footer>
 <strong class="brand">FLARE<span>MP</span>
 </strong>
-<p>Independent development project. No affiliation with Rockstar Games or Take-Two Interactive. Original visual design and synthetic demonstrations.</p>
+<p>Independent development project. Original visual design and synthetic demonstrations. No third-party game content or game integration is included.</p>
 <a href="./development.html#progress">Engineering and roadmap archive</a>
 </footer>
 <script src="./site.js" defer></script>
 </body>
 </html>
+

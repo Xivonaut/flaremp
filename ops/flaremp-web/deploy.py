@@ -14,10 +14,11 @@ import tempfile
 import urllib.request
 
 PUBLIC_EXTENSIONS = {'.html', '.css', '.js', '.json', '.webp', '.png', '.jpg',
-                     '.jpeg', '.svg', '.ico', '.woff', '.woff2', '.txt'}
+                     '.jpeg', '.svg', '.ico', '.woff', '.woff2', '.txt', '.xml'}
 REQUIRED = {'index.html', 'development.html', 'site.js', 'site.css',
             'evidence.css', 'technology.css', 'archive.css', 'status.json',
-            'flare-bay-harbor.webp'}
+            'flare-bay-harbor.webp', 'favicon.svg', 'robots.txt', 'sitemap.xml',
+            'harbor-clear.webp', 'ferry-cutout.webp'}
 
 
 def command(args, cwd, env, timeout=90):
