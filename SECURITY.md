@@ -251,3 +251,5 @@ Per-cycle diagnostic counters are bounded by the same twelve-cycle limit and con
 ADR-151 replaces only the trusted synthetic accepted-view latency sample vector with fixed-size exact tick-gap counters. Impossible gaps fail the fixture; no real client clock or external endpoint is used. It has no effect on authoritative validation, admission or network behavior.
 
 The opt-in fixed elapsed mode uses a fixed number of bounded histograms, explicit overflow, and only first/worst/last complete cycle timing summaries. It permits at most 24 retained synthetic cycles with bounded deterministic cycle records; the legacy 12-cycle cap is unchanged. No caller-supplied path, PID, endpoint or external data is introduced.
+
+ADR-152 runs up to eight independent original in-process worlds. Bounded channels exchange only readiness, start and timing observations; no shared authority, external endpoint, discovery or real identities. Each host retains its existing writer validation and caps; numeric IDs are scoped to that world. A timeout fails incomplete setup; no unbounded start barrier.

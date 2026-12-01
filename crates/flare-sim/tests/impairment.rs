@@ -45,6 +45,43 @@ fn paced_owned_recovery_preserves_virtual_results_and_records_full_loop() {
 }
 
 #[test]
+fn concurrent_owned_worlds_pool_samples_and_preserve_reference() {
+    use flare_sim::impairment::{
+        profile_owned_scale, run_retained_owned_recovery, OwnedRecoveryBudget,
+    };
+    let scenario = Scenario {
+        players: 2,
+        entities: 100,
+        movement_ticks: 60,
+        settle_ticks: 60,
+        clustered: true,
+        policy: Some(ReplicationPolicy::new(1024).unwrap()),
+    };
+    let budget = OwnedRecoveryBudget {
+        aggregate_bytes: 150_000,
+        keyframe_bytes: 8 * flare_sync::MAX_FULL_FRAME_BYTES,
+    };
+    let expected = run_retained_owned_recovery(scenario, budget, 1);
+    let scale = profile_owned_scale(scenario, budget, 1, 2);
+    assert_eq!((scale.clients, scale.entities), (4, 200));
+    assert!(scale.common_active_us > 0);
+    assert_eq!(scale.pooled_host.samples, 274);
+    assert_eq!(scale.pooled_loop.samples, 274);
+    assert_eq!(
+        scale.logical_downstream_bytes,
+        2 * expected.downstream.offered_bytes
+    );
+    assert_eq!(
+        scale.pooled_host.max_us,
+        scale.worlds.iter().map(|w| w.timing.max_us).max().unwrap()
+    );
+    for (i, w) in scale.worlds.iter().enumerate() {
+        assert_eq!(w.world, i);
+        assert_eq!(w.report, expected);
+    }
+}
+
+#[test]
 fn fixed_retained_timing_preserves_report_and_bounded_cycle_windows() {
     use flare_sim::impairment::{
         profile_fixed_retained_owned_recovery, run_retained_owned_recovery, OwnedRecoveryBudget,
