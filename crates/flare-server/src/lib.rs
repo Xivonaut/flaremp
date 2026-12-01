@@ -301,12 +301,17 @@ pub struct PopulationPhaseProfile {
 
 /// Monotonic relative deadlines with an integer remainder: 30 periods = 1 second.
 #[derive(Default)]
-struct TickSchedule {
+pub struct TickSchedule {
     deadline: Duration,
     remainder: u32,
 }
 
 impl TickSchedule {
+    /// Relative deadline of the next simulation tick.
+    pub fn deadline(&self) -> Duration {
+        self.deadline
+    }
+
     fn advance(&mut self) {
         self.remainder += 1_000_000_000 % TICK_HZ;
         let extra = self.remainder / TICK_HZ;
@@ -314,7 +319,9 @@ impl TickSchedule {
         self.deadline += Duration::from_nanos(u64::from(1_000_000_000 / TICK_HZ + extra));
     }
 
-    fn complete(&mut self, completed: Duration) -> (Duration, Duration) {
+    /// Report the rational period and lateness; rebase after an overrun,
+    /// without scheduling a burst of catch-up ticks.
+    pub fn complete(&mut self, completed: Duration) -> (Duration, Duration) {
         let started_deadline = self.deadline;
         self.advance();
         let budget = self.deadline - started_deadline;
