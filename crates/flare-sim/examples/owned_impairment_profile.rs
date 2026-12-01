@@ -1,4 +1,7 @@
-use flare_sim::impairment::{profile_owned, profile_owned_recovery, Scenario};
+use flare_sim::impairment::{
+    profile_owned, profile_owned_budgeted_recovery, profile_owned_recovery, OwnedRecoveryBudget,
+    Scenario,
+};
 use flare_sync::ReplicationPolicy;
 
 fn main() {
@@ -18,15 +21,25 @@ fn main() {
     let policy = args
         .next()
         .map(|v| ReplicationPolicy::new(v.parse().expect("bytes")).expect("supported budget"));
-    let recovery = args.next().is_some_and(|arg| {
-        assert_eq!(arg, "--recovery");
-        true
-    });
+    let mode = args.next();
+    assert!(matches!(
+        mode.as_deref(),
+        None | Some("--recovery") | Some("--budgeted-recovery")
+    ));
+    let recovery = mode.is_some();
+    let budgeted = mode.as_deref() == Some("--budgeted-recovery");
+    let budget = OwnedRecoveryBudget {
+        aggregate_bytes: 150_000,
+        keyframe_bytes: 8 * flare_sync::MAX_FULL_FRAME_BYTES,
+    };
     assert!(
         args.next().is_none(),
-        "usage: owned_impairment_profile [players] [entities] [movement_ticks] [delta_bytes] [--recovery]"
+        "usage: owned_impairment_profile [players] [entities] [movement_ticks] [delta_bytes] [--recovery|--budgeted-recovery]"
     );
     println!("original local virtual time: periodic 5% record/triplet loss, 0..250ms delay, duplicates and reordering; elapsed host tick only, no physical wire measurement");
+    if budgeted {
+        println!("logical host caps: aggregate={} keyframe={} bytes per tick (excludes three record prefixes)",budget.aggregate_bytes,budget.keyframe_bytes);
+    }
     for clustered in [false, true] {
         let scenario = Scenario {
             players,
@@ -36,7 +49,9 @@ fn main() {
             clustered,
             policy,
         };
-        let (report, timing) = if recovery {
+        let (report, timing) = if budgeted {
+            profile_owned_budgeted_recovery(scenario, budget)
+        } else if recovery {
             profile_owned_recovery(scenario)
         } else {
             profile_owned(scenario)
@@ -57,6 +72,23 @@ fn main() {
         } else {
             assert_eq!(report.replaced, players as u64);
         }
+        if budgeted {
+            assert!(
+                report.peak_tick_payload_bytes <= budget.aggregate_bytes
+                    && report.peak_tick_keyframe_bytes <= budget.keyframe_bytes
+            );
+            assert!(report.min_client_deliveries > 0 && report.max_consecutive_deferrals < 32);
+            assert!(report.max_initial_view_ticks < 60);
+            assert!(report.max_baseline_recovery_ticks < 60 && report.max_reconnect_ticks < 60);
+            if clustered && players == 128 && entities == 10_000 {
+                assert!(report.aggregate_deferrals > 0 && report.keyframe_deferrals > 0);
+            }
+        }
+        let active_ticks = movement_ticks + 77 - if recovery { 3 } else { 0 };
+        assert_eq!(
+            report.downstream.offered + report.aggregate_deferrals + report.keyframe_deferrals,
+            players as u64 * active_ticks
+        );
         assert_eq!(
             report.downstream.offered_bytes,
             report.snapshot_bytes

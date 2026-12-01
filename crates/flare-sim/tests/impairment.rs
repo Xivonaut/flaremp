@@ -3,6 +3,77 @@ use flare_sim::impairment::{run, run_prediction, run_prediction_with_clock, Scen
 use flare_sync::ReplicationPolicy;
 
 #[test]
+fn capped_owned_recovery_preserves_delivery_fairness_and_exact_accounting() {
+    use flare_server::MAX_LEASE_POSE_DELIVERY_BYTES;
+    use flare_sim::impairment::{run_owned_budgeted_recovery, OwnedRecoveryBudget};
+    for aggregate in [
+        MAX_LEASE_POSE_DELIVERY_BYTES,
+        2 * MAX_LEASE_POSE_DELIVERY_BYTES,
+    ] {
+        let scenario = Scenario {
+            players: 8,
+            entities: 616,
+            movement_ticks: 120,
+            settle_ticks: 60,
+            clustered: true,
+            policy: Some(ReplicationPolicy::new(1024).unwrap()),
+        };
+        let budget = OwnedRecoveryBudget {
+            aggregate_bytes: aggregate,
+            keyframe_bytes: flare_sync::MAX_FULL_FRAME_BYTES,
+        };
+        let r = run_owned_budgeted_recovery(scenario, budget);
+        assert_eq!(r, run_owned_budgeted_recovery(scenario, budget));
+        assert_eq!(
+            (
+                r.baseline_recovered,
+                r.reconnect_ready,
+                r.converged_clients,
+                r.expired_clients
+            ),
+            (8, 8, 8, 8)
+        );
+        assert!(
+            r.peak_tick_payload_bytes <= budget.aggregate_bytes
+                && r.peak_tick_keyframe_bytes <= budget.keyframe_bytes
+        );
+        assert!(r.max_consecutive_deferrals < 32 && r.min_client_deliveries > 0);
+        assert!(r.max_baseline_recovery_ticks < 60 && r.max_reconnect_ticks < 60);
+        assert_eq!(
+            r.downstream.offered + r.aggregate_deferrals + r.keyframe_deferrals,
+            8 * 194
+        );
+        assert_eq!(
+            r.downstream.offered_bytes,
+            r.snapshot_bytes + r.lease_bytes + r.pose_bytes + 12 * r.downstream.offered
+        );
+        assert_eq!(
+            r.upstream.overflow + r.downstream.overflow + r.host_backpressure,
+            0
+        );
+        if aggregate == MAX_LEASE_POSE_DELIVERY_BYTES {
+            assert!(r.aggregate_deferrals > 0);
+        } else {
+            assert!(r.keyframe_deferrals > 0);
+        }
+        for link in [r.upstream, r.downstream] {
+            assert_eq!(
+                link.offered + link.duplicated,
+                link.lost + link.delivered + link.overflow + link.fenced + link.pending as u64
+            );
+            assert_eq!(
+                link.offered_bytes + link.duplicated_bytes,
+                link.lost_bytes
+                    + link.delivered_bytes
+                    + link.overflow_bytes
+                    + link.fenced_bytes
+                    + link.pending_bytes as u64
+            );
+        }
+    }
+}
+
+#[test]
 fn owned_virtual_recovery_converges_after_cache_loss_and_endpoint_replacement() {
     use flare_sim::impairment::run_owned_recovery;
     for clustered in [false, true] {

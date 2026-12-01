@@ -130,7 +130,17 @@ fn pose_delivery(
     flare_protocol::LeasePoseView,
     usize,
 ) {
-    let records = client.try_receive_lease_delivery().unwrap();
+    decode_pose_delivery(client.try_receive_lease_delivery().unwrap())
+}
+
+fn decode_pose_delivery(
+    records: flare_server::framed::FramedLeaseDelivery,
+) -> (
+    flare_sync::Snapshot,
+    LeaseView,
+    flare_protocol::LeasePoseView,
+    usize,
+) {
     let decode = |kind, bytes: &[u8]| {
         RecordDecoder::new(kind)
             .push(bytes)
@@ -148,6 +158,123 @@ fn pose_delivery(
     assert_eq!(snapshot.tick, lease.tick);
     flare_protocol::validate_lease_pose_pair(&lease, &pose).unwrap();
     (snapshot, lease, pose, bytes)
+}
+
+#[test]
+fn simultaneous_owned_resync_rotates_under_independent_output_and_keyframe_caps() {
+    use flare_server::MAX_LEASE_POSE_DELIVERY_BYTES;
+    use flare_sync::MAX_FULL_FRAME_BYTES;
+    for aggregate in [
+        MAX_LEASE_POSE_DELIVERY_BYTES,
+        2 * MAX_LEASE_POSE_DELIVERY_BYTES,
+    ] {
+        let mut host =
+            Host::with_replication_policy(flare_sync::ReplicationPolicy::new(1024).unwrap())
+                .with_output_budget(aggregate)
+                .unwrap()
+                .with_keyframe_budget(MAX_FULL_FRAME_BYTES)
+                .unwrap();
+        let mut clients: Vec<_> = (1..=8).map(|id| admit_lease_pose(&mut host, id)).collect();
+        let mut entities = Vec::new();
+        for client in &clients {
+            let entity = host
+                .spawn_fixture_dynamic(EntityKind::Npc, 0, Vec3::default())
+                .unwrap();
+            host.assign_fixture_owner(
+                entity,
+                host.world().ownership(entity).unwrap().generation,
+                client.session(),
+                100,
+            )
+            .unwrap();
+            entities.push(entity);
+        }
+        for _ in 0..600 {
+            host.spawn_fixture_object(0, Vec3::new(100.0, 0.0, 0.0))
+                .unwrap();
+        }
+        let mut views: Vec<_> = (0..clients.len()).map(|_| ClientView::default()).collect();
+        let mut aggregate_deferrals = 0;
+        let mut keyframe_deferrals = 0;
+        for cycle in 0..2 {
+            if cycle == 1 {
+                for (client, view) in clients.iter_mut().zip(&mut views) {
+                    *view = ClientView::default();
+                    assert_eq!(
+                        client
+                            .push_client_bytes(&record(Command::Resync))
+                            .unwrap()
+                            .state,
+                        SubmitState::Submitted
+                    );
+                }
+            }
+            let mut ready = vec![false; clients.len()];
+            for _ in 0..16 {
+                let report = host.tick_once().unwrap();
+                aggregate_deferrals += report.budget_deferred;
+                keyframe_deferrals += report.keyframe_deferred;
+                assert_eq!(report.backpressure, 0);
+                assert_eq!(
+                    report.sent + report.budget_deferred + report.keyframe_deferred,
+                    clients.len()
+                );
+                assert!(report.keyframe_bytes <= MAX_FULL_FRAME_BYTES);
+                assert!(
+                    report.snapshot_bytes + report.lease_view_bytes + report.lease_pose_bytes
+                        <= aggregate
+                );
+                let mut delivered = 0;
+                let mut bytes = 0;
+                for (i, client) in clients.iter_mut().enumerate() {
+                    let records = match client.try_receive_lease_delivery() {
+                        Ok(records) => records,
+                        Err(StreamError::Frame(FrameError::Empty)) => continue,
+                        Err(error) => panic!("unexpected fixture delivery {error:?}"),
+                    };
+                    let (snapshot, lease, pose, encoded) = decode_pose_delivery(records);
+                    assert_eq!(snapshot.tick, report.tick);
+                    if !ready[i] {
+                        assert!(snapshot.baseline.is_none());
+                    }
+                    assert!(views[i].apply(&snapshot));
+                    ready[i] = true;
+                    assert_eq!(lease.entries.len(), 1);
+                    assert_eq!(lease.entries[0].entity, entities[i]);
+                    assert_eq!(
+                        pose.entries[0].position,
+                        host.world().entities()[&entities[i]].position
+                    );
+                    assert_eq!(
+                        client
+                            .push_client_bytes(&record(Command::Acknowledge(snapshot.tick)))
+                            .unwrap()
+                            .state,
+                        SubmitState::Submitted
+                    );
+                    delivered += 1;
+                    bytes += encoded;
+                }
+                assert_eq!(delivered, report.sent);
+                assert_eq!(
+                    bytes,
+                    report.snapshot_bytes + report.lease_view_bytes + report.lease_pose_bytes
+                );
+                if ready.iter().all(|r| *r) {
+                    break;
+                }
+            }
+            assert!(
+                ready.iter().all(|r| *r),
+                "rotating cursor must serve every recovery client"
+            );
+        }
+        if aggregate == MAX_LEASE_POSE_DELIVERY_BYTES {
+            assert!(aggregate_deferrals > 0);
+        } else {
+            assert!(keyframe_deferrals > 0);
+        }
+    }
 }
 
 #[test]

@@ -276,6 +276,23 @@ pub struct OwnedImpairmentReport {
     pub max_reconnect_ticks: u64,
     pub stale_epoch_records_fenced: u64,
     pub reconnect_discarded_inputs: u64,
+    pub aggregate_deferrals: u64,
+    pub keyframe_deferrals: u64,
+    pub peak_tick_payload_bytes: usize,
+    pub peak_tick_keyframe_bytes: usize,
+    pub keyframe_bytes: u64,
+    pub max_consecutive_deferrals: u64,
+    pub min_client_deliveries: u64,
+    pub max_client_deliveries: u64,
+    pub max_initial_view_ticks: u64,
+}
+
+/// Explicit logical host payload caps; the triplet framing prefixes are
+/// separately accounted by the virtual link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnedRecoveryBudget {
+    pub aggregate_bytes: usize,
+    pub keyframe_bytes: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -300,6 +317,8 @@ struct OwnedPeer {
     suspended: bool,
     suspended_state: Option<(EntityId, Vec3, Vec3)>,
     reconnect_generation: Option<flare_core::OwnershipGeneration>,
+    consecutive_deferrals: u64,
+    sent_deliveries: u64,
 }
 
 fn framed_payload(input: &mut &[u8], kind: RecordKind) -> Vec<u8> {
@@ -313,29 +332,44 @@ fn owned_control(command: Command) -> Vec<u8> {
 }
 
 pub fn run_owned(scenario: Scenario) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, false).0
+    run_owned_inner(scenario, false, false, None).0
 }
 
 /// Measures tick_once only; transport simulation, framing and client work are
 /// outside the sample. Timing is not part of the deterministic report.
 pub fn profile_owned(scenario: Scenario) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, false)
+    run_owned_inner(scenario, true, false, None)
 }
 
 /// Same bounded original link model, with a client baseline-cache loss and a
 /// trusted endpoint replacement during movement, no live connections.
 pub fn run_owned_recovery(scenario: Scenario) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, true).0
+    run_owned_inner(scenario, false, true, None).0
 }
 
 pub fn profile_owned_recovery(scenario: Scenario) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true)
+    run_owned_inner(scenario, true, true, None)
+}
+
+pub fn run_owned_budgeted_recovery(
+    scenario: Scenario,
+    budget: OwnedRecoveryBudget,
+) -> OwnedImpairmentReport {
+    run_owned_inner(scenario, false, true, Some(budget)).0
+}
+
+pub fn profile_owned_budgeted_recovery(
+    scenario: Scenario,
+    budget: OwnedRecoveryBudget,
+) -> (OwnedImpairmentReport, OwnedTickTiming) {
+    run_owned_inner(scenario, true, true, Some(budget))
 }
 
 fn run_owned_inner(
     scenario: Scenario,
     timed: bool,
     recovery: bool,
+    budget: Option<OwnedRecoveryBudget>,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
     assert!((1..=MAX_PLAYERS).contains(&scenario.players));
     assert!((2 * scenario.players..=MAX_ENTITIES).contains(&scenario.entities));
@@ -352,6 +386,13 @@ fn run_owned_inner(
         .map_or_else(Host::default, Host::with_replication_policy);
     if recovery {
         host = host.with_reconnect_grace(12).unwrap();
+    }
+    if let Some(budget) = budget {
+        host = host
+            .with_output_budget(budget.aggregate_bytes)
+            .unwrap()
+            .with_keyframe_budget(budget.keyframe_bytes)
+            .unwrap();
     }
     let mut peers = Vec::with_capacity(scenario.players);
     for i in 0..scenario.players {
@@ -403,6 +444,8 @@ fn run_owned_inner(
             suspended: false,
             suspended_state: None,
             reconnect_generation: None,
+            consecutive_deferrals: 0,
+            sent_deliveries: 0,
         });
     }
     for i in 2 * scenario.players..scenario.entities {
@@ -468,6 +511,7 @@ fn run_owned_inner(
                 peer.last_resync = None;
                 peer.reconnect_tick = Some(tick);
                 peer.suspended = true;
+                peer.consecutive_deferrals = 0;
             }
         }
         if recovery && tick == disconnect_tick + 3 {
@@ -571,21 +615,57 @@ fn run_owned_inner(
         report.snapshot_bytes += tr.snapshot_bytes as u64;
         report.lease_bytes += tr.lease_view_bytes as u64;
         report.pose_bytes += tr.lease_pose_bytes as u64;
-        assert_eq!(tr.sent, peers.iter().filter(|p| !p.suspended).count());
+        report.aggregate_deferrals += tr.budget_deferred as u64;
+        report.keyframe_deferrals += tr.keyframe_deferred as u64;
+        report.keyframe_bytes += tr.keyframe_bytes as u64;
+        let payload_bytes = tr.snapshot_bytes + tr.lease_view_bytes + tr.lease_pose_bytes;
+        report.peak_tick_payload_bytes = report.peak_tick_payload_bytes.max(payload_bytes);
+        report.peak_tick_keyframe_bytes = report.peak_tick_keyframe_bytes.max(tr.keyframe_bytes);
+        assert_eq!(
+            tr.sent + tr.budget_deferred + tr.keyframe_deferred,
+            peers.iter().filter(|p| !p.suspended).count()
+        );
+        assert_eq!(tr.backpressure, 0);
+        if let Some(budget) = budget {
+            assert!(
+                payload_bytes <= budget.aggregate_bytes
+                    && tr.keyframe_bytes <= budget.keyframe_bytes
+            );
+        } else {
+            assert_eq!(tr.budget_deferred + tr.keyframe_deferred, 0);
+        }
         let mut tick_bytes = 0;
+        let mut tick_delivered = 0;
+        let mut tick_deferred = 0;
         for peer in &mut peers {
             if peer.suspended {
                 continue;
             }
-            let delivery = peer.endpoint.try_receive_lease_delivery().unwrap();
-            let triplet = [
-                delivery.snapshot,
-                delivery.lease_view,
-                delivery.lease_pose.unwrap(),
-            ]
-            .concat();
-            tick_bytes += triplet.len();
-            peer.down.offer(now, triplet);
+            match peer.endpoint.try_receive_lease_delivery() {
+                Ok(delivery) => {
+                    let triplet = [
+                        delivery.snapshot,
+                        delivery.lease_view,
+                        delivery.lease_pose.unwrap(),
+                    ]
+                    .concat();
+                    tick_bytes += triplet.len();
+                    tick_delivered += 1;
+                    peer.sent_deliveries += 1;
+                    peer.consecutive_deferrals = 0;
+                    peer.down.offer(now, triplet);
+                }
+                Err(flare_server::framed::StreamError::Frame(FrameError::Empty))
+                    if budget.is_some() =>
+                {
+                    tick_deferred += 1;
+                    peer.consecutive_deferrals += 1;
+                    report.max_consecutive_deferrals = report
+                        .max_consecutive_deferrals
+                        .max(peer.consecutive_deferrals);
+                }
+                Err(error) => panic!("unexpected fixture delivery {error:?}"),
+            }
             for frame in peer.down.take_due(now) {
                 let mut bytes = frame.as_slice();
                 let snapshot =
@@ -614,6 +694,10 @@ fn run_owned_inner(
                 }
                 match peer.view.apply_status(&snapshot) {
                     ApplyStatus::Applied => {
+                        if peer.latest_accepted.is_none() {
+                            assert!(snapshot.baseline.is_none());
+                            report.max_initial_view_ticks = report.max_initial_view_ticks.max(tick);
+                        }
                         peer.latest_accepted = Some(snapshot.tick);
                         if let Some(reset) = peer.baseline_reset_tick.take() {
                             assert!(snapshot.baseline.is_none());
@@ -670,6 +754,8 @@ fn run_owned_inner(
             tick_bytes,
             tr.snapshot_bytes + tr.lease_view_bytes + tr.lease_pose_bytes + 12 * tr.sent
         );
+        assert_eq!(tick_delivered, tr.sent);
+        assert_eq!(tick_deferred, tr.budget_deferred + tr.keyframe_deferred);
         if tick == settle_end {
             report.converged_clients = peers
                 .iter()
@@ -691,6 +777,8 @@ fn run_owned_inner(
         }
     }
     report.stale_epoch_records_fenced = report.upstream.fenced + report.downstream.fenced;
+    report.min_client_deliveries = peers.iter().map(|p| p.sent_deliveries).min().unwrap();
+    report.max_client_deliveries = peers.iter().map(|p| p.sent_deliveries).max().unwrap();
     latency.sort_unstable();
     report.latency_p50_us = percentile(&latency, 50);
     report.latency_p95_us = percentile(&latency, 95);
