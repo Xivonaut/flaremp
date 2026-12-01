@@ -1550,7 +1550,7 @@ test('reader controls preserve each pages default and select an independent chap
 
 test('original harbor assets preserve exact image bytes and stay self-contained offline',()=>{
   const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));
-  const allowed=[harbor,...['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp','harbor-poster.webp','waterfront-poster.webp','evening-poster.webp'].map(name=>readFileSync(new URL('./'+name,import.meta.url)))];
+  const allowed=[harbor,...['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp','harbor-poster.webp','waterfront-poster.webp','evening-poster.webp','realistic-street.webp','realistic-courtyard.webp','realistic-creator.webp','realistic-servers.webp','realistic-aerial.webp'].map(name=>readFileSync(new URL('./'+name,import.meta.url)))];
   assert.equal(harbor.toString('ascii', 8, 12), 'WEBP');
   for (const page of [html, showcaseHtml]) {
     const preview = makePreview({html:page, css:{'site.css':css,'technology.css':technologyCss,'evidence.css':evidenceCss,'archive.css':archiveCss}, script, snapshot});

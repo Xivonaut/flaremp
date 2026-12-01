@@ -20,10 +20,10 @@ export function makePreview({html,css,script,snapshot}){
   for(const name of styles){const link='<link rel="stylesheet" href="./'+name+'">';if(name==='archive.css'&&!result.includes(link))continue;const content=css[name];if(typeof content!=='string'||/<\/style/i.test(content))throw Error('Unsafe inline style template: '+name);result=replaceOnce(result,link,'<style>\n'+content+'\n</style>');}
   const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));
   result = replaceOnce(result, 'url("./flare-bay-harbor.webp")', 'url("data:image/webp;base64,' + harbor.toString('base64') + '")');
-  for(const name of ['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp','harbor-poster.webp','waterfront-poster.webp','evening-poster.webp']){
+  for(const name of ['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp','harbor-poster.webp','waterfront-poster.webp','evening-poster.webp','realistic-street.webp','realistic-courtyard.webp','realistic-creator.webp','realistic-servers.webp','realistic-aerial.webp']){
     if(!result.includes('./'+name))continue;
     const data='data:image/webp;base64,'+readFileSync(new URL('./'+name,import.meta.url)).toString('base64');
-    result=result.replaceAll('url("./'+name+'")','url("'+data+'")').replaceAll('src="./'+name+'"','src="'+data+'"').replaceAll('poster="./'+name+'"','poster="'+data+'"');
+    result=result.replaceAll('url("./'+name+'")','url("'+data+'")').replaceAll('src="./'+name+'"','src="'+data+'"').replaceAll('poster="./'+name+'"','poster="'+data+'"').replaceAll('href="./'+name+'"','href="'+data+'"');
   }
   // Portable reviews keep the matching still; the licensed MP4 stays on the website.
   result=result.replace(/<video id="harbor-video"[\s\S]*?<\/video>/,'');

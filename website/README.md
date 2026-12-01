@@ -1,5 +1,17 @@
 # FLAREMP Web Experience (private prototype)
 
+## Photorealistic asset correction, 2026-12-01
+
+The user explicitly rejected the flat visual scene pass as looking low resolution
+and requested Astra agents to generate realistic assets. Five photographic
+concepts now replace every cartoon symbol scene on the visitor page: street,
+courtyard, creator workspace, server racks and an aerial harbor map. Large
+images, short captions and subtle state annotations retain the feature controls.
+Images are generated concepts, not gameplay, actual FLAREMP hardware or a shipped
+editor. Preserve their dimensions, lazy loading, same-origin WebP delivery and
+the licensed maritime films. The supplied production logo remains unchanged;
+the new branding/logo exploration is a separate review under docs/brand/.
+
 ## Visual-first correction, 2026-12-01
 
 The latest user instruction is less text and more visuals. Keep the grounded

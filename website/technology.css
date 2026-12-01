@@ -731,4 +731,53 @@ body :is(#main, #page-top, .motion-dock) button.control.control#motion-toggle-mo
 .pause-motion .showcase #sync-demo .walk-marker { animation-play-state: paused !important; }
 .pause-motion .showcase .scenario-mesh .handover-car, .pause-motion .showcase .scenario-world .public-guests, .pause-motion .showcase .scenario-world .private-guests { transition: none; }
 
+/* Astra art direction: photographic materials and people, no cartoon stand-ins. */
+.showcase .photo-scene { position: relative; width: 100%; min-width: 0; overflow: hidden; background: #182327; isolation: isolate; }
+.showcase .photo-scene img { position: static; display: block; width: 100%; height: auto; aspect-ratio: 1672 / 941; object-fit: cover; filter: none; }
+.showcase .visual-atlas .atlas-card .photo-scene { width: 100%; border-radius: 2px; }
+.showcase .visual-atlas .atlas-card .photo-scene img { height: 118px; aspect-ratio: auto; }
+.showcase .signal-art.practical-step { margin: 0; filter: none; }
+.showcase .signal-art.practical-step .photo-scene img { width: 100%; max-height: none; }
+.showcase .practical-summary .photo-scene img { height: auto; }
+.showcase .feature-point > .practical-map { min-height: 0; height: auto; padding: 0; }
+.showcase .practical-map svg { display: block; width: 100%; height: auto; filter: none; }
+.showcase .practical-map .viz-overlay { font-size: 11px; background: #10191fa6; color: #fff3e0; }
+.showcase .practical-map .map-key { background: #10191fdb; border-radius: 2px; }
+.showcase .practical-map .interest-marker .range-near, .showcase .practical-map .interest-marker .range-wide { fill: #fff5e80a; stroke: #f3d9b8; stroke-width: 1; }
+.showcase .practical-map .map-entity { stroke: #10191f; stroke-width: 1.2; }
+.showcase .photo-annotation { position: absolute; z-index: 3; padding: 5px 9px; color: #fff4e5; background: #10191fe8; border-left: 2px solid #efb397; border-radius: 0; font-size: 12px; line-height: 1.4; white-space: nowrap; }
+.showcase .street-person { left: 17%; top: 76%; }
+.showcase .street-neighbor { right: 7%; top: 64%; }
+.showcase .photo-state-label { position: absolute; bottom: 14px; right: 14px; z-index: 3; padding: 6px 10px; background: #fff3df; color: #243330; font-size: 12px; line-height: 1.4; }
+.showcase .photo-sync .sync-confirmed, .showcase .photo-sync .sync-waiting { display: none; }
+.showcase .scenario-sync[data-step="reconcile"] .sync-confirmed, .showcase .scenario-sync[data-step="smooth"] .sync-confirmed { display: block; }
+.showcase .scenario-sync[data-step="hold"] .sync-waiting { display: block; }
+.showcase .scenario-sync:not([data-step="interpolate"]) .street-neighbor { opacity: .35; }
+.showcase .region-label-a { left: 6%; top: 9%; }
+.showcase .region-label-b { right: 6%; top: 9%; }
+.showcase .photo-region-divider { position: absolute; top: 16%; bottom: 12%; left: 50%; border-left: 1px dashed #fff3dc8a; transform: rotate(12deg); }
+.showcase .scenario-mesh[data-owner="a"] .region-label-b, .showcase .scenario-mesh[data-owner="b"] .region-label-a { opacity: .45; }
+.showcase .scenario-mesh[data-phase="blocked"] .photo-region-divider { border-color: #efb397; border-width: 2px; }
+.showcase .group-label-a { left: 5%; top: 13%; }
+.showcase .group-label-b { right: 5%; top: 13%; }
+.showcase .photo-focus-mask { position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, transparent 38%, #102027a6 70%); pointer-events: none; }
+.showcase .scenario-world[data-active="b"] .photo-focus-mask { background: linear-gradient(270deg, transparent 38%, #102027a6 70%); }
+.showcase .scenario-world[data-active="planned"] .photo-focus-mask { background: none; }
+.showcase .scenario-world[data-active="a"] .group-label-b, .showcase .scenario-world[data-active="b"] .group-label-a { opacity: .55; }
+.showcase .creator-target > .photo-scene { margin-bottom: 20px; border-radius: 2px; }
+.showcase .creator-target > .photo-scene img { aspect-ratio: 16 / 10; }
+.showcase .practical-blueprint .setup-line { padding: 12px 0 0; border-top: 1px solid #d5c7b526; }
+.showcase .practical-blueprint .setup-line strong { color: #efb397; }
+.showcase .setup-world .photo-scene { border-radius: 2px; }
+.showcase .practical-life .photo-scene img { width: 100%; aspect-ratio: 16 / 7; }
+.showcase .photo-life-work img { object-position: 0% 50%; }
+.showcase .photo-life-home img { object-position: 100% 50%; }
+@media (max-width: 700px) {
+  .showcase .visual-atlas .atlas-card .photo-scene img { height: auto; aspect-ratio: 16 / 10; }
+  .showcase .photo-annotation { font-size: 10px; padding: 3px 6px; }
+  .showcase .photo-state-label { bottom: 8px; right: 8px; font-size: 10px; padding: 4px 7px; }
+  .showcase .practical-life .photo-scene img { aspect-ratio: 1672 / 941; }
+  .showcase .practical-blueprint .setup-line span { font-size: 11px; }
+}
+
 

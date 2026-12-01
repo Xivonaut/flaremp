@@ -1,5 +1,31 @@
 # Original FLAREMP visual assets
 
+## Photorealistic Astra-directed replacement, 2026-12-01
+
+The user explicitly rejected the flat SVG house/player scenes. Separate
+gpt-6.2-astra agents generated and visually reviewed five new original images
+using the built-in image_gen tool, without an external paid generation service
+or API. Root reviewed all five before integration. Each original PNG is
+1672 × 941 pixels. Website copies are WebP quality 84, stripped of metadata,
+with the original composition and proportions retained. No source was overwritten.
+
+| Website asset | Subject | SHA256 |
+| --- | --- | --- |
+| realistic-street.webp | Ordinary pedestrians and an unbranded car in a warm harbor street | a3a6172552e0b7326eac21a80e95ccc1377bd686262e836dbc5ffd5ce3e88031 |
+| realistic-courtyard.webp | Two groups in a courtyard beside a fountain and café | 9597bf05aa1d02db567cbeab2e1cac7841aa2488f7545e6d0aea4d27c9a7671c |
+| realistic-creator.webp | Imagined creator workspace with original coastal-world views | 66ed16d9ea15bd264825b8550ca176905bfd87a087e57e597628a89c54e1292f |
+| realistic-servers.webp | Fictional, materially realistic server infrastructure | 441b8e2edd233e6774909d89797efb1e5ea7238298e96594d16cd010858bd309 |
+| realistic-aerial.webp | Original aerial harbor neighborhood with roofs, quay and water | 379c57108517f2e82fafcd12c3c375b44f38823648b87dcd1b3a646b39f2da2a |
+
+Prompt set: `docs/brand/asset-prompts.md`. These are generated concepts, not
+photographs of real project premises, shipped software or gameplay. The creator
+monitor scene is fictional. No game assets, publisher references, identifiable
+landmarks, recognizable game interfaces or brand marks were requested or used
+as inputs. This is a provenance record, not a rights-clearance guarantee.
+HTML annotations and local selectors explain conceptual states; no player is
+cut out and moved across the photographic image. Existing user-supplied logo
+and licensed films remain unchanged. The SVG feature trial below is historical.
+
 ## Grounded visual feature scenes, 2026-12-01
 
 The inline `visual-*` SVG symbols and street/courtyard illustrations in
