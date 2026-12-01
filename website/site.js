@@ -1912,6 +1912,11 @@ function appendCoreObservation(target, observation) {
     mergedRun.href = 'https://github.com/Xivonaut/flaremp/actions/runs/' + merged.runId;
     links.append(mergedCommit, mergedRun);
   }
+  if (/^[a-f0-9]{40}$/.test(observation.verificationBlob || '')) {
+    const report = el('a', 'Verification report at ' + observation.sourceCommit.slice(0, 7));
+    report.href = 'https://github.com/Xivonaut/flaremp/blob/' + observation.sourceCommit + '/docs/verification.md';
+    links.append(report);
+  }
   section.append(links);
   target.append(section);
 }

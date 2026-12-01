@@ -1,25 +1,25 @@
 {
   "latestCoreObservation": {
-    "observedAt": "2026-12-01T11:33:18Z",
-    "pr": 13,
-    "branch": "foundation/single-world-256-tail",
-    "sourceCommit": "c37a6381ebb304fb8db22261cf8face082d0e26f",
-    "roadmapBlob": "09ce31813fae324370675c205afab2696c80724f",
-    "verificationBlob": "df5fffe430382193426a4919aad10c80e5b95cf5",
-    "previousMerge": "497832a87b08a34e6de19a500e2206cf0d9a861f",
+    "observedAt": "2026-12-01T12:28:39Z",
+    "pr": 14,
+    "branch": "foundation/single-world-256-history",
+    "sourceCommit": "0f73e30b8927950e3362c88b843f6205be9cdb1e",
+    "roadmapBlob": "79461777bc7c8fe3efb30e09018ccb8f5f447c8c",
+    "verificationBlob": "1e0bc3af22a7ae705dba5f24287f9f2d7b39d41c",
+    "previousMerge": "b1c1d7bac486944bbbd79e1c5d329d2c6e3befa3",
     "mergedFixture": {
-      "pr": 12,
-      "sourceCommit": "39c41e3a55fdac727f57d50fd5d702e0b86b124e",
-      "runId": "46633871504",
+      "pr": 13,
+      "sourceCommit": "26a6110251c3669f9cdf356f37036131248b3df4",
+      "runId": "46643452089",
       "conclusion": "success",
       "worlds": 1,
       "clientsPerWorld": 256
     },
-    "runId": "46635318061",
+    "runId": "46645086537",
     "conclusion": "success",
-    "verified": "PR #12 merged ADR-153: bounded opt-in admission, visibility and finite recovery for 256 synthetic clients in one local world. Independent Linux/Windows native and Node PR jobs passed at the recorded final revision.",
-    "fixture": "One original local world with 256 synthetic clients and 10,000 entities. Eight recovery cycles per layout matched independent deterministic reports. The recorded distributed/dense runs missed 17/29 deadlines. Sustainable timing and full-stack efficiency remain unverified.",
-    "pending": "Draft PR #13 scopes ADR-154: diagnose and stabilize dense 256-client timing tails before increasing capacity. No optimization is implemented at this documentation revision. A shared world with 512 or at least 1,000 players, sustained operation, physical transport and mesh remain planned."
+    "verified": "PR #13 merged ADR-154: bounded replica work diagnostics, a profiled/control comparison and a gated confirmed-baseline lookup optimization. Independent Linux/Windows native and Node PR jobs passed at the recorded final revision. Existing finite 128/256-client reports retain exact deterministic parity.",
+    "fixture": "One original local world with 256 synthetic clients and 10,000 entities. Two dense profiled runs recorded P99 bounds of 33.6/32.6 ms and 6/7 missed deadlines. Outer-only controls recorded 29.7/27.9 ms and 7/8 misses. Sustainable timing, memory reduction and full-stack efficiency remain unverified.",
+    "pending": "Draft PR #14 scopes ADR-155: measure immutable replica-history duplication and copy efficiency before considering shared immutable state or scratch reuse. No code change is reported at this documentation revision. A shared world with 512 or at least 1,000 players, sustained operation, physical transport and mesh remain planned."
   },
   "updated": "2026-12-01T08:37:38Z",
   "webBranchCheck": {
