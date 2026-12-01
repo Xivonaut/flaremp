@@ -12,8 +12,8 @@ use flare_core::{
 };
 pub use flare_protocol::ClientMessage as Command;
 use flare_protocol::{
-    decode_client, encode_snapshot, CodecError, LeaseView, LeaseViewEntry,
-    MAX_LEASE_VIEW_FRAME_BYTES,
+    decode_client, encode_snapshot, CodecError, LeasePoseEntry, LeasePoseView, LeaseView,
+    LeaseViewEntry, MAX_LEASE_POSE_FRAME_BYTES, MAX_LEASE_VIEW_FRAME_BYTES,
 };
 use flare_sync::{
     ClientReplica, KeyframeDeferred, ReplicaPhases, ReplicationPolicy, Snapshot, SpatialIndex,
@@ -33,6 +33,8 @@ pub const MAX_PROFILE_TICKS: u64 = 108_000;
 pub const MAX_SOAK_TICKS: u64 = 72 * 60 * 60 * TICK_HZ as u64;
 pub const MAX_OUTPUT_BUDGET: usize = MAX_PLAYERS * MAX_DELTA_FRAME_BYTES;
 pub const MAX_LEASE_DELIVERY_BYTES: usize = MAX_DELTA_FRAME_BYTES + MAX_LEASE_VIEW_FRAME_BYTES;
+pub const MAX_LEASE_POSE_DELIVERY_BYTES: usize =
+    MAX_LEASE_DELIVERY_BYTES + MAX_LEASE_POSE_FRAME_BYTES;
 pub const MAX_KEYFRAME_BUDGET: usize = MAX_PLAYERS * MAX_FULL_FRAME_BYTES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +53,7 @@ enum LocalCommand {
 struct SnapshotDelivery {
     snapshot: Snapshot,
     lease_view: Option<LeaseView>,
+    lease_pose: Option<LeasePoseView>,
 }
 
 // One host producer and one endpoint consumer. Count a reservation before the
@@ -180,6 +183,7 @@ struct Peer {
     commands: Receiver<LocalCommand>,
     snapshots: SyncSender<SnapshotDelivery>,
     lease_view: bool,
+    lease_pose: bool,
     snapshot_slots: Arc<SnapshotSlots>,
     replica: ClientReplica,
     open: Arc<AtomicBool>,
@@ -210,6 +214,7 @@ pub struct TickReport {
     pub snapshot_bytes: usize,
     /// Optional paired lease-view bytes; part of aggregate delivery budget.
     pub lease_view_bytes: usize,
+    pub lease_pose_bytes: usize,
     pub keyframe_bytes: usize,
     pub disconnected: usize,
     pub expired: usize,
@@ -251,6 +256,7 @@ pub struct RunReport {
     pub keyframe_deferred: u64,
     pub snapshot_bytes: u64,
     pub lease_view_bytes: u64,
+    pub lease_pose_bytes: u64,
     pub keyframe_bytes: u64,
     pub sent: u64,
     pub max_snapshot_bytes: usize,
@@ -514,6 +520,7 @@ impl Host {
                 commands: command_rx,
                 snapshots: snapshot_tx,
                 lease_view: false,
+                lease_pose: false,
                 snapshot_slots: Arc::clone(&snapshot_slots),
                 replica: self
                     .policy
@@ -690,7 +697,7 @@ impl Host {
         let mut query = index.query();
         let mut remaining = self
             .output_budget
-            .unwrap_or(MAX_PLAYERS * MAX_LEASE_DELIVERY_BYTES);
+            .unwrap_or(MAX_PLAYERS * MAX_LEASE_POSE_DELIVERY_BYTES);
         let mut remaining_keyframes = self.keyframe_budget.unwrap_or(MAX_KEYFRAME_BUDGET);
         let limited = self.output_budget.is_some();
         let mut first_deferred = None;
@@ -714,6 +721,11 @@ impl Host {
             let ceiling = peer.replica.max_encoded_bytes(report.tick)
                 + if peer.lease_view {
                     MAX_LEASE_VIEW_FRAME_BYTES
+                } else {
+                    0
+                }
+                + if peer.lease_pose {
+                    MAX_LEASE_POSE_FRAME_BYTES
                 } else {
                     0
                 };
@@ -772,16 +784,37 @@ impl Host {
                 }
             });
             let lease_bytes = lease_view.as_ref().map_or(0, LeaseView::encoded_bytes);
-            debug_assert!(bytes + lease_bytes <= ceiling);
+            let lease_pose = peer.lease_pose.then(|| {
+                let leases = lease_view.as_ref().expect("pose requires lease view");
+                LeasePoseView {
+                    tick: leases.tick,
+                    entries: leases
+                        .entries
+                        .iter()
+                        .map(|lease| {
+                            let entity = &self.world.entities()[&lease.entity];
+                            LeasePoseEntry {
+                                entity: entity.id,
+                                dimension: entity.dimension,
+                                position: entity.position,
+                            }
+                        })
+                        .collect(),
+                }
+            });
+            let pose_bytes = lease_pose.as_ref().map_or(0, LeasePoseView::encoded_bytes);
+            debug_assert!(bytes + lease_bytes + pose_bytes <= ceiling);
             match peer.snapshots.try_send(SnapshotDelivery {
                 snapshot,
                 lease_view,
+                lease_pose,
             }) {
                 Ok(()) => {
                     report.sent += 1;
-                    remaining -= bytes + lease_bytes;
+                    remaining -= bytes + lease_bytes + pose_bytes;
                     report.snapshot_bytes += bytes;
                     report.lease_view_bytes += lease_bytes;
+                    report.lease_pose_bytes += pose_bytes;
                     if full {
                         remaining_keyframes -= bytes;
                         report.keyframe_bytes += bytes;
@@ -1113,12 +1146,13 @@ impl Host {
                 report.keyframe_deferred += tick.keyframe_deferred as u64;
                 report.snapshot_bytes += tick.snapshot_bytes as u64;
                 report.lease_view_bytes += tick.lease_view_bytes as u64;
+                report.lease_pose_bytes += tick.lease_pose_bytes as u64;
                 report.keyframe_bytes += tick.keyframe_bytes as u64;
                 report.sent += tick.sent as u64;
                 report.max_snapshot_bytes = report.max_snapshot_bytes.max(tick.snapshot_bytes);
                 report.max_delivery_bytes = report
                     .max_delivery_bytes
-                    .max(tick.snapshot_bytes + tick.lease_view_bytes);
+                    .max(tick.snapshot_bytes + tick.lease_view_bytes + tick.lease_pose_bytes);
                 report.max_keyframe_bytes = report.max_keyframe_bytes.max(tick.keyframe_bytes);
                 report.movement_accepted += tick.movement_accepted as u64;
                 report.movement_applied += tick.movement_applied as u64;

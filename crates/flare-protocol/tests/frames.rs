@@ -4,6 +4,59 @@ use flare_protocol::{
     encode_lease_view, encode_owned_input, encode_snapshot, ClientMessage, CodecError, LeaseView,
     LeaseViewEntry, MAX_FRAME_BYTES, MAX_LEASE_VIEW_FRAME_BYTES, OWNED_INPUT_FRAME_BYTES,
 };
+
+#[test]
+fn committed_pose_codec_and_exact_pair_are_bounded() {
+    use flare_protocol::{
+        decode_lease_pose_view, encode_lease_pose_view, validate_lease_pose_pair, LeasePoseEntry,
+        LeasePoseView, MAX_LEASE_POSE_FRAME_BYTES,
+    };
+    let mut poses = LeasePoseView {
+        tick: 2,
+        entries: (1..=flare_sync::MAX_VISIBLE as u64)
+            .map(|id| LeasePoseEntry {
+                entity: EntityId(id),
+                dimension: 0,
+                position: Vec3::default(),
+            })
+            .collect(),
+    };
+    let leases = LeaseView {
+        tick: 2,
+        entries: poses
+            .entries
+            .iter()
+            .map(|p| LeaseViewEntry {
+                entity: p.entity,
+                generation: OwnershipGeneration(1),
+                expires_at_tick: 10,
+                last_applied_input: 1,
+            })
+            .collect(),
+    };
+    let bytes = encode_lease_pose_view(&poses).unwrap();
+    assert_eq!(bytes.len(), MAX_LEASE_POSE_FRAME_BYTES);
+    assert_eq!(decode_lease_pose_view(&bytes), Ok(poses.clone()));
+    assert_eq!(validate_lease_pose_pair(&leases, &poses), Ok(()));
+    assert_eq!(
+        decode_lease_pose_view(&bytes[..bytes.len() - 1]),
+        Err(CodecError::Length)
+    );
+    poses.tick += 1;
+    assert!(validate_lease_pose_pair(&leases, &poses).is_err());
+    poses.tick -= 1;
+    poses.entries[0].position.x = f32::NAN;
+    assert_eq!(
+        encode_lease_pose_view(&poses),
+        Err(CodecError::InvalidValue)
+    );
+    poses.entries.clear();
+    assert_eq!(
+        decode_lease_pose_view(&encode_lease_pose_view(&poses).unwrap()),
+        Ok(poses.clone())
+    );
+    assert!(validate_lease_pose_pair(&leases, &poses).is_err());
+}
 use flare_sync::{ApplyStatus, ClientView, Snapshot, MAX_VISIBLE};
 
 fn entity(id: u64) -> Entity {

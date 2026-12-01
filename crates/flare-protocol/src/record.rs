@@ -2,8 +2,8 @@
 //! No socket, cryptography, authentication or transport implementation.
 use crate::{
     negotiation::{ACCEPT_BYTES, OFFER_BYTES},
-    LEASE_VIEW_ENTRY_BYTES, LEASE_VIEW_PREFIX_BYTES, MAX_FRAME_BYTES, MAX_LEASE_VIEW_FRAME_BYTES,
-    OWNED_INPUT_FRAME_BYTES,
+    LEASE_POSE_ENTRY_BYTES, LEASE_VIEW_ENTRY_BYTES, LEASE_VIEW_PREFIX_BYTES, MAX_FRAME_BYTES,
+    MAX_LEASE_POSE_FRAME_BYTES, MAX_LEASE_VIEW_FRAME_BYTES, OWNED_INPUT_FRAME_BYTES,
 };
 use flare_sync::SNAPSHOT_FRAME_OVERHEAD;
 use std::io::{self, Read};
@@ -16,6 +16,7 @@ pub enum RecordKind {
     ClientWithOwnership,
     Server,
     LeaseView,
+    LeasePoseView,
 }
 
 impl RecordKind {
@@ -30,6 +31,10 @@ impl RecordKind {
             Self::LeaseView => {
                 (LEASE_VIEW_PREFIX_BYTES..=MAX_LEASE_VIEW_FRAME_BYTES).contains(&size)
                     && (size - LEASE_VIEW_PREFIX_BYTES) % LEASE_VIEW_ENTRY_BYTES == 0
+            }
+            Self::LeasePoseView => {
+                (LEASE_VIEW_PREFIX_BYTES..=MAX_LEASE_POSE_FRAME_BYTES).contains(&size)
+                    && (size - LEASE_VIEW_PREFIX_BYTES) % LEASE_POSE_ENTRY_BYTES == 0
             }
         }
     }

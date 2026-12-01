@@ -13,6 +13,58 @@ use flare_protocol::{
 };
 
 #[test]
+fn pose_capability_requires_lease_view_and_record_is_fragmentable() {
+    use flare_protocol::{
+        decode_lease_pose_view, encode_lease_pose_view, negotiation::CAP_LEASE_POSE, LeasePoseView,
+    };
+    let optional = Offer {
+        optional: CAP_LEASE_POSE,
+        ..Offer::default()
+    };
+    assert_eq!(negotiate(optional).unwrap().capabilities, CORE_CAPABILITIES);
+    let required = Offer {
+        required: CORE_CAPABILITIES | CAP_LEASE_POSE,
+        ..Offer::default()
+    };
+    assert!(negotiate(required).is_err());
+    let both = Offer {
+        optional: CAP_LEASE_VIEW | CAP_LEASE_POSE,
+        ..Offer::default()
+    };
+    let accepted = negotiate(both).unwrap();
+    assert_eq!(
+        decode_accept(both, &encode_accept(accepted).unwrap()),
+        Ok(accepted)
+    );
+    assert!(encode_accept(Accepted {
+        capabilities: CORE_CAPABILITIES | CAP_LEASE_POSE,
+        ..accepted
+    })
+    .is_err());
+    let pose = LeasePoseView {
+        tick: 3,
+        entries: vec![],
+    };
+    let record = encode_record(
+        RecordKind::LeasePoseView,
+        &encode_lease_pose_view(&pose).unwrap(),
+    )
+    .unwrap();
+    for split in 0..record.len() {
+        let mut decoder = RecordDecoder::new(RecordKind::LeasePoseView);
+        assert!(decoder.push(&record[..split]).unwrap().payload.is_none());
+        assert_eq!(
+            decode_lease_pose_view(&decoder.push(&record[split..]).unwrap().payload.unwrap()),
+            Ok(pose.clone())
+        );
+    }
+    assert_eq!(
+        RecordDecoder::new(RecordKind::LeasePoseView).push(&19u32.to_le_bytes()),
+        Err(RecordError::Length)
+    );
+}
+
+#[test]
 fn lease_view_capability_and_record_length_are_explicit() {
     use flare_protocol::{decode_lease_view, encode_lease_view, LeaseView};
     let offer = Offer {

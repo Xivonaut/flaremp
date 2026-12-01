@@ -82,6 +82,7 @@ fn admit_lease_view(host: &mut Host, id: u64) -> FramedLocalClient {
 
 fn lease_delivery(client: &FramedLocalClient) -> (flare_sync::Snapshot, LeaseView, usize) {
     let records = client.try_receive_lease_delivery().unwrap();
+    assert!(records.lease_pose.is_none());
     let snapshot = RecordDecoder::new(RecordKind::Server)
         .push(&records.snapshot)
         .unwrap()
@@ -97,6 +98,232 @@ fn lease_delivery(client: &FramedLocalClient) -> (flare_sync::Snapshot, LeaseVie
     let view = decode_lease_view(&view).unwrap();
     assert_eq!(snapshot.tick, view.tick);
     (snapshot, view, total)
+}
+
+fn admit_lease_pose(host: &mut Host, id: u64) -> FramedLocalClient {
+    let offer = Offer {
+        optional: CAP_OWNED_INPUT | CAP_LEASE_VIEW | flare_protocol::negotiation::CAP_LEASE_POSE,
+        ..Offer::default()
+    };
+    let (client, accepted) = host
+        .admit_framed_fixture(
+            &encode_offer(offer).unwrap(),
+            AccountId(id),
+            ConnectionId(id),
+            CharacterId(id),
+            0,
+            Vec3::default(),
+        )
+        .unwrap();
+    assert_eq!(
+        decode_accept(offer, &accepted).unwrap().capabilities,
+        CORE_CAPABILITIES | offer.optional
+    );
+    client
+}
+
+fn pose_delivery(
+    client: &FramedLocalClient,
+) -> (
+    flare_sync::Snapshot,
+    LeaseView,
+    flare_protocol::LeasePoseView,
+    usize,
+) {
+    let records = client.try_receive_lease_delivery().unwrap();
+    let decode = |kind, bytes: &[u8]| {
+        RecordDecoder::new(kind)
+            .push(bytes)
+            .unwrap()
+            .payload
+            .unwrap()
+    };
+    let snapshot = decode(RecordKind::Server, &records.snapshot);
+    let lease = decode(RecordKind::LeaseView, &records.lease_view);
+    let pose = decode(RecordKind::LeasePoseView, &records.lease_pose.unwrap());
+    let bytes = snapshot.len() + lease.len() + pose.len();
+    let snapshot = decode_snapshot(&snapshot).unwrap();
+    let lease = decode_lease_view(&lease).unwrap();
+    let pose = flare_protocol::decode_lease_pose_view(&pose).unwrap();
+    assert_eq!(snapshot.tick, lease.tick);
+    flare_protocol::validate_lease_pose_pair(&lease, &pose).unwrap();
+    (snapshot, lease, pose, bytes)
+}
+
+#[test]
+fn committed_pose_matches_applied_sequence_even_when_adaptive_snapshot_lags() {
+    let mut host = Host::with_replication_policy(flare_sync::ReplicationPolicy::new(62).unwrap());
+    let mut client = admit_lease_pose(&mut host, 1);
+    let entity = host
+        .spawn_fixture_dynamic(EntityKind::Npc, 0, Vec3::default())
+        .unwrap();
+    let lease = host
+        .assign_fixture_owner(
+            entity,
+            host.world().ownership(entity).unwrap().generation,
+            client.session(),
+            10,
+        )
+        .unwrap();
+    host.tick_once().unwrap();
+    let (first, _, _, _) = pose_delivery(&client);
+    let mut view = ClientView::default();
+    assert!(view.apply(&first));
+    client
+        .push_client_bytes(&record(Command::Acknowledge(first.tick)))
+        .unwrap();
+    client.push_client_bytes(&record(input(1))).unwrap();
+    client
+        .push_client_bytes(&owned_record(entity, lease.generation, 1, 1.0))
+        .unwrap();
+    let report = host.tick_once().unwrap();
+    let (delta, metadata, pose, bytes) = pose_delivery(&client);
+    assert!(view.apply(&delta));
+    assert_eq!(view.entity(entity).unwrap().position.x, 0.0);
+    assert_eq!(metadata.entries[0].last_applied_input, 1);
+    assert_eq!(pose.entries[0].position.x, 0.2);
+    assert_eq!(
+        pose.entries[0].position,
+        host.world().entities()[&entity].position
+    );
+    assert_eq!(
+        bytes,
+        report.snapshot_bytes + report.lease_view_bytes + report.lease_pose_bytes
+    );
+    assert_eq!(report.lease_pose_bytes, 42);
+}
+
+#[test]
+fn pose_negotiation_and_atomic_delivery_respect_combined_budget_and_queue() {
+    use flare_protocol::negotiation::CAP_LEASE_POSE;
+    use flare_server::MAX_LEASE_POSE_DELIVERY_BYTES;
+    let mut host = Host::default()
+        .with_output_budget(MAX_LEASE_DELIVERY_BYTES)
+        .unwrap();
+    let required = Offer {
+        required: CORE_CAPABILITIES | CAP_LEASE_POSE,
+        optional: CAP_LEASE_VIEW,
+        ..Offer::default()
+    };
+    assert!(matches!(
+        host.admit_framed_fixture(
+            &encode_offer(required).unwrap(),
+            AccountId(1),
+            ConnectionId(1),
+            CharacterId(1),
+            0,
+            Vec3::default()
+        ),
+        Err(FramedAdmissionError::Host(HostError::InvalidOutputBudget))
+    ));
+    assert!(host.world().entities().is_empty());
+    let optional = Offer {
+        optional: CAP_LEASE_VIEW | CAP_LEASE_POSE,
+        ..Offer::default()
+    };
+    let (client, answer) = host
+        .admit_framed_fixture(
+            &encode_offer(optional).unwrap(),
+            AccountId(1),
+            ConnectionId(1),
+            CharacterId(1),
+            0,
+            Vec3::default(),
+        )
+        .unwrap();
+    assert_eq!(
+        decode_accept(optional, &answer).unwrap().capabilities,
+        CORE_CAPABILITIES | CAP_LEASE_VIEW
+    );
+    host.tick_once().unwrap();
+    lease_delivery(&client);
+    let mut host = Host::default()
+        .with_output_budget(MAX_LEASE_POSE_DELIVERY_BYTES)
+        .unwrap();
+    let client = admit_lease_pose(&mut host, 1);
+    let first = host.tick_once().unwrap();
+    let second = host.tick_once().unwrap();
+    let skipped = host.tick_once().unwrap();
+    assert_eq!(skipped.replication_skipped, 1);
+    assert_eq!(skipped.lease_pose_bytes, 0);
+    for report in [first, second] {
+        let (snapshot, _, pose, bytes) = pose_delivery(&client);
+        assert_eq!(snapshot.tick, report.tick);
+        assert!(pose.entries.is_empty());
+        assert_eq!(
+            bytes,
+            report.snapshot_bytes + report.lease_view_bytes + report.lease_pose_bytes
+        );
+    }
+    assert!(matches!(
+        client.try_receive_lease_delivery(),
+        Err(StreamError::Frame(FrameError::Empty))
+    ));
+}
+
+#[test]
+fn full_capacity_pose_triplets_remain_recipient_scoped_and_accounted() {
+    let mut host = Host::default();
+    let mut clients: Vec<_> = (1..=MAX_PLAYERS as u64)
+        .map(|id| admit_lease_pose(&mut host, id))
+        .collect();
+    let mut leases = Vec::new();
+    for client in &clients {
+        let entity = host
+            .spawn_fixture_dynamic(EntityKind::Npc, 0, Vec3::default())
+            .unwrap();
+        let lease = host
+            .assign_fixture_owner(
+                entity,
+                host.world().ownership(entity).unwrap().generation,
+                client.session(),
+                10,
+            )
+            .unwrap();
+        leases.push((entity, lease.generation));
+    }
+    while host.world().entities().len() < MAX_ENTITIES {
+        host.spawn_fixture_object(0, Vec3::new(100.0, 0.0, 0.0))
+            .unwrap();
+    }
+    for tick in 1..=3 {
+        for (client, (entity, generation)) in clients.iter_mut().zip(&leases) {
+            client
+                .push_client_bytes(&owned_record(*entity, *generation, tick, 1.0))
+                .unwrap();
+        }
+        let report = host.tick_once().unwrap();
+        assert_eq!(
+            (report.sent, report.rejected, report.backpressure),
+            (MAX_PLAYERS, 0, 0)
+        );
+        let mut bytes = 0;
+        for (client, (entity, generation)) in clients.iter_mut().zip(&leases) {
+            let (snapshot, lease, pose, encoded) = pose_delivery(client);
+            assert_eq!(lease.entries.len(), 1);
+            assert_eq!(
+                (
+                    lease.entries[0].entity,
+                    lease.entries[0].generation,
+                    lease.entries[0].last_applied_input
+                ),
+                (*entity, *generation, tick)
+            );
+            assert_eq!(
+                pose.entries[0].position,
+                host.world().entities()[entity].position
+            );
+            bytes += encoded;
+            client
+                .push_client_bytes(&record(Command::Acknowledge(snapshot.tick)))
+                .unwrap();
+        }
+        assert_eq!(
+            bytes,
+            report.snapshot_bytes + report.lease_view_bytes + report.lease_pose_bytes
+        );
+        assert_eq!(report.lease_pose_bytes, MAX_PLAYERS * 42);
+    }
 }
 
 #[test]

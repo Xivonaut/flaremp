@@ -1,12 +1,15 @@
 //! Trusted local fixture adapter for bounded ordered records.
 //! It is deliberately not a listener or authentication boundary.
-use crate::{FrameError, Host, HostError, LocalClient, MAX_LEASE_DELIVERY_BYTES};
+use crate::{
+    FrameError, Host, HostError, LocalClient, MAX_LEASE_DELIVERY_BYTES,
+    MAX_LEASE_POSE_DELIVERY_BYTES,
+};
 use flare_core::{AccountId, CharacterId, ConnectionId, SessionId, Vec3};
 use flare_protocol::{
-    decode_owned_input, encode_lease_view, encode_snapshot,
+    decode_owned_input, encode_lease_pose_view, encode_lease_view, encode_snapshot,
     negotiation::{
         decode_offer, encode_accept, negotiate, Accepted, NegotiationError, Offer, ACCEPT_BYTES,
-        CAP_LEASE_VIEW, CAP_OWNED_INPUT,
+        CAP_LEASE_POSE, CAP_LEASE_VIEW, CAP_OWNED_INPUT,
     },
     record::{encode_record, RecordDecoder, RecordError, RecordKind},
     OWNED_INPUT_FRAME_BYTES,
@@ -26,10 +29,11 @@ pub enum StreamError {
     Capability,
 }
 
-/// Both records belong to one queue slot and one committed snapshot tick.
+/// All records belong to one queue slot and one committed snapshot tick.
 pub struct FramedLeaseDelivery {
     pub snapshot: Vec<u8>,
     pub lease_view: Vec<u8>,
+    pub lease_pose: Option<Vec<u8>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,19 +67,31 @@ impl Host {
                 .output_budget
                 .is_some_and(|budget| budget < MAX_LEASE_DELIVERY_BYTES)
         {
-            if offer.required & CAP_LEASE_VIEW != 0 {
+            if offer.required & (CAP_LEASE_VIEW | CAP_LEASE_POSE) != 0 {
                 return Err(FramedAdmissionError::Host(HostError::InvalidOutputBudget));
             }
-            accepted.capabilities &= !CAP_LEASE_VIEW;
+            accepted.capabilities &= !(CAP_LEASE_VIEW | CAP_LEASE_POSE);
+        }
+        if accepted.capabilities & CAP_LEASE_POSE != 0
+            && self
+                .output_budget
+                .is_some_and(|budget| budget < MAX_LEASE_POSE_DELIVERY_BYTES)
+        {
+            if offer.required & CAP_LEASE_POSE != 0 {
+                return Err(FramedAdmissionError::Host(HostError::InvalidOutputBudget));
+            }
+            accepted.capabilities &= !CAP_LEASE_POSE;
         }
         Ok(accepted)
     }
 
     fn configure_lease_view(&mut self, endpoint: &LocalClient, accepted: Accepted) {
-        self.peers
+        let peer = self
+            .peers
             .get_mut(&endpoint.session())
-            .expect("attached peer")
-            .lease_view = accepted.capabilities & CAP_LEASE_VIEW != 0;
+            .expect("attached peer");
+        peer.lease_view = accepted.capabilities & CAP_LEASE_VIEW != 0;
+        peer.lease_pose = accepted.capabilities & CAP_LEASE_POSE != 0;
     }
     /// Trusted lifecycle counterpart of admission; compatibility is not identity proof.
     /// Negotiation must succeed before the suspended session is changed.
@@ -236,9 +252,18 @@ impl FramedLocalClient {
             .map_err(|error| StreamError::Frame(FrameError::Codec(error)))?;
         let view = encode_lease_view(&view)
             .map_err(|error| StreamError::Frame(FrameError::Codec(error)))?;
+        let lease_pose = delivery
+            .lease_pose
+            .map(|pose| {
+                let bytes = encode_lease_pose_view(&pose)
+                    .map_err(|error| StreamError::Frame(FrameError::Codec(error)))?;
+                encode_record(RecordKind::LeasePoseView, &bytes).map_err(StreamError::Record)
+            })
+            .transpose()?;
         Ok(FramedLeaseDelivery {
             snapshot: encode_record(RecordKind::Server, &snapshot).map_err(StreamError::Record)?,
             lease_view: encode_record(RecordKind::LeaseView, &view).map_err(StreamError::Record)?,
+            lease_pose,
         })
     }
 

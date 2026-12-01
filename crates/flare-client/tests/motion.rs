@@ -9,6 +9,134 @@ use flare_core::{
 use flare_protocol::{LeaseView, LeaseViewEntry};
 use flare_sync::{ClientView, Snapshot};
 
+#[test]
+fn owned_prediction_uses_committed_pose_and_fences_generation_and_omission() {
+    use flare_client::{OwnedCorrection, OwnedPredictionError, OwnedPredictor};
+    use flare_protocol::{LeasePoseEntry, LeasePoseView};
+    let id = EntityId(2);
+    let mut snapshot = Snapshot {
+        tick: 1,
+        baseline: None,
+        last_input: 0,
+        upserts: vec![
+            entity(1, 0.0, 0),
+            Entity {
+                kind: EntityKind::Npc,
+                ..entity(2, 0.0, 0)
+            },
+        ],
+        removes: vec![],
+    };
+    let mut view = ClientView::default();
+    assert!(view.apply(&snapshot));
+    let mut leases = LeaseView {
+        tick: 1,
+        entries: vec![LeaseViewEntry {
+            entity: id,
+            generation: OwnershipGeneration(2),
+            expires_at_tick: 10,
+            last_applied_input: 0,
+        }],
+    };
+    let mut poses = LeasePoseView {
+        tick: 1,
+        entries: vec![LeasePoseEntry {
+            entity: id,
+            dimension: 0,
+            position: Vec3::default(),
+        }],
+    };
+    let mut predictor = OwnedPredictor::new(id);
+    assert_eq!(
+        predictor.observe(&view, &leases, &poses),
+        Ok(OwnedCorrection::Initialized)
+    );
+    let (command, position) = predictor.predict(&view, 1, input(1)).unwrap();
+    assert_eq!(
+        (command.entity, command.generation, position.x),
+        (id, OwnershipGeneration(2), 0.2)
+    );
+    predictor.predict(&view, 2, input(2)).unwrap();
+    snapshot.tick = 2;
+    assert!(view.apply(&snapshot));
+    assert_eq!(predictor.position(&view), None);
+    assert_eq!(
+        predictor.predict(&view, 2, input(3)),
+        Err(OwnedPredictionError::Inactive)
+    );
+    leases.tick = 2;
+    leases.entries[0].last_applied_input = 1;
+    assert!(predictor.observe(&view, &leases, &poses).is_err());
+    poses.tick = 2;
+    poses.entries[0].position.x = 0.2;
+    assert!(
+        matches!(predictor.observe(&view,&leases,&poses),Ok(OwnedCorrection::Reconciled(c)) if c.replayed==1 && c.discarded==1)
+    );
+    assert_eq!(predictor.position(&view).unwrap().x, 0.4);
+    assert_eq!(
+        predictor.predict(&view, 10, input(3)),
+        Err(OwnedPredictionError::Inactive)
+    );
+    snapshot.tick = 3;
+    assert!(view.apply(&snapshot));
+    leases.tick = 3;
+    leases.entries[0].generation = OwnershipGeneration(3);
+    leases.entries[0].last_applied_input = 0;
+    poses.tick = 3;
+    poses.entries[0].position.x = 1.0;
+    assert_eq!(
+        predictor.observe(&view, &leases, &poses),
+        Ok(OwnedCorrection::Replaced { discarded: 1 })
+    );
+    assert_eq!(predictor.position(&view).unwrap().x, 1.0);
+    assert_eq!(
+        predictor.predict(&view, 3, input(1)).unwrap().0.generation,
+        OwnershipGeneration(3)
+    );
+    snapshot.tick = 4;
+    assert!(view.apply(&snapshot));
+    leases.tick = 4;
+    poses.tick = 4;
+    let old_lease = leases.entries[0];
+    let old_pose = poses.entries[0];
+    leases.entries.clear();
+    poses.entries.clear();
+    assert_eq!(
+        predictor.observe(&view, &leases, &poses),
+        Ok(OwnedCorrection::Retired { discarded: 1 })
+    );
+    assert_eq!(predictor.position(&view), None);
+    snapshot.tick = 5;
+    assert!(view.apply(&snapshot));
+    leases.tick = 5;
+    poses.tick = 5;
+    leases.entries.push(LeaseViewEntry {
+        generation: OwnershipGeneration(2),
+        ..old_lease
+    });
+    poses.entries.push(old_pose);
+    assert_eq!(
+        predictor.observe(&view, &leases, &poses),
+        Err(OwnedPredictionError::RegressingLease)
+    );
+    leases.entries[0] = old_lease;
+    assert_eq!(
+        predictor.observe(&view, &leases, &poses),
+        Ok(OwnedCorrection::Initialized)
+    );
+    assert_eq!(
+        predictor.predict(&view, 5, input(1)),
+        Err(OwnedPredictionError::Prediction(
+            PredictionError::InvalidSequence
+        ))
+    );
+    assert!(predictor.predict(&view, 5, input(2)).is_ok());
+    assert_eq!(
+        predictor.predict(&view, 5, input(3)),
+        Err(OwnedPredictionError::InvalidSimulationTick)
+    );
+}
+
 fn entity(id: u64, x: f32, dimension: u32) -> Entity {
     Entity {
         id: EntityId(id),

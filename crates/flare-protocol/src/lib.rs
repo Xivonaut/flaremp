@@ -21,13 +21,38 @@ const RESYNC: u8 = 3;
 const SNAPSHOT: u8 = 4;
 const OWNED_INPUT: u8 = 5;
 const LEASE_VIEW: u8 = 6;
+const LEASE_POSE_VIEW: u8 = 7;
 pub const OWNED_INPUT_FRAME_BYTES: usize = HEADER + 32;
 pub const LEASE_VIEW_PREFIX_BYTES: usize = HEADER + 10;
 pub const LEASE_VIEW_ENTRY_BYTES: usize = 32;
 pub const MAX_LEASE_VIEW_FRAME_BYTES: usize =
     LEASE_VIEW_PREFIX_BYTES + MAX_VISIBLE * LEASE_VIEW_ENTRY_BYTES;
+pub const LEASE_POSE_ENTRY_BYTES: usize = 24;
+pub const MAX_LEASE_POSE_FRAME_BYTES: usize =
+    LEASE_VIEW_PREFIX_BYTES + MAX_VISIBLE * LEASE_POSE_ENTRY_BYTES;
 pub const MAX_FRAME_BYTES: usize = MAX_DELTA_FRAME_BYTES;
 const _: () = assert!(MAX_LEASE_VIEW_FRAME_BYTES <= MAX_FRAME_BYTES);
+const _: () = assert!(MAX_LEASE_POSE_FRAME_BYTES <= MAX_FRAME_BYTES);
+
+/// Committed authoritative position at the paired lease sequence's tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeasePoseEntry {
+    pub entity: EntityId,
+    pub dimension: u32,
+    pub position: Vec3,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LeasePoseView {
+    pub tick: u64,
+    pub entries: Vec<LeasePoseEntry>,
+}
+
+impl LeasePoseView {
+    pub fn encoded_bytes(&self) -> usize {
+        LEASE_VIEW_PREFIX_BYTES + self.entries.len() * LEASE_POSE_ENTRY_BYTES
+    }
+}
 
 /// A server-issued self-owned visible lease; no owner/session identity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -280,6 +305,87 @@ pub fn decode_lease_view(bytes: &[u8]) -> Result<LeaseView, CodecError> {
     reader.finish()?;
     let view = LeaseView { tick, entries };
     validate_lease_view(&view)?;
+    Ok(view)
+}
+
+pub fn validate_lease_pose_view(view: &LeasePoseView) -> Result<(), CodecError> {
+    if view.entries.len() > MAX_VISIBLE {
+        return Err(CodecError::Count);
+    }
+    if view.entries.windows(2).any(|p| p[0].entity >= p[1].entity) {
+        return Err(CodecError::EntityOrder);
+    }
+    if view.entries.iter().any(|entry| {
+        entry.entity.0 == 0
+            || [entry.position.x, entry.position.y, entry.position.z]
+                .iter()
+                .any(|v| !v.is_finite() || v.abs() > WORLD_LIMIT)
+    }) {
+        return Err(CodecError::InvalidValue);
+    }
+    Ok(())
+}
+
+/// The two complete sidecars must contain exactly the same ordered membership
+/// at exactly the same tick before an applied sequence can be paired to a pose.
+pub fn validate_lease_pose_pair(
+    leases: &LeaseView,
+    poses: &LeasePoseView,
+) -> Result<(), CodecError> {
+    validate_lease_view(leases)?;
+    validate_lease_pose_view(poses)?;
+    if leases.tick != poses.tick
+        || leases.entries.len() != poses.entries.len()
+        || leases
+            .entries
+            .iter()
+            .zip(&poses.entries)
+            .any(|(lease, pose)| lease.entity != pose.entity)
+    {
+        return Err(CodecError::InvalidValue);
+    }
+    Ok(())
+}
+
+pub fn encode_lease_pose_view(view: &LeasePoseView) -> Result<Vec<u8>, CodecError> {
+    validate_lease_pose_view(view)?;
+    let mut bytes = header(LEASE_POSE_VIEW, view.encoded_bytes() - HEADER);
+    bytes.extend(view.tick.to_le_bytes());
+    bytes.extend((view.entries.len() as u16).to_le_bytes());
+    for entry in &view.entries {
+        bytes.extend(entry.entity.0.to_le_bytes());
+        bytes.extend(entry.dimension.to_le_bytes());
+        bytes.extend(entry.position.x.to_le_bytes());
+        bytes.extend(entry.position.y.to_le_bytes());
+        bytes.extend(entry.position.z.to_le_bytes());
+    }
+    Ok(bytes)
+}
+
+pub fn decode_lease_pose_view(bytes: &[u8]) -> Result<LeasePoseView, CodecError> {
+    let (kind, mut reader) = Reader::frame(bytes)?;
+    if kind != LEASE_POSE_VIEW {
+        return Err(CodecError::Direction);
+    }
+    let tick = reader.u64()?;
+    let count = usize::from(reader.u16()?);
+    if count > MAX_VISIBLE {
+        return Err(CodecError::Count);
+    }
+    if reader.0.len() != count * LEASE_POSE_ENTRY_BYTES {
+        return Err(CodecError::Length);
+    }
+    let mut entries = Vec::with_capacity(count);
+    for _ in 0..count {
+        entries.push(LeasePoseEntry {
+            entity: EntityId(reader.u64()?),
+            dimension: reader.u32()?,
+            position: Vec3::new(reader.f32()?, reader.f32()?, reader.f32()?),
+        });
+    }
+    reader.finish()?;
+    let view = LeasePoseView { tick, entries };
+    validate_lease_pose_view(&view)?;
     Ok(view)
 }
 

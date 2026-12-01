@@ -8,9 +8,13 @@ pub mod pipe_fixture;
 mod presentation_clock;
 mod smoothing;
 use flare_core::{
-    advance_position, Entity, EntityId, EntityKind, Input, Vec3, WorldError, WORLD_LIMIT,
+    advance_position, Entity, EntityId, EntityKind, Input, OwnedInput, Vec3, WorldError,
+    WORLD_LIMIT,
 };
-use flare_protocol::{validate_lease_view, CodecError, LeaseView, LeaseViewEntry};
+use flare_protocol::{
+    validate_lease_pose_pair, validate_lease_view, CodecError, LeasePoseView, LeaseView,
+    LeaseViewEntry,
+};
 use flare_sync::{ClientView, Snapshot, MAX_VISIBLE};
 pub use presentation_clock::{
     AdaptiveRemoteScene, ClockError, ClockPolicy, PresentationClock, PresentationTime,
@@ -172,6 +176,7 @@ pub struct Correction {
 /// The server remains the only authority; no predicted position is ever sent as a command.
 pub struct Predictor {
     entity: EntityId,
+    kind: EntityKind,
     dimension: u32,
     position: Vec3,
     server_tick: u64,
@@ -186,12 +191,23 @@ impl Predictor {
         server_tick: u64,
         acknowledged: u64,
     ) -> Result<Self, PredictionError> {
-        if entity.id.0 == 0 || entity.kind != EntityKind::Player || !valid_position(entity.position)
-        {
+        if entity.kind != EntityKind::Player {
+            return Err(PredictionError::InvalidEntity);
+        }
+        Self::new_for_kind(entity, server_tick, acknowledged)
+    }
+
+    fn new_for_kind(
+        entity: Entity,
+        server_tick: u64,
+        acknowledged: u64,
+    ) -> Result<Self, PredictionError> {
+        if entity.id.0 == 0 || !valid_position(entity.position) {
             return Err(PredictionError::InvalidEntity);
         }
         Ok(Self {
             entity: entity.id,
+            kind: entity.kind,
             dimension: entity.dimension,
             position: entity.position,
             server_tick,
@@ -233,9 +249,7 @@ impl Predictor {
         tick: u64,
         acknowledged: u64,
     ) -> Result<Correction, PredictionError> {
-        if entity.id != self.entity
-            || entity.kind != EntityKind::Player
-            || !valid_position(entity.position)
+        if entity.id != self.entity || entity.kind != self.kind || !valid_position(entity.position)
         {
             return Err(PredictionError::InvalidEntity);
         }
@@ -268,6 +282,175 @@ impl Predictor {
             distance: before.distance_squared(position).sqrt(),
             dimension_changed,
         })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnedPredictionError {
+    InvalidPair(CodecError),
+    TickMismatch,
+    Stale,
+    InvalidEntity,
+    RegressingLease,
+    Inactive,
+    InvalidSimulationTick,
+    Prediction(PredictionError),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum OwnedCorrection {
+    Initialized,
+    Reconciled(Correction),
+    Replaced { discarded: usize },
+    Retired { discarded: usize },
+}
+
+/// One endpoint-local synthetic dynamic entity track. Only a complete aligned
+/// pair can authorize presentation prediction. Recreate on reconnect.
+pub struct OwnedPredictor {
+    entity: EntityId,
+    tick: Option<u64>,
+    previous: Option<LeaseViewEntry>,
+    active: Option<Predictor>,
+    submitted_floor: u64,
+    last_prediction_tick: Option<u64>,
+}
+
+impl OwnedPredictor {
+    pub fn new(entity: EntityId) -> Self {
+        Self {
+            entity,
+            tick: None,
+            previous: None,
+            active: None,
+            submitted_floor: 0,
+            last_prediction_tick: None,
+        }
+    }
+
+    pub fn observe(
+        &mut self,
+        view: &ClientView,
+        leases: &LeaseView,
+        poses: &LeasePoseView,
+    ) -> Result<OwnedCorrection, OwnedPredictionError> {
+        validate_lease_pose_pair(leases, poses).map_err(OwnedPredictionError::InvalidPair)?;
+        if view.latest_tick() != Some(leases.tick) {
+            return Err(OwnedPredictionError::TickMismatch);
+        }
+        if self.tick.is_some_and(|tick| leases.tick <= tick) {
+            return Err(OwnedPredictionError::Stale);
+        }
+        let mut selected = None;
+        for (lease, pose) in leases.entries.iter().zip(&poses.entries) {
+            let entity = view
+                .entity(lease.entity)
+                .ok_or(OwnedPredictionError::InvalidEntity)?;
+            if !matches!(entity.kind, EntityKind::Npc | EntityKind::Vehicle)
+                || entity.dimension != pose.dimension
+            {
+                return Err(OwnedPredictionError::InvalidEntity);
+            }
+            if lease.entity == self.entity {
+                selected = Some((
+                    *lease,
+                    Entity {
+                        position: pose.position,
+                        ..*entity
+                    },
+                ));
+            }
+        }
+        let result = if let Some((lease, entity)) = selected {
+            if self.previous.is_some_and(|old| {
+                lease.generation < old.generation
+                    || (lease.generation == old.generation
+                        && (lease.expires_at_tick != old.expires_at_tick
+                            || lease.last_applied_input < old.last_applied_input))
+            }) {
+                return Err(OwnedPredictionError::RegressingLease);
+            }
+            let same_generation = self
+                .previous
+                .is_some_and(|old| old.generation == lease.generation);
+            let result = if let Some(active) = self.active.as_mut().filter(|_| same_generation) {
+                OwnedCorrection::Reconciled(
+                    active
+                        .reconcile(entity, leases.tick, lease.last_applied_input)
+                        .map_err(OwnedPredictionError::Prediction)?,
+                )
+            } else {
+                let mut next =
+                    Predictor::new_for_kind(entity, leases.tick, lease.last_applied_input)
+                        .map_err(OwnedPredictionError::Prediction)?;
+                if same_generation {
+                    next.submitted = next.submitted.max(self.submitted_floor);
+                }
+                self.submitted_floor = next.submitted;
+                let result = self
+                    .active
+                    .as_ref()
+                    .map_or(OwnedCorrection::Initialized, |old| {
+                        OwnedCorrection::Replaced {
+                            discarded: old.pending_count(),
+                        }
+                    });
+                self.active = Some(next);
+                result
+            };
+            self.previous = Some(lease);
+            result
+        } else {
+            OwnedCorrection::Retired {
+                discarded: self.active.take().map_or(0, |old| old.pending_count()),
+            }
+        };
+        self.tick = Some(leases.tick);
+        Ok(result)
+    }
+
+    pub fn position(&self, view: &ClientView) -> Option<Vec3> {
+        if view.latest_tick() != self.tick {
+            return None;
+        }
+        self.active.as_ref().map(Predictor::position)
+    }
+
+    /// The caller supplies its estimated simulation tick. Expiry is exclusive;
+    /// this is a presentation guard, not a server authorization check.
+    pub fn predict(
+        &mut self,
+        view: &ClientView,
+        simulation_tick: u64,
+        input: Input,
+    ) -> Result<(OwnedInput, Vec3), OwnedPredictionError> {
+        let lease = self.previous.ok_or(OwnedPredictionError::Inactive)?;
+        if view.latest_tick() != self.tick
+            || self.tick.is_none_or(|tick| simulation_tick < tick)
+            || simulation_tick >= lease.expires_at_tick
+        {
+            return Err(OwnedPredictionError::Inactive);
+        }
+        let active = self.active.as_mut().ok_or(OwnedPredictionError::Inactive)?;
+        if self
+            .last_prediction_tick
+            .is_some_and(|tick| simulation_tick <= tick)
+        {
+            return Err(OwnedPredictionError::InvalidSimulationTick);
+        }
+        let position = active
+            .predict(input)
+            .map_err(OwnedPredictionError::Prediction)?;
+        self.submitted_floor = input.sequence;
+        self.last_prediction_tick = Some(simulation_tick);
+        Ok((
+            OwnedInput {
+                entity: self.entity,
+                generation: lease.generation,
+                input,
+            },
+            position,
+        ))
     }
 }
 

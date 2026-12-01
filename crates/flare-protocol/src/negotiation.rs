@@ -15,9 +15,12 @@ pub const CAP_SEQUENCED_INPUT: u32 = 1 << 2;
 pub const CAP_OWNED_INPUT: u32 = 1 << 3;
 /// Optional complete self-owned lease view paired with each snapshot.
 pub const CAP_LEASE_VIEW: u32 = 1 << 4;
+/// Committed positions paired with the lease sequence (requires bit 4).
+pub const CAP_LEASE_POSE: u32 = 1 << 5;
 pub const CORE_CAPABILITIES: u32 = CAP_CONFIRMED_BASELINES | CAP_RESYNC | CAP_SEQUENCED_INPUT;
 // Only advertise implemented v1 semantics.
-pub const SUPPORTED_CAPABILITIES: u32 = CORE_CAPABILITIES | CAP_OWNED_INPUT | CAP_LEASE_VIEW;
+pub const SUPPORTED_CAPABILITIES: u32 =
+    CORE_CAPABILITIES | CAP_OWNED_INPUT | CAP_LEASE_VIEW | CAP_LEASE_POSE;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Offer {
@@ -74,7 +77,13 @@ pub fn negotiate(offer: Offer) -> Result<Accepted, NegotiationError> {
     if offer.required & !SUPPORTED_CAPABILITIES != 0 {
         return Err(NegotiationError::UnsupportedRequiredCapability);
     }
-    let capabilities = (offer.required | offer.optional) & SUPPORTED_CAPABILITIES;
+    let mut capabilities = (offer.required | offer.optional) & SUPPORTED_CAPABILITIES;
+    if capabilities & CAP_LEASE_VIEW == 0 {
+        if offer.required & CAP_LEASE_POSE != 0 {
+            return Err(NegotiationError::MissingCoreCapability);
+        }
+        capabilities &= !CAP_LEASE_POSE;
+    }
     if capabilities & CORE_CAPABILITIES != CORE_CAPABILITIES {
         return Err(NegotiationError::MissingCoreCapability);
     }
@@ -127,6 +136,8 @@ pub fn encode_accept(accepted: Accepted) -> Result<[u8; ACCEPT_BYTES], Negotiati
     if accepted.version != VERSION
         || accepted.capabilities & CORE_CAPABILITIES != CORE_CAPABILITIES
         || accepted.capabilities & !SUPPORTED_CAPABILITIES != 0
+        || (accepted.capabilities & CAP_LEASE_POSE != 0
+            && accepted.capabilities & CAP_LEASE_VIEW == 0)
     {
         return Err(NegotiationError::InvalidAccept);
     }
@@ -153,6 +164,8 @@ pub fn decode_accept(offer: Offer, bytes: &[u8]) -> Result<Accepted, Negotiation
     if accepted.version != supported.version
         || accepted.capabilities & required != required
         || accepted.capabilities & !supported.capabilities != 0
+        || (accepted.capabilities & CAP_LEASE_POSE != 0
+            && accepted.capabilities & CAP_LEASE_VIEW == 0)
     {
         return Err(NegotiationError::InvalidAccept);
     }
