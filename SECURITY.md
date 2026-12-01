@@ -243,3 +243,7 @@ ADR-148 adds elapsed pacing and strict layout selection for the finite trusted i
 The repeat increment caps cycles at 12 and requires one explicit layout for repeat or RSS sampling. The existing bounded sampler reads only this process's Linux RSS on a separate worker; no caller-supplied path, PID, network target or external capture. Phase instrumentation is opt-in and does not change authoritative decisions.
 
 ADR-149 adds opt-in local replication subphase observations and worst-missed-tick logical delivery, deferral and byte counters. It retains one worst sample per finite cycle, no external capture, identities, payload content, or security-policy change. Profiling cannot authorize generation, movement, replication admission or reconnect; exact unpaced reports match the paced full-capacity runs.
+
+ADR-150 retains only the original local fixture world for a bounded maximum of twelve cycles. The writer still decides lease assignment and expiry; the previous predictor must be inactive and empty before subsequent assignment, the current generation is required, and trusted local reconnect uses a distinct connection ID for each cycle. No external endpoint, real identity claim, or authorization relaxation.
+
+Per-cycle diagnostic counters are bounded by the same twelve-cycle limit and contain no identity or payload content. The fixture checks strictly increasing connection and lease generations, unchanged session identity at reconnect, and exact tick sequence, without changing production authority or transport behavior.

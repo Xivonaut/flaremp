@@ -285,6 +285,23 @@ pub struct OwnedImpairmentReport {
     pub min_client_deliveries: u64,
     pub max_client_deliveries: u64,
     pub max_initial_view_ticks: u64,
+    /// Bounded per-cycle evidence for retained runs (empty for one cycle).
+    pub retained_cycles: Vec<OwnedCycleReport>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OwnedCycleReport {
+    pub end_tick: u64,
+    pub deliveries: u64,
+    pub aggregate_deferrals: u64,
+    pub keyframe_deferrals: u64,
+    pub min_client_deliveries: u64,
+    pub max_client_deliveries: u64,
+    pub max_consecutive_deferrals: u64,
+    pub converged_clients: usize,
+    pub expired_clients: usize,
+    pub baseline_recovered: usize,
+    pub reconnect_ready: usize,
 }
 
 /// Explicit logical host payload caps; the triplet framing prefixes are
@@ -375,6 +392,7 @@ struct OwnedPeer {
     reconnect_generation: Option<flare_core::OwnershipGeneration>,
     consecutive_deferrals: u64,
     sent_deliveries: u64,
+    cycle_deliveries: u64,
 }
 
 fn framed_payload(input: &mut &[u8], kind: RecordKind) -> Vec<u8> {
@@ -388,37 +406,37 @@ fn owned_control(command: Command) -> Vec<u8> {
 }
 
 pub fn run_owned(scenario: Scenario) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, false, None, false).0
+    run_owned_inner(scenario, false, false, None, false, 1).0
 }
 
 /// Measures tick_once only; transport simulation, framing and client work are
 /// outside the sample. Timing is not part of the deterministic report.
 pub fn profile_owned(scenario: Scenario) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, false, None, false)
+    run_owned_inner(scenario, true, false, None, false, 1)
 }
 
 /// Same bounded original link model, with a client baseline-cache loss and a
 /// trusted endpoint replacement during movement, no live connections.
 pub fn run_owned_recovery(scenario: Scenario) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, true, None, false).0
+    run_owned_inner(scenario, false, true, None, false, 1).0
 }
 
 pub fn profile_owned_recovery(scenario: Scenario) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, None, false)
+    run_owned_inner(scenario, true, true, None, false, 1)
 }
 
 pub fn run_owned_budgeted_recovery(
     scenario: Scenario,
     budget: OwnedRecoveryBudget,
 ) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, true, Some(budget), false).0
+    run_owned_inner(scenario, false, true, Some(budget), false, 1).0
 }
 
 pub fn profile_owned_budgeted_recovery(
     scenario: Scenario,
     budget: OwnedRecoveryBudget,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, Some(budget), false)
+    run_owned_inner(scenario, true, true, Some(budget), false, 1)
 }
 
 /// Pace the original finite recovery fixture using the same non-catch-up
@@ -427,7 +445,35 @@ pub fn profile_paced_owned_budgeted_recovery(
     scenario: Scenario,
     budget: OwnedRecoveryBudget,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, Some(budget), true)
+    run_owned_inner(scenario, true, true, Some(budget), true, 1)
+}
+
+/// A bounded sequence of recovery cycles retaining the same world, session,
+/// pending link records and monotonically increasing tick clock across cycles.
+/// Only the explicit in-cycle recovery events replace the endpoint/cache.
+/// Recovery/convergence/expiry counts are cumulative client-cycle counts.
+pub fn run_retained_owned_recovery(
+    scenario: Scenario,
+    budget: OwnedRecoveryBudget,
+    cycles: u64,
+) -> OwnedImpairmentReport {
+    run_owned_inner(scenario, false, true, Some(budget), false, cycles).0
+}
+
+pub fn profile_retained_owned_recovery(
+    scenario: Scenario,
+    budget: OwnedRecoveryBudget,
+    cycles: u64,
+) -> (OwnedImpairmentReport, OwnedTickTiming) {
+    run_owned_inner(scenario, true, true, Some(budget), true, cycles)
+}
+
+pub fn profile_unpaced_retained_owned_recovery(
+    scenario: Scenario,
+    budget: OwnedRecoveryBudget,
+    cycles: u64,
+) -> (OwnedImpairmentReport, OwnedTickTiming) {
+    run_owned_inner(scenario, true, true, Some(budget), false, cycles)
 }
 
 fn run_owned_inner(
@@ -436,7 +482,10 @@ fn run_owned_inner(
     recovery: bool,
     budget: Option<OwnedRecoveryBudget>,
     paced: bool,
+    cycles: u64,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
+    assert!((1..=12).contains(&cycles));
+    assert!(cycles == 1 || recovery && budget.is_some());
     assert!((1..=MAX_PLAYERS).contains(&scenario.players));
     assert!((2 * scenario.players..=MAX_ENTITIES).contains(&scenario.entities));
     assert!((20..=220).contains(&scenario.movement_ticks));
@@ -512,6 +561,7 @@ fn run_owned_inner(
             reconnect_generation: None,
             consecutive_deferrals: 0,
             sent_deliveries: 0,
+            cycle_deliveries: 0,
         });
     }
     for i in 2 * scenario.players..scenario.entities {
@@ -532,7 +582,13 @@ fn run_owned_inner(
     let mut host_phase_samples: [Vec<u64>; 4] = Default::default();
     let mut replication_phase_samples: [Vec<u64>; 6] = Default::default();
     let mut pacing = OwnedPacingTiming::default();
-    for tick in 1..=expiry + 16 {
+    let cycle_ticks = expiry + 16;
+    let mut cycle_report = OwnedCycleReport::default();
+    for tick in 1..=cycle_ticks * cycles {
+        let cycle_index = (tick - 1) / cycle_ticks;
+        let cycle_start = cycle_index * cycle_ticks;
+        let cycle_tick = tick - cycle_start;
+        let expiry = cycle_start + expiry;
         let loop_start = origin.map(|origin| {
             let wait = schedule.deadline().saturating_sub(origin.elapsed());
             if !wait.is_zero() {
@@ -545,7 +601,29 @@ fn run_owned_inner(
             started
         });
         let now = time_us(tick);
-        if recovery && tick == scenario.movement_ticks / 3 {
+        if cycle_index > 0 && cycle_tick == 1 {
+            assert_eq!(host.world().tick(), cycle_start);
+            assert_eq!(host.world().entities().len(), scenario.entities);
+            for peer in &peers {
+                assert!(peer.predictor.position(&peer.view).is_none());
+                assert_eq!(peer.predictor.pending_count(), 0);
+                assert!(!peer.suspended);
+                let old = host.world().ownership(peer.entity).unwrap();
+                assert!(old.owner.is_none());
+                report.expired_clients += 1;
+                let fresh = host
+                    .assign_fixture_owner(
+                        peer.entity,
+                        old.generation,
+                        peer.endpoint.session(),
+                        expiry - host.world().tick(),
+                    )
+                    .unwrap();
+                assert!(fresh.generation > old.generation);
+                assert_eq!(fresh.last_applied_input, 0);
+            }
+        }
+        if recovery && cycle_tick == scenario.movement_ticks / 3 {
             for peer in &mut peers {
                 assert!(peer.latest_accepted.is_some());
                 peer.view = ClientView::default();
@@ -554,21 +632,19 @@ fn run_owned_inner(
                 report.baseline_resets += 1;
             }
         }
-        if tick == scenario.movement_ticks / 2 {
+        if cycle_tick == scenario.movement_ticks / 2 {
             // Same-owner lease renewal establishes a new generation even while
             // old commands and old triplets are still queued in virtual time.
             let ttl = expiry - host.world().tick();
             for peer in &peers {
-                host.assign_fixture_owner(
-                    peer.entity,
-                    host.world().ownership(peer.entity).unwrap().generation,
-                    peer.endpoint.session(),
-                    ttl,
-                )
-                .unwrap();
+                let old = host.world().ownership(peer.entity).unwrap().generation;
+                let fresh = host
+                    .assign_fixture_owner(peer.entity, old, peer.endpoint.session(), ttl)
+                    .unwrap();
+                assert!(fresh.generation > old);
             }
         }
-        let disconnect_tick = scenario.movement_ticks * 3 / 4;
+        let disconnect_tick = cycle_start + scenario.movement_ticks * 3 / 4;
         if recovery && tick == disconnect_tick {
             for peer in &mut peers {
                 let player = host
@@ -602,9 +678,11 @@ fn run_owned_inner(
             for (i, peer) in peers.iter_mut().enumerate() {
                 let id = i as u64 + 1;
                 let session = peer.endpoint.session();
+                let connection = ConnectionId(id + MAX_PLAYERS as u64 * (cycle_index + 1));
                 let (player, player_pose, owned_pose) = peer.suspended_state.take().unwrap();
                 let suspended = host.world().session(session).unwrap();
                 assert!(!suspended.connected && suspended.entity == player);
+                assert!(connection > suspended.connection);
                 assert_eq!(host.world().entities()[&player].position, player_pose);
                 assert_eq!(host.world().entities()[&peer.entity].position, owned_pose);
                 let offer = Offer {
@@ -620,7 +698,7 @@ fn run_owned_inner(
                         session,
                         AccountId(id),
                         CharacterId(id),
-                        ConnectionId(id + MAX_PLAYERS as u64),
+                        connection,
                     )
                     .unwrap();
                 assert_eq!(
@@ -632,13 +710,14 @@ fn run_owned_inner(
                 let fresh = host
                     .assign_fixture_owner(peer.entity, old.generation, session, ttl)
                     .unwrap();
-                assert_ne!(fresh.generation, old.generation);
+                assert!(fresh.generation > old.generation);
                 assert_eq!(fresh.last_applied_input, 0);
                 let resumed = host.world().session(session).unwrap();
+                assert_eq!(endpoint.session(), session);
                 assert!(
                     resumed.connected
                         && resumed.entity == player
-                        && resumed.connection == ConnectionId(id + MAX_PLAYERS as u64)
+                        && resumed.connection == connection
                 );
                 peer.reconnect_generation = Some(fresh.generation);
                 peer.endpoint = endpoint;
@@ -653,8 +732,12 @@ fn run_owned_inner(
             if tick < expiry {
                 let input = Input {
                     sequence: tick,
-                    x: if tick <= scenario.movement_ticks {
-                        1.0
+                    x: if cycle_tick <= scenario.movement_ticks {
+                        if cycle_index % 2 == 0 {
+                            1.0
+                        } else {
+                            -1.0
+                        }
                     } else {
                         0.0
                     },
@@ -698,6 +781,7 @@ fn run_owned_inner(
             (host.tick_once().unwrap(), None)
         };
         let host_completed = origin.map(|origin| origin.elapsed());
+        assert_eq!(tr.tick, tick);
         if let Some(start) = start {
             timings.push(start.elapsed().as_micros() as u64);
         }
@@ -743,6 +827,7 @@ fn run_owned_inner(
                     tick_bytes += triplet.len();
                     tick_delivered += 1;
                     peer.sent_deliveries += 1;
+                    peer.cycle_deliveries += 1;
                     peer.consecutive_deferrals = 0;
                     peer.down.offer(now, triplet);
                 }
@@ -751,6 +836,9 @@ fn run_owned_inner(
                 {
                     tick_deferred += 1;
                     peer.consecutive_deferrals += 1;
+                    cycle_report.max_consecutive_deferrals = cycle_report
+                        .max_consecutive_deferrals
+                        .max(peer.consecutive_deferrals);
                     report.max_consecutive_deferrals = report
                         .max_consecutive_deferrals
                         .max(peer.consecutive_deferrals);
@@ -793,6 +881,7 @@ fn run_owned_inner(
                         if let Some(reset) = peer.baseline_reset_tick.take() {
                             assert!(snapshot.baseline.is_none());
                             report.baseline_recovered += 1;
+                            cycle_report.baseline_recovered += 1;
                             report.max_baseline_recovery_ticks =
                                 report.max_baseline_recovery_ticks.max(tick - reset);
                         }
@@ -804,6 +893,7 @@ fn run_owned_inner(
                                 peer.reconnect_generation.take()
                             );
                             report.reconnect_ready += 1;
+                            cycle_report.reconnect_ready += 1;
                             report.max_reconnect_ticks =
                                 report.max_reconnect_ticks.max(tick - reconnect);
                         }
@@ -847,14 +937,54 @@ fn run_owned_inner(
         );
         assert_eq!(tick_delivered, tr.sent);
         assert_eq!(tick_deferred, tr.budget_deferred + tr.keyframe_deferred);
-        if tick == settle_end {
-            report.converged_clients = peers
+        cycle_report.deliveries += tr.sent as u64;
+        cycle_report.aggregate_deferrals += tr.budget_deferred as u64;
+        cycle_report.keyframe_deferrals += tr.keyframe_deferred as u64;
+        if cycle_tick == settle_end {
+            cycle_report.converged_clients = peers
                 .iter()
                 .filter(|p| {
                     p.predictor.position(&p.view)
                         == Some(host.world().entities()[&p.entity].position)
                 })
                 .count();
+            report.converged_clients += cycle_report.converged_clients;
+        }
+        if cycles > 1 && cycle_tick == cycle_ticks {
+            cycle_report.end_tick = tick;
+            cycle_report.min_client_deliveries =
+                peers.iter().map(|p| p.cycle_deliveries).min().unwrap();
+            cycle_report.max_client_deliveries =
+                peers.iter().map(|p| p.cycle_deliveries).max().unwrap();
+            cycle_report.expired_clients = peers
+                .iter()
+                .filter(|p| {
+                    p.predictor.position(&p.view).is_none()
+                        && p.predictor.pending_count() == 0
+                        && host.world().ownership(p.entity).unwrap().owner.is_none()
+                })
+                .count();
+            assert_eq!(cycle_report.converged_clients, scenario.players);
+            assert_eq!(cycle_report.expired_clients, scenario.players);
+            assert_eq!(cycle_report.baseline_recovered, scenario.players);
+            assert_eq!(cycle_report.reconnect_ready, scenario.players);
+            assert!(cycle_report.min_client_deliveries > 0);
+            assert_eq!(
+                cycle_report.deliveries,
+                peers.iter().map(|p| p.cycle_deliveries).sum::<u64>()
+            );
+            assert_eq!(
+                cycle_report.deliveries
+                    + cycle_report.aggregate_deferrals
+                    + cycle_report.keyframe_deferrals,
+                scenario.players as u64 * (cycle_ticks - 3)
+            );
+            report
+                .retained_cycles
+                .push(std::mem::take(&mut cycle_report));
+            for peer in &mut peers {
+                peer.cycle_deliveries = 0;
+            }
         }
         if let (Some(origin), Some(started)) = (origin, loop_start) {
             let completed = origin.elapsed();

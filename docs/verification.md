@@ -390,6 +390,56 @@ Every report preserves the prior 150,000-byte aggregate and 102,696-byte keyfram
 
 Final local verification: format, 351 Rust tests (0 failed/skipped), warning-denied Clippy, all-target check, release workspace build, 215 strict Node tests (0 failed/skipped), 54 native smoke commands and 25 Node smoke commands passed. The previous exact source head `b6d4dbf215e48ead1cdc7d6680abe7a017f890a3` has eight green native/Node Linux/Windows jobs ([PR 46574697843](https://github.com/Xivonaut/flaremp/actions/runs/46574697843), [push 46574691894](https://github.com/Xivonaut/flaremp/actions/runs/46574691894)) and six valid native artifacts per run. Final documentation head still requires its own CI.
 
+ADR-149 exact-head acceptance: `7f57814a9dffc17b0ab4f8f19eaeeb22d22a102d` passed [PR 46580373481](https://github.com/Xivonaut/flaremp/actions/runs/46580373481) and [push 46580365025](https://github.com/Xivonaut/flaremp/actions/runs/46580365025), eight green jobs and six expected non-expired nonzero native artifacts with SHA-256 metadata per run. PR #8 merged cleanly with unchanged head/base at `8eb6749873a9410000cf69ebf36518399a562039`. Finite diagnosis accepted; no sustainable performance or memory claim.
+
+### ADR-150 retained-world recovery precursor (in progress)
+
+New three-cycle deterministic two-client test in both layouts, one-cycle parity, cumulative recovery/expiry/convergence and active opportunities. Local final format, 352 Rust tests (0 failed/skipped), Clippy, all-target check and release example build pass. Six invalid retained CLI combinations rejected (no layout, non-budgeted recovery, 0/13, duplicate retained and retained+repeat). Final local 128/10,000 retained two-cycle runs (514 ticks/layout) have exact independent unpaced report parity; the one-cycle unpaced output is byte-for-byte identical to the ADR-149 report in both layouts. The same 128 clients complete 256 client-cycle recoveries, reconnects, convergences and expiries; no overflow/backpressure. Dense host offered 39,648 deliveries and 21,554 aggregate/3,822 keyframe deferrals; every peer received 305–348 deliveries over the two cycles (longest consecutive deferral 15), caps 121,096/102,696 bytes. Distributed 65,024 deliveries, no deferrals, 508/client, caps 50,562/38,786 bytes. Total logical downstream offered bytes 10,758,072/44,678,881; virtual accepted-view P99 133.333/200.000 ms. No physical wire claim.
+
+| Layout | Host P50/P95/P99/max ms | Loop P50/P95/P99/max ms | Misses | Worst excess ms | Sampled RSS max KiB |
+|---|---:|---:|---:|---:|---:|
+| Distributed | 0.977/2.214/9.545/52.826 | 1.337/2.724/23.171/64.167 | 3 | 31.703 | 6,796 |
+| Coincident | 4.526/7.640/16.314/46.332 | 5.477/9.467/20.559/75.639 | 2 | 43.164 | 84,228 |
+
+18 valid RSS samples/layout, zero unavailable; distributed first/last 1,688/6,796 KiB, first closed window 1,688–6,544 and partial final window 6,544–6,796 KiB; dense 1,972/83,712 KiB, first closed window 1,972–84,228 and partial final window 72,220–83,712 KiB. Worst distributed tick 375: host 52.826 ms (commands/sim/index/replication 1.492/0.124/27.231/23.858 ms), 128 enqueues, 19,637 payload bytes, zero keyframes/deferrals. Worst dense tick 265: host 46.332 ms (13.085/0.075/6.496/26.607 ms), pre-host 24.280 ms, 99 enqueues/29 aggregate deferrals, 109,296 payload bytes, no keyframes. All misses attributed host, not a causal explanation. Initial two-cycle runs before the final rollover tick/entity-count assertions also passed parity: host P99 5.402/10.548 ms, loop P99 11.427/15.065 ms, 0/1 misses (dense tick 474, excess 36.797 ms). These short shared-host samples vary, including misses in both layouts; not a sustained acceptance. Next: longer retained runs with exact parity, per-cycle fairness/expiry/convergence and bounded window evidence, investigate measured tails without claiming a speculative speedup.
+
+### ADR-150 twelve-cycle retained-world evidence (2026-12-01)
+
+Original synthetic 128-player/10,000-entity fixture, Rust 1.85.1 release, shared Linux x86_64, 9 logical processors available, CPU model unavailable. Two isolated sequential processes: `owned_impairment_profile 128 10000 180 1024 --paced-budgeted-recovery --layout distributed|clustered --retained 12 --memory` (one literal layout per process); independent unpaced `--budgeted-recovery --layout ... --retained 12` reports match exactly, including all new per-cycle records. Each world persists for 3,084 ticks, 6,168 ticks combined. Every cycle asserts monotonic world tick, preserved session at reconnect, increasing connection and lease generation, all 128 baseline/reconnect recoveries, convergence and expiry, complete delivery/deferral accounting and no overflow or backpressure. All prior logical byte/record conservation assertions pass. The one-cycle path carries an empty new cycle list; excluding this additive field its prior report is unchanged.
+
+| Dense cycle | End tick | Host deliveries | Aggregate deferrals | Keyframe deferrals | Enqueues/client min–max | Longest deferral streak |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 | 257 | 18383 | 11765 | 2364 | 141–175 | 15 |
+| 2 | 514 | 21265 | 9789 | 1458 | 164–177 | 15 |
+| 3 | 771 | 20979 | 10307 | 1226 | 162–176 | 15 |
+| 4 | 1028 | 20892 | 10496 | 1124 | 162–179 | 15 |
+| 5 | 1285 | 20684 | 10520 | 1308 | 160–172 | 15 |
+| 6 | 1542 | 20789 | 10385 | 1338 | 160–176 | 15 |
+| 7 | 1799 | 21029 | 10271 | 1212 | 162–178 | 15 |
+| 8 | 2056 | 20813 | 10525 | 1174 | 161–177 | 15 |
+| 9 | 2313 | 21269 | 10069 | 1174 | 165–178 | 15 |
+| 10 | 2570 | 20785 | 10468 | 1259 | 161–177 | 15 |
+| 11 | 2827 | 20962 | 10253 | 1297 | 162–179 | 15 |
+| 12 | 3084 | 21645 | 9678 | 1189 | 167–184 | 15 |
+
+Distributed: each of the twelve cycles has 32,512 deliveries, 254/client, zero deferrals and 128/128 completion for each recovery, convergence and expiry. Dense all 12 cycles likewise have 128/128 completion; no peer starved and the longest deferral streak is 15. Aggregate/keyframe peak bytes 50,562/38,786 distributed and 121,268/102,696 dense under 150,000/102,696 caps. Total logical downstream offered bytes 63,386,882/268,929,398 (about 0.617/2.616 decimal MB per simulated second, not physical throughput); accepted-view virtual latency P50/P95/P99/max 0/66.667/133.333/133.334 ms distributed and 0/133.333/200.000/266.667 ms dense. Maximum baseline recovery/reconnect delays 20/8 and 35/29 ticks; 1,536 client-cycle completions of each event per layout.
+
+| Layout | Host P50/P95/P99/max ms | Loop P50/P95/P99/max ms | Misses | Worst excess ms | Replication subphase P99 ms (rel/stage/select/frame/enqueue/residual) |
+|---|---:|---:|---:|---:|---|
+| Distributed | 1.002/1.520/3.112/16.520 | 1.378/2.138/4.527/21.536 | 0 | 0 | 0.452/0.178/0.100/0.089/0.254/0.141 |
+| Coincident | 5.722/8.659/11.315/38.038 | 6.332/9.547/12.247/40.279 | 3 | 7.075 | 2.159/2.395/1.840/0.524/1.459/0.128 |
+
+Elapsed 102.768/102.889 s. All three dense misses are attributed to the largest top-level host elapsed contribution. Worst global tick 2026 (cycle 8, local tick 227): lag/pre/host/post 0.129/0.368/38.038/1.872 ms; commands/sim/index/replication 0.497/0.019/9.389/28.122 ms; replication subphases 3.040/14.845/5.512/0.375/3.014/1.333 ms. All 128 deliveries, no deferrals or keyframes, actual payload 16,512 bytes. Remaining two misses counted but individual details not retained. These are elapsed wall-clock measurements; no causal CPU diagnosis or proven optimization. Historical distributed/dense misses remain documented above.
+
+| RSS layout | Successful/unavailable | First/last sample KiB | Overall min/max KiB | First window min/max | Last closed window min/max | Partial final window min/max |
+|---|---:|---:|---:|---:|---:|---:|
+| Distributed | 103/0 | 1,992/9,188 | 1,992/9,188 | 1,992/6,544 | 9,040/9,152 | 9,164/9,188 |
+| Coincident | 103/0 | 1,856/84,804 | 1,856/85,048 | 1,856/84,220 | 84,704/84,780 | 84,784/84,804 |
+
+Window 0 and last closed window 9 have ten samples, final window 10 three. Process RSS includes allocator retention and sample vectors, which grow with the (bounded) tick count; these data neither prove a leak nor stable memory. Both numerical P99 targets pass for these short isolated runs, but a sustained dedicated-hardware 30 Hz/72-hour gate remains open. Next increment: fixed-memory timing/latency histogram and bounded per-cycle summaries for longer retained-world observations without retaining each individual sample.
+
+Final local verification: 353 Rust tests, 215 strict Node tests (zero failures/skips), format, warning-denied Clippy, all-target check, release builds, 56 native and 25 Node smoke commands passed. One-cycle full report fields match the recorded ADR-149 references exactly in both layouts after excluding only the new empty cycle-list field. The initial ADR-150 head `79977456def4b6eded1dfac83ce5bca8010c6e61` has eight green jobs and six valid native artifacts per run ([PR 46581831890](https://github.com/Xivonaut/flaremp/actions/runs/46581831890), [push 46581827347](https://github.com/Xivonaut/flaremp/actions/runs/46581827347)); new exact-head CI remains required.
+
 ## CI diagnosis and acceptance
 
 On 2026-12-01, exact head `6cd2e5540616fca890bd692adeee7c38f7ee000d` (push 46542444540 / PR 46542453716) reached actual runner steps on both platforms. Both independent Node fixture jobs passed. The Linux and Windows native jobs reached the warning-denied Clippy step after their workspace tests and failed on the same `clippy::assertions_on_constants` diagnostic (Rust stable 1.100.1, `crates/flare-server/src/soak.rs:904`). Replace the runtime constant platform assertion in the existing sampler test with compile-time platform selection: Linux must start and finish the sampler; other platforms must return unsupported. No lint suppression, CI weakening or platform feature change. Recheck the new exact head and artifacts before merge.

@@ -1754,3 +1754,14 @@ Same original fixture, now 12 cycles in each isolated process (6,168 total paced
 
 Dense cycle P99 ranges for relevance/staging/selection/frame/enqueue/residual: 2.044–2.627 / 2.677–4.979 / 1.645–2.639 / 0.527–0.934 / 1.407–2.576 / 0.116–0.696 ms. Independent percentiles are not additive. Worst observed deadline excess 33.225 ms (cycle 11 tick 184, host 45.087 ms, replication 41.100 ms). Cycle 5 tick 62 instead has commands 17.665 ms versus replication 10.776 ms. No single causal hotspot or benefit of a candidate optimization has been established. Keep actual misses in the record and proceed toward bounded retained-world measurements rather than asserting stable P99 or 30 Hz. RSS windows and full per-cycle P50/P95/P99/max evidence in [verification](verification.md).
 
+### ADR-150 twelve-cycle retained-world observations (2026-12-01)
+
+Two isolated, sequential 128/10,000 retained-world processes, 3,084 ticks each, each with a separate exact unpaced reference. One world/peer set per process; all twelve cycles preserve identities, lease/connection generation monotonicity and deterministic report parity, with 1,536 successful client-cycle baseline recoveries, reconnects, convergences and expiries per layout. No overflow or host backpressure; all per-tick caps and per-cycle fairness pass.
+
+| Layout | Host P99 ms | Loop P99 ms | Misses / ticks | Sampled RSS max KiB | Logical downstream bytes | Virtual view P99 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Distributed | 3.112 | 4.527 | 0 / 3,084 | 9,188 | 63,386,882 | 133.333 |
+| Coincident | 11.315 | 12.247 | 3 / 3,084 | 85,048 | 268,929,398 | 200.000 |
+
+Dense longest deferral streak 15; per-cycle min/max enqueues range from 141 to 184. Worst dense global tick 2026: 7.075 ms deadline excess, 38.038 ms host, inclusive replication 28.122 ms (staging 14.845 ms); all 128 deliveries, 16,512 payload bytes, no keyframe/aggregate deferrals. No causal inference or speculative optimization. Sample vectors grow with bounded tick count; RSS includes setup and retained allocator state. Exact P50/P95/P99/max, per-cycle fairness, RSS windows and prior misses in [verification](verification.md). These are finite shared-host measurements, not sustained timing/72-hour or production-network acceptance.
+
