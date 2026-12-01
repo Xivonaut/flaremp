@@ -1424,6 +1424,28 @@ test('hero camera follows native scroll, coalesces frames, clamps and resets on 
   assert.match(css,/\.hero-foreground/);assert.match(css,/\.hero-stage.*position:sticky/);assert.match(css,/prefers-reduced-motion:reduce/);
 });
 
+test('licensed hero video defers loading and seeks real frames while honoring pause and data saving',()=>{
+  const code=script.slice(script.indexOf('// Licensed real footage'),script.indexOf('const dimension='));
+  const frames=[],events={},videoEvents={},classes=new Set();let paused=false,loads=0;
+  const video={dataset:{src:'./harbor-arrival.mp4'},load(){loads++},addEventListener:(name,fn)=>videoEvents[name]=fn,classList:{add:name=>classes.add(name),remove:name=>classes.delete(name)},readyState:0,duration:9.48,currentTime:0,seeking:false};
+  const hero={offsetHeight:800,getBoundingClientRect:()=>({top:0,bottom:800})};
+  const window={scrollY:0,innerHeight:800,navigator:{connection:{saveData:false}},requestAnimationFrame:fn=>frames.push(fn),addEventListener:(name,fn)=>events[name]=fn};
+  const reduceMotion={matches:false,addEventListener:(name,fn)=>events[name]=fn};
+  const motionControls=[{addEventListener:(name,fn)=>events[name]=fn}];
+  const document={querySelector:selector=>selector==='#harbor-video'?video:hero,documentElement:{classList:{contains:()=>paused}}};
+  runInNewContext(code,{window,document,reduceMotion,motionControls});
+  events.scroll();frames.shift()();assert.equal(loads,0);
+  window.scrollY=200;events.scroll();frames.shift()();assert.equal(loads,1);assert.equal(video.src,'./harbor-arrival.mp4');assert.equal(video.muted,true);
+  video.readyState=2;videoEvents.loadedmetadata();videoEvents.loadeddata();frames.shift()();assert.ok(video.currentTime>4&&video.currentTime<4.4);assert.ok(classes.has('is-ready'));
+  const before=video.currentTime;video.seeking=true;window.scrollY=300;events.scroll();frames.shift()();assert.equal(video.currentTime,before);
+  video.seeking=false;videoEvents.seeked();frames.shift()();assert.ok(video.currentTime>6);const latest=video.currentTime;
+  paused=true;window.scrollY=400;events.click();frames.shift()();assert.equal(video.currentTime,latest);
+  paused=false;window.navigator.connection.saveData=true;events.scroll();frames.shift()();assert.equal(video.currentTime,latest);
+  videoEvents.error();assert.ok(!classes.has('is-ready'));
+  assert.match(showcaseHtml,/<video id="harbor-video"[^>]+data-src="\.\/harbor-arrival\.mp4"[^>]+muted playsinline preload="none"/);
+  assert.doesNotMatch(code,/\.play\(/);
+});
+
 test('cinematic chapter transitions progressively enhance native scroll and honor motion controls',()=>{
   assert.match(html,/chapter-portal chapter-network/);assert.match(html,/chapter-portal chapter-build/);
   assert.match(css,/@supports\(animation-timeline:view\(\)\)/);
@@ -1482,7 +1504,7 @@ test('cinematic reader controls select a static chapter stack independently',()=
 
 test('original harbor assets preserve exact image bytes and stay self-contained offline',()=>{
   const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));
-  const allowed=[harbor,...['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp'].map(name=>readFileSync(new URL('./'+name,import.meta.url)))];
+  const allowed=[harbor,...['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp','harbor-poster.webp'].map(name=>readFileSync(new URL('./'+name,import.meta.url)))];
   assert.equal(harbor.toString('ascii', 8, 12), 'WEBP');
   for (const page of [html, showcaseHtml]) {
     const preview = makePreview({html:page, css:{'site.css':css,'technology.css':technologyCss,'evidence.css':evidenceCss,'archive.css':archiveCss}, script, snapshot});
@@ -1492,7 +1514,7 @@ test('original harbor assets preserve exact image bytes and stay self-contained 
     assert.ok(!preview.includes('./harbor-clear.webp'));
     assert.ok(!preview.includes('./ferry-cutout.webp'));
     assert.ok(!preview.includes('./flare-bay-harbor.webp'));
-    assert.ok(page.includes('Flare Bay · Concept artwork'));
+    assert.ok(page.includes('Flare Bay · Concept artwork')||page.includes('Footage: Mahmoud Bennett / Pexels'));
   }
   assert.ok(css.includes('.pause-motion .harbor-view { transform: none; }'));
 });

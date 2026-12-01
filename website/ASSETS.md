@@ -1,11 +1,39 @@
 # Original FLAREMP visual assets
 
-This website uses the project's original generated harbor artwork and original
-code-native SVG illustrations. No game files, screenshots, maps, character
+This website combines the project's original generated harbor artwork,
+original code-native SVG illustrations and licensed live-action hero footage.
+No game files, screenshots, maps, character
 designs, fonts, game logos or third-party game assets are imported. The public
 presentation does not use game/publisher trademarks or claim authorization or
 an official affiliation. This is a provenance record, not legal clearance or a
 guarantee that no rights claim can ever be made.
+
+## Licensed real hero video, 2026-12-01
+
+The user explicitly approved free licensed footage in place of the fictional
+harbor motif. No paid generation service was used and no generation was started.
+
+- Author: Mahmoud Bennett.
+- Title: An Aerial Footage of a Speedboat on the Sea.
+- Source page: https://www.pexels.com/video/an-aerial-footage-of-a-speedboat-on-the-sea-6348289/
+- Download: https://videos.pexels.com/video-files/6348289/6348289-hd_1920_1080_30fps.mp4
+- License: Pexels License, checked 2026-12-01 at https://www.pexels.com/legal-pages/license/.
+- The source page marks this clip free; the license permits free use and
+  modification, including website use. Do not imply endorsement or resell it
+  as standalone stock. The site's credit links back to the source page.
+- Source SHA256: `367184dafc05a3aaa16cb86973a3f585e32501deb12bbacc91e70e0005adfc20`.
+- Optimized file: `harbor-arrival.mp4`, 1280 × 720, H.264, 25 fps, 9.48 s,
+  2,810,641 bytes. Audio stripped; frequent keyframes and fast-start metadata
+  enable scroll-controlled frame seeking. No generated perspective or cutouts.
+- MP4 SHA256: `119fa38fe06b97c91dba85f7fe70f4964b7f89c838fde284fda4b59884bc81f6`.
+- `harbor-poster.webp` is its matching first frame. SHA256:
+  `b7a0c0560ca40801297a878f6fb32bdfa16bf2267435bb44606380ebdb9f89e2`.
+- The video is fetched from the same origin only after scrolling, and is
+  suppressed for reduced-motion and data-saving preferences. Errors retain
+  the poster. Pause controls freeze the current frame. The hero remains one
+  screen tall without scroll interception or an extra pinned stage.
+- Live-action maritime background only: not game footage or an affiliation
+  with the vessel's operator. No game/publisher references or assets are used.
 
 ## Existing source
 

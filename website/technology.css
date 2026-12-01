@@ -508,3 +508,12 @@ body :is(#main, #page-top, .motion-dock) button.control.control#motion-toggle-mo
   .showcase #cinematic-hero h1.brand-wordmark { height: 58px; margin-block: 8px; }
 }
 
+/* Licensed live-action arrival. Its matching first frame stays visible until ready. */
+.showcase .harbor-departure { background-image: url("./harbor-poster.webp"); background-position: 52% 50%; }
+.harbor-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 52% 50%; opacity: 0; transition: opacity .2s ease; pointer-events: none; }
+.harbor-video.is-ready { opacity: 1; }
+.showcase #cinematic-hero .harbor-credit a { text-decoration: underline; text-underline-offset: 3px; }
+.pause-motion .harbor-video { transition: none; }
+@media (prefers-reduced-motion: reduce) { .harbor-video { display: none; transition: none; } }
+@media (max-width: 700px) { .showcase .harbor-departure, .harbor-video { background-position: 50% 50%; object-position: 50% 50%; } }
+

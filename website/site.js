@@ -59,6 +59,35 @@ if(stage&&hero&&typeof window.requestAnimationFrame==='function'){
   window.addEventListener('scroll',scheduleHero,{passive:true});window.addEventListener('resize',resizeHero,{passive:true});
   for(const button of motionControls)button.addEventListener('click',scheduleHero);reduceMotion.addEventListener('change',resizeHero);resizeHero();
 }
+// Licensed real footage: scroll selects actual video frames, never a translated cutout.
+const harborVideo=document.querySelector('#harbor-video');
+if(harborVideo&&typeof harborVideo.load==='function'){
+  let videoFrame=false,videoRequested=false;
+  const heroElement=document.querySelector('#cinematic-hero');
+  const videoPaused=()=>reduceMotion.matches||document.documentElement.classList.contains('pause-motion');
+  const seekHeroVideo=()=>{
+    videoFrame=false;
+    if(videoPaused()||window.navigator?.connection?.saveData)return;
+    const rect=heroElement.getBoundingClientRect();
+    if(rect.bottom<=0||rect.top>=window.innerHeight)return;
+    const progress=Math.max(0,Math.min(1,window.scrollY/Math.max(heroElement.offsetHeight*.55,1)));
+    if(progress<=0&&!videoRequested)return;
+    if(!videoRequested){videoRequested=true;harborVideo.muted=true;harborVideo.preload='auto';harborVideo.src=harborVideo.dataset.src;harborVideo.load();}
+    if(harborVideo.readyState<1||!Number.isFinite(harborVideo.duration)||harborVideo.seeking)return;
+    const target=Math.min(Math.max(0,harborVideo.duration-.05),progress*harborVideo.duration);
+    if(Math.abs(harborVideo.currentTime-target)>1/30)harborVideo.currentTime=target;
+  };
+  const scheduleHeroVideo=()=>{if(!videoFrame){videoFrame=true;window.requestAnimationFrame(seekHeroVideo)}};
+  harborVideo.muted=true;
+  harborVideo.addEventListener('loadedmetadata',scheduleHeroVideo);
+  harborVideo.addEventListener('loadeddata',()=>{harborVideo.classList.add('is-ready');scheduleHeroVideo()});
+  harborVideo.addEventListener('seeked',scheduleHeroVideo);
+  harborVideo.addEventListener('error',()=>{harborVideo.classList.remove('is-ready')});
+  window.addEventListener('scroll',scheduleHeroVideo,{passive:true});
+  window.addEventListener('resize',scheduleHeroVideo,{passive:true});
+  for(const button of motionControls)button.addEventListener('click',scheduleHeroVideo);
+  reduceMotion.addEventListener('change',scheduleHeroVideo);
+}
 const dimension=document.querySelector('#dimension-demo');
 // Browser-local architecture walkthrough; it sends no input and reads no server state.
 const tickJourney=document.querySelector('#tick-journey');
