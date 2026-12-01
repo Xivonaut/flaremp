@@ -16,6 +16,9 @@ import urllib.request
 PUBLIC_EXTENSIONS = {'.html', '.css', '.js', '.json', '.webp', '.png', '.jpg',
                      '.jpeg', '.svg', '.ico', '.woff', '.woff2', '.txt', '.xml', '.mp4'}
 REQUIRED = {'index.html', 'development.html', 'site.js', 'site.css',
+            'showcase.js', 'showcase.css', 'status-summary.js',
+            'flaremp-logo.webp', 'urban-street-v2.webp', 'urban-aerial-v2.webp',
+            'urban-plaza-v2.webp', 'urban-creator-v2.webp',
             'evidence.css', 'technology.css', 'archive.css', 'status.json',
             'flare-bay-harbor.webp', 'favicon.svg', 'robots.txt', 'sitemap.xml',
             'harbor-clear.webp', 'ferry-cutout.webp', 'harbor-arrival.mp4', 'harbor-poster.webp',
@@ -93,10 +96,22 @@ def health(config, revision):
         manifest = json.load(response)
         if manifest['commit'] != revision:
             raise RuntimeError('Webserver is serving a different release')
-    for path in ('/', '/site.js', '/site.css', '/status.json', '/flare-bay-harbor.webp'):
+    # Retained releases may predate the public/archival entrypoint split.
+    # Inspect the served entrypoint so an explicit rollback can verify that release.
+    with opener.open(base + '/', timeout=8) as response:
+        entrypoint = response.read(256 * 1024)
+        if response.status != 200 or not entrypoint:
+            raise RuntimeError('HTTP health check failed for /')
+    paths = ['/development.html', '/site.js', '/site.css', '/status.json',
+             '/flare-bay-harbor.webp']
+    if b'./showcase.js' in entrypoint or b'./showcase.css' in entrypoint:
+        paths.extend(['/showcase.js', '/showcase.css', '/status-summary.js',
+                      '/urban-street-v2.webp'])
+    for path in paths:
         with opener.open(base + path, timeout=8) as response:
             if response.status != 200 or not response.read(64):
                 raise RuntimeError(f'HTTP health check failed for {path}')
+
 
 
 def deploy(config, rollback=False, resume=False):
@@ -164,7 +179,8 @@ def deploy(config, rollback=False, resume=False):
             if not REQUIRED.issubset({p.name for p in source.iterdir() if p.is_file()}):
                 raise RuntimeError('Required website files are missing')
             json.loads((source / 'status.json').read_text())
-            command([config.get('node', '/usr/bin/node'), '--check', 'site.js'], source, env)
+            for script in ('site.js', 'showcase.js', 'status-summary.js'):
+                command([config.get('node', '/usr/bin/node'), '--check', script], source, env)
             tests = command([config.get('node', '/usr/bin/node'), '--test', 'check.mjs'],
                             source, env, timeout=120)
             print(tests[-2500:], flush=True)

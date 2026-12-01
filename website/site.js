@@ -1638,13 +1638,6 @@ function observedCiMatrix(data){
   return m;
 }
 // The merged foundation proof is distinct from the evolving draft's CI.
-function observedFoundationGate(data){
-  const g=data.foundationGate;
-  if(!g||g.milestone!=='M01'||g.sourceCommit!=='063b241e9c192d16085a0358258b612e9b2e6a75'||g.mergeCommit!=='fca7b59e1706a9db755f20c48812a6aea6a28acb'||g.pr!==1||g.merged!==true||!Array.isArray(g.runs)||g.runs.length!==2)return null;
-  const names=['flare-sim','flare-server-local','flare-client-fixture'].flatMap(x=>['linux','windows'].map(os=>x+'-'+os+'-x86_64'));
-  if(!g.runs.every((r,i)=>r?.kind===['pull_request','push'][i]&&r.runId===['46542814281','46542807800'][i]&&Array.isArray(r.jobs)&&r.jobs.length===4&&new Set(r.jobs.map(j=>j?.id)).size===4&&new Set(r.jobs.map(j=>j?.suite+'/'+j?.os)).size===4&&r.jobs.every(j=>j?.status==='completed'&&j.conclusion==='success'&&['native','node'].includes(j.suite)&&['linux','windows'].includes(j.os)&&/^\d+$/.test(j.id)&&j.stepsReturned>0)&&Array.isArray(r.artifacts)&&r.artifacts.length===6&&new Set(r.artifacts.map(a=>a?.id)).size===6&&new Set(r.artifacts.map(a=>a?.name)).size===6&&r.artifacts.every(a=>a&&names.includes(a.name)&&a.expired===false&&/^\d+$/.test(a.id)&&Number.isSafeInteger(a.bytes)&&a.bytes>0&&/^sha256:[a-f0-9]{64}$/.test(a.digest))))return null;
-  return g;
-}
 function foundationGatePanel(data){
   const g=observedFoundationGate(data);if(!g||!data.milestones.some(x=>x.id==='M01'&&x.status==='verified'))return null;
   const p=el('section',undefined,'benchmark foundation-gate');p.append(el('span','Verified · M01 foundation only','badge'),el('h4','Foundation accepted. Release gates remain.'),el('p','Merged PR #1: both exact-head CI runs passed all four lanes. Each lists six non-expired private native fixture artifacts with digest metadata. No binaries were independently rehashed by the website.'));
@@ -1935,21 +1928,7 @@ async function loadStatusSnapshot(){
 }
 // The showcase never constructs the engineering evidence directory or panels.
 // Its compact date is an observation, not a feature or release confirmation.
-function validCoreObservation(observation) {
-  return observation && /^[a-f0-9]{40}$/.test(observation.sourceCommit) &&
-    /^[a-f0-9]{40}$/.test(observation.roadmapBlob) &&
-    /^\d+$/.test(observation.runId) && Number.isFinite(Date.parse(observation.observedAt));
-}
-function renderShowcaseStatus(data){
-  const target=document.querySelector('#showcase-status');if(!target)return;
-  if(!/^[a-f0-9]{40}$/.test(data?.coreCommit||'')||!Array.isArray(data?.milestones)||!Number.isFinite(Date.parse(data.updated)))return;
-  const observation = data.latestCoreObservation;
-  const observedAt = validCoreObservation(observation) &&
-    Date.parse(observation.observedAt) >= Date.parse(data.updated) ? observation.observedAt : data.updated;
-  const observed=new Date(observedAt).toISOString().slice(0,10);
-  const foundation=observedFoundationGate(data)&&data.milestones.some(x=>x.id==='M01'&&x.status==='verified');
-  target.textContent='Private development · '+(foundation?'foundation verified · ':'')+'status observed '+observed+' · release not available.';
-}
+function renderShowcaseStatus(data){const target=document.querySelector('#showcase-status');if(!target)return;const text=showcaseStatusText(data);if(text)target.textContent=text;}
 function appendCoreObservation(target, observation) {
   if (!validCoreObservation(observation)) return;
   const section = el('section', undefined, 'notice core-observation');

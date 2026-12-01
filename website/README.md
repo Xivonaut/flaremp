@@ -1,5 +1,40 @@
 # FLAREMP Web Experience (private prototype)
 
+## Current architecture · 2026-12-01
+
+The public FLAREMP experience now has six chapters: Signal hero, Community,
+Creator blueprint, one five-topic feature stage, Development access and FAQ.
+`index.html` loads only `showcase.css`, `status-summary.js` and `showcase.js`.
+Every example changes registered geometry or actual visible module/member
+content, including while paused. `development.html` keeps the detailed archive,
+its existing styles and `site.js`, with the same small `status-summary.js`
+dependency. The shared summary derives its foundation/date statement from the
+unchanged saved `status.json` rules. No feature interaction contacts a game,
+executes a plugin or queries a live service.
+
+The original wordmark, favicon, accepted `urban-*-v2.webp` art and licensed MP4s
+are retained. Native links, fragment history, no-JS examples, finite media,
+Save Data, reduced motion and a single motion control remain available.
+See `docs/web/flaremp-layout-implementation.md` for the state contracts and
+verification, and `docs/web/flaremp-layout-plan.md` for the approved direction.
+
+Production uses the existing checked automatic deployment from `main` through
+`ops/flaremp-web/deploy.py`: validate a complete immutable release, then switch
+atomically. New public entrypoints are required and syntax/HTTP checked;
+retained legacy releases remain valid rollback targets. A website commit does
+not change the core or grant public client/server/SDK access.
+
+Local validation: `node --test website/check.mjs`. Private standalone reviews:
+`node website/make-preview.mjs /path/to/new.html`, adding `--development` for the
+archive. Both variants embed the exact saved status, matching stills, original
+art and their own scripts/styles. Public alternate SVG states keep working
+without network requests. Do not commit or publish these private previews.
+
+The following sections are chronological historical records. Statements about
+shared entrypoints, earlier assets, missing deployment or previous review
+results describe those older snapshots, not the current architecture.
+
+
 ## Open-world art direction, 2026-12-01
 
 The photographic Mediterranean town pass was rejected as too far from the

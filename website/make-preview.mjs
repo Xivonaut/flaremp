@@ -3,7 +3,7 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
-const styles=['site.css','evidence.css','technology.css','archive.css'];
+const styles=['site.css','evidence.css','technology.css','archive.css','showcase.css'];
 
 function replaceOnce(source,needle,replacement){
   const first=source.indexOf(needle);
@@ -13,16 +13,21 @@ function replaceOnce(source,needle,replacement){
 
 // Bundle only the tracked, original presentation and saved development snapshot.
 // Reject raw-text closing tags; JSON is inert and escaped for the HTML parser.
-export function makePreview({html,css,script,snapshot}){
+export function makePreview({html,css,script,snapshot,showcaseScript=read('showcase.js'),summaryScript=read('status-summary.js')}){
   if(!snapshot||!Array.isArray(snapshot.milestones)||typeof snapshot.updated!=='string'||!Number.isFinite(Date.parse(snapshot.updated))||!(/^[a-f0-9]{40}$/).test(snapshot.coreCommit||''))throw Error('Invalid saved snapshot');
   if(typeof script!=='string'||/<\/script/i.test(script))throw Error('Unsafe inline script template');
   let result=html;
-  for(const name of styles){const link='<link rel="stylesheet" href="./'+name+'">';if(name==='archive.css'&&!result.includes(link))continue;const content=css[name];if(typeof content!=='string'||/<\/style/i.test(content))throw Error('Unsafe inline style template: '+name);result=replaceOnce(result,link,'<style>\n'+content+'\n</style>');}
+  const publicExperience=html.includes('src="./showcase.js"');
+  let mainScript=publicExperience?showcaseScript:script;
+  for(const name of (publicExperience?['showcase.css']:['site.css','evidence.css','technology.css'])){if(!html.includes('<link rel="stylesheet" href="./'+name+'">'))throw Error('Unexpected preview template: '+name);}
+  if(typeof mainScript!=='string'||/<\/script/i.test(mainScript)||typeof summaryScript!=='string'||/<\/script/i.test(summaryScript))throw Error('Unsafe inline script template');
+  for(const name of styles){const link='<link rel="stylesheet" href="./'+name+'">';if(!result.includes(link))continue;const content=css[name]??read(name);if(typeof content!=='string'||/<\/style/i.test(content))throw Error('Unsafe inline style template: '+name);result=replaceOnce(result,link,'<style>\n'+content+'\n</style>');}
   const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));
-  result = replaceOnce(result, 'url("./flare-bay-harbor.webp")', 'url("data:image/webp;base64,' + harbor.toString('base64') + '")');
+  if(result.includes('url("./flare-bay-harbor.webp")'))result = replaceOnce(result, 'url("./flare-bay-harbor.webp")', 'url("data:image/webp;base64,' + harbor.toString('base64') + '")');
   for(const name of ['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp','harbor-poster.webp','waterfront-poster.webp','evening-poster.webp','urban-street-v2.webp','urban-plaza-v2.webp','urban-creator-v2.webp','realistic-servers.webp','urban-aerial-v2.webp']){
-    if(!result.includes('./'+name))continue;
+    if(!result.includes('./'+name)&&!mainScript.includes("'"+name+"'"))continue;
     const data='data:image/webp;base64,'+readFileSync(new URL('./'+name,import.meta.url)).toString('base64');
+    if(publicExperience)mainScript=mainScript.replaceAll("'"+name+"'",JSON.stringify(data));
     result=result.replaceAll('url("./'+name+'")','url("'+data+'")').replaceAll('src="./'+name+'"','src="'+data+'"').replaceAll('poster="./'+name+'"','poster="'+data+'"').replaceAll('href="./'+name+'"','href="'+data+'"');
   }
   // Portable reviews keep the matching still; the licensed MP4 stays on the website.
@@ -45,7 +50,8 @@ export function makePreview({html,css,script,snapshot}){
     result=replaceOnce(result,'<section class="build-brief" aria-labelledby="build-brief-title">','<section class="build-brief" aria-labelledby="build-brief-title">\n'+note);
     result=result.replaceAll('href="./index.html"','href="#page-top"').replaceAll('>Return to the FLAREMP experience<','>Back to top<').replaceAll('>Showcase<','>Back to top<');
   }
-  result=replaceOnce(result,'<script src="./site.js" defer></script>','<script type="application/json" id="embedded-status">'+encoded+'</script>\n<script>\n'+script+'\n</script>');
+  result=replaceOnce(result,'<script src="./status-summary.js" defer></script>','');
+  result=replaceOnce(result,'<script src="./'+(publicExperience?'showcase':'site')+'.js" defer></script>','<script type="application/json" id="embedded-status">'+encoded+'</script>\n<script>\n'+summaryScript+'\n'+mainScript+'\n</script>');
   return result;
 }
 

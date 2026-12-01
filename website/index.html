@@ -27,322 +27,91 @@
 <script type="application/ld+json">
 {"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://flaremp.net/#organization","name":"FLAREMP","url":"https://flaremp.net/","logo":"https://flaremp.net/flaremp-logo.webp","description":"Independent development project building an AI-assisted gamemode platform for creators, streamers and communities."},{"@type":"WebSite","@id":"https://flaremp.net/#website","name":"FLAREMP","alternateName":"FlareMP","url":"https://flaremp.net/","inLanguage":"en","publisher":{"@id":"https://flaremp.net/#organization"}},{"@type":"WebPage","@id":"https://flaremp.net/#webpage","url":"https://flaremp.net/","name":"FLAREMP — AI-assisted gamemodes for creators","description":"An AI-assisted gamemode platform in development for creators, streamers and communities to build their own server and custom gamemode.","isPartOf":{"@id":"https://flaremp.net/#website"},"inLanguage":"en"}]}
 </script>
-<link rel="stylesheet" href="./site.css">
-<link rel="stylesheet" href="./evidence.css">
-<link rel="stylesheet" href="./technology.css">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is FLAREMP?","acceptedAnswer":{"@type":"Answer","text":"FLAREMP is an independent AI-assisted gamemode platform in development. The aim is to help creators, streamers and communities build their own multiplayer server with a custom gamemode."}},{"@type":"Question","name":"Who is FLAREMP for?","acceptedAnswer":{"@type":"Answer","text":"Creators who want to build a new experience, streamers who want a world for their audience, and communities that want their own server and rules. Developer tooling and reusable modules are also part of the planned platform."}},{"@type":"Question","name":"What will the AI assistance do?","acceptedAnswer":{"@type":"Answer","text":"The planned AI tools will help turn a creative brief into a gamemode structure and support the creation of game systems. Creators will stay in control of their design. These AI features are product goals, not available tools today."}},{"@type":"Question","name":"Can I create or download a server today?","acceptedAnswer":{"@type":"Answer","text":"Not yet. This website presents the project and interactive browser-local concepts. Public client and server downloads, AI creation tools and server provisioning are still in development."}},{"@type":"Question","name":"Does the project include third-party game content?","acceptedAnswer":{"@type":"Answer","text":"No. FLAREMP is an independent project with original visual assets and synthetic demonstrations. No third-party game assets are distributed. Any future game integration requires a supported, authorized interface."}}]}
+</script>
+<link rel="stylesheet" href="./showcase.css">
 </head>
 <body class="showcase">
 <a class="skip-link" href="#main">Skip to content</a>
-<nav aria-label="Main navigation" id="page-top" tabindex="-1">
-<a class="brand brand-image" href="./" aria-label="FLAREMP home"><img src="./flaremp-logo.webp" width="2048" height="682" alt="FLAREMP" decoding="async"></a>
-<div class="links">
-<a href="#technology">Technology</a>
-<a href="#creators">Creators</a>
-<a href="#access">Access</a>
-<a href="./development.html#progress">Development</a>
-<button type="button" class="control motion-control" id="motion-toggle" aria-pressed="false">Pause animation</button>
-</div>
+<div class="signal-shell" id="hero-stage" data-layout="viewport">
+<nav class="site-nav" id="page-top" aria-label="Main navigation" tabindex="-1">
+<a class="brand" href="./" aria-label="FLAREMP home"><img src="./flaremp-logo.webp" width="2048" height="682" alt="FLAREMP" decoding="async"></a>
+<div class="desktop-links"><a href="#creators">Creators</a><a href="#technology">How it works</a><a href="#access">Access</a><a href="./development.html#progress">Development</a></div>
+<details class="mobile-menu"><summary>Menu</summary><div><a href="#creators">Creators</a><a href="#technology">How it works</a><a href="#access">Access</a><a href="./development.html#progress">Development</a><a href="#page-top">Back to top</a></div></details>
+<button type="button" id="motion-toggle" class="motion-control interactive-controls" aria-pressed="false">Pause motion</button>
 </nav>
-<div class="motion-dock" role="group" aria-label="Mobile page controls">
-  <button type="button" class="control" id="motion-toggle-mobile" aria-pressed="false">Pause animation</button>
-  <a href="#page-top" class="motion-top-link">Back to top</a>
+<div id="main" tabindex="-1">
+<section class="signal-hero" id="cinematic-hero" aria-labelledby="hero-title">
+<div class="hero-copy"><span class="eyebrow">A signal. A community. Your world.</span>
+<div class="hero-wordmark"><img src="./flaremp-logo.webp" width="2048" height="682" alt="FLAREMP" decoding="async"></div><span class="flare-line" aria-hidden="true"></span>
+<h1 id="hero-title">Your idea.<br><em>Your server.</em></h1>
+<p>We’re developing a multiplayer platform for creators to build game modes and run their own community servers.</p>
+<div class="hero-actions"><a class="action" href="#creators">Explore the creator concept</a><a class="text-link" href="./development.html#progress">Development status</a></div>
+<small class="hero-note">Platform in development · AI-assisted creation planned</small>
 </div>
-<main id="main">
-<div class="hero-stage" id="hero-stage" data-layout="viewport">
-<section class="hero" id="cinematic-hero">
-<div class="harbor-view harbor-departure" aria-hidden="true">
-  <video id="harbor-video" class="harbor-video" data-src="./harbor-arrival.mp4" poster="./harbor-poster.webp" muted playsinline preload="none" tabindex="-1"></video>
-</div>
-<div class="hero-copy">
-<div class="hero-eyebrow">The AI-assisted gamemode platform</div>
-<h1 class="brand-wordmark"><img src="./flaremp-logo.webp" width="2048" height="682" alt="FLAREMP" fetchpriority="high" decoding="async"></h1>
-<div class="hero-subline">Your idea.<br>Your server.</div>
-<p>An AI-assisted platform in development for creators, streamers and communities. Build your own server. Shape your own gamemode.</p>
-<div class="hero-actions"><a class="cta" href="#creators">Build your world</a><a class="hero-secondary" href="#technology">Explore the platform</a></div>
-<p class="hero-disclaimer">Platform in development · AI-assisted creation planned · no game integration yet</p>
-</div>
-<small class="harbor-credit"><a href="https://www.pexels.com/video/an-aerial-footage-of-a-speedboat-on-the-sea-6348289/" target="_blank" rel="noopener noreferrer">Footage: Mahmoud Bennett / Pexels</a></small>
-<div class="hero-scroll-cue" aria-hidden="true"><span class="scroll-mouse"><i></i></span><span>SCROLL TO EXPLORE</span></div>
-<div class="hero-chapter" aria-hidden="true"><small>THE WORLD CONCEPT</small><strong>Beyond<br><em>the horizon.</em></strong></div>
+<div class="hero-world"><img src="./urban-street-v2.webp" width="1672" height="941" alt="World concept: people, cars and port cranes on a warm coastal city street." fetchpriority="high" decoding="async"><span class="image-label">FLARE BAY / WORLD CONCEPT</span>
+<figure class="harbor-window"><div class="harbor-still"><video id="harbor-video" data-src="./harbor-arrival.mp4" poster="./harbor-poster.webp" muted playsinline preload="none" tabindex="-1" aria-hidden="true"></video></div><figcaption><span>Harbor film · scroll to explore</span><a href="https://www.pexels.com/video/an-aerial-footage-of-a-speedboat-on-the-sea-6348289/" target="_blank" rel="noopener noreferrer">Footage: Mahmoud Bennett / Pexels</a></figcaption></figure>
+</div><a class="hero-down" href="#reallife-story">01 / Meet your community</a>
 </section>
-</div>
-<section class="platform-strip" id="platform-overview" role="navigation" aria-label="Explore platform concepts" tabindex="-1">
-<a class="platform-route platform-client" href="#platform-client"><svg class="platform-glyph" viewBox="0 0 72 72" aria-hidden="true" focusable="false"><path d="M9 15h54v36H9zM29 51v8m14-8v8M21 59h30" fill="#16243b" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M15 43 35 25l7 10 7-5 9 13" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="51" cy="23" r="5" fill="#ffb9a4"/><path d="M36 34v10M31 39h10" stroke="#a9ffe7" stroke-width="2"/></svg><div class="platform-route-copy"><span class="platform-audience">FOR PLAYERS</span><strong>FLARE Client</strong><small>Explore prediction, sync and responsive presentation.</small><span class="platform-route-state">Local fixture · launcher planned</span></div><span class="platform-route-cta">Explore client</span></a>
-<a class="platform-route platform-server" href="#platform-server"><svg class="platform-glyph" viewBox="0 0 72 72" aria-hidden="true" focusable="false"><path d="M13 14h46v13H13zM13 30h46v13H13zM13 46h46v13H13z" fill="#18333e" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M20 20h6m-6 16h6m-6 16h6M40 20h12m-12 16h12m-12 16h12" stroke="#a9ffe7" stroke-width="2" stroke-linecap="round"/><circle cx="32" cy="20" r="2" fill="#ffb9a4"/><circle cx="32" cy="36" r="2" fill="#ffb9a4"/><circle cx="32" cy="52" r="2" fill="#ffb9a4"/></svg><div class="platform-route-copy"><span class="platform-audience">FOR HOSTS</span><strong>FLARE Server</strong><small>Explore single authority, world state and streaming.</small><span class="platform-route-state">Local fixture · release pending</span></div><span class="platform-route-cta">Explore server</span></a>
-<a class="platform-route platform-sdk" href="#platform-creator"><svg class="platform-glyph" viewBox="0 0 72 72" aria-hidden="true" focusable="false"><rect x="9" y="14" width="54" height="44" rx="5" fill="#29243e" stroke="currentColor" stroke-width="2"/><path d="M9 24h54M25 34l-8 7 8 7m22-14 8 7-8 7m-6-15-10 16" fill="none" stroke="#a9ffe7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="19" r="2" fill="#ffb9a4"/><circle cx="23" cy="19" r="2" fill="#ffb9a4"/></svg><div class="platform-route-copy"><span class="platform-audience">FOR CREATORS</span><strong>FLARE SDK</strong><small>Explore gamemodes, TypeScript and modular plugins.</small><span class="platform-route-state">Local data tools · runtime planned</span></div><span class="platform-route-cta">Explore SDK</span></a>
-</section>
-<section class="section" id="technology">
-<div class="kicker">The features, in everyday terms</div>
-<h2>Made for a world<br>that never <em>stands still.</em></h2>
-<p class="intro">Explore the ideas. Tap a scenario. See what changes.</p>
-<div class="technology-atlas practical-atlas visual-atlas" id="technology-atlas" role="navigation" aria-labelledby="atlas-title"><div class="atlas-head"><h3 id="atlas-title">See how it works.</h3><span>Interactive concepts · in development</span></div><div class="atlas-grid"><a class="atlas-card" href="#tech-streaming"><div class="photo-scene photo-thumb"><img src="./urban-aerial-v2.webp" width="1672" height="941" alt="Original aerial game-world concept of modern cityblocks, broad streets and a container port." loading="lazy" decoding="async"></div><strong>Nearby players</strong></a><a class="atlas-card" href="#tech-sync"><div class="photo-scene photo-thumb"><img src="./urban-street-v2.webp" width="1672" height="941" alt="Original open-world concept of a modern coastal-city street with characters, vehicles and port cranes." loading="lazy" decoding="async"></div><strong>Movement</strong></a><a class="atlas-card" href="#tech-mesh"><div class="photo-scene photo-thumb"><img src="./realistic-servers.webp" width="1672" height="941" alt="Original fictional infrastructure concept with realistic server racks and cables." loading="lazy" decoding="async"></div><strong>Connected regions</strong></a><a class="atlas-card" href="#tech-world"><div class="photo-scene photo-thumb"><img src="./urban-plaza-v2.webp" width="1672" height="941" alt="Original open-world concept of two character groups beside a modern port plaza and food truck." loading="lazy" decoding="async"></div><strong>Private events</strong></a><a class="atlas-card" href="#tech-sdk"><div class="photo-scene photo-thumb"><img src="./urban-creator-v2.webp" width="1672" height="941" alt="Imagined creator workspace with an original modern urban game-world concept on two monitors." loading="lazy" decoding="async"></div><strong>Creator tools</strong></a></div></div>
-<section class="signal-journey" aria-labelledby="signal-title">
-<h3 id="signal-title" class="signal-heading">One world. Three perspectives.</h3>
-<div class="signal-guide">
-<p class="signal-intro">One movement, explained in three simple steps. <a class="signal-skip" href="#signal-details">Go to the features</a></p>
-<div class="signal-view-controls" id="signal-view-controls" role="group" aria-label="Choose how to explore the three perspectives">
-<button type="button" class="control" data-signal-view="cinematic" aria-controls="signal-stage" aria-pressed="false"><span aria-hidden="true">◉</span> Animated view</button>
-<button type="button" class="control" data-signal-view="reading" aria-controls="signal-stage" aria-pressed="true"><span aria-hidden="true">≡</span> Simple overview</button>
-</div>
-</div>
-<div class="signal-stage" id="signal-stage" data-view="reading">
-<div class="signal-screen">
-<article class="signal-slide signal-player"><div class="signal-art practical-step"><div class="photo-scene photo-step"><img src="./urban-street-v2.webp" width="1672" height="941" alt="Original open-world concept of a modern coastal-city street with characters, vehicles and port cranes." loading="lazy" decoding="async"></div></div>
-<div class="signal-copy"><span class="signal-tag">On your screen</span><h4>You start<br><em>moving.</em></h4><span class="signal-note">Local prototype · graphical client planned</span></div>
-</article>
-<article class="signal-slide signal-stream"><div class="signal-art practical-step"><div class="photo-scene photo-step"><img src="./realistic-servers.webp" width="1672" height="941" alt="Original fictional infrastructure concept with realistic server racks and cables." loading="lazy" decoding="async"></div></div>
-<div class="signal-copy"><span class="signal-tag">On the server</span><h4>Check the<br><em>movement.</em></h4><span class="signal-note">Local prototype · production networking planned</span></div>
-</article>
-<article class="signal-slide signal-world"><div class="signal-art practical-step"><div class="photo-scene photo-step"><img src="./urban-plaza-v2.webp" width="1672" height="941" alt="Original open-world concept of two character groups beside a modern port plaza and food truck." loading="lazy" decoding="async"></div></div>
-<div class="signal-copy"><span class="signal-tag">For nearby players</span><h4>See the<br><em>same event.</em></h4><span class="signal-note">Local presentation concept · not live gameplay</span></div>
-</article>
-<div class="signal-progress" aria-hidden="true">
-<span class="signal-reel-stop"><b>01 · Client</b><i></i></span>
-<span class="signal-reel-stop"><b>02 · Streaming</b><i></i></span>
-<span class="signal-reel-stop"><b>03 · World</b><i></i></span>
-</div>
-</div>
-</div>
-</section>
-<div class="system-story" id="signal-details" tabindex="-1">
-<article class="system-panel client-panel platform-destination" id="platform-client" tabindex="-1">
-<div class="system-content"><span class="badge">Local presentation fixture · planned launcher</span><h3>Your client.<br><em>Close to the action.</em></h3><p>Responsive movement. A graphical client is planned.</p><div class="platform-next"><a href="#tech-sync">Explore synchronization</a><a href="#access">Planned download access</a><a href="#platform-overview">Platform overview</a></div></div>
-<div class="client-screen practical-summary"><div class="photo-scene "><img src="./urban-street-v2.webp" width="1672" height="941" alt="Original open-world concept of a modern coastal-city street with characters, vehicles and port cranes." loading="lazy" decoding="async"></div><small>Concept image · client vision</small></div>
-</article>
-<article class="system-panel server-panel platform-destination" id="platform-server" tabindex="-1">
-<div class="system-content"><span class="badge">Local authoritative core fixture</span><h3>Your server.<br><em>In control of the world.</em></h3><p>Your rules. One shared world. Public hosting is planned.</p><div class="platform-next"><a href="#tech-streaming">Explore streaming</a><a href="#access">Planned server access</a><a href="#platform-overview">Platform overview</a></div></div>
-<div class="server-screen practical-summary"><div class="photo-scene "><img src="./realistic-servers.webp" width="1672" height="941" alt="Original fictional infrastructure concept with realistic server racks and cables." loading="lazy" decoding="async"></div><small>Concept image · infrastructure</small></div>
-</article>
-</div>
-<div class="chapter-portal chapter-network chapter-film">
-<div class="chapter-footage waterfront-film" aria-hidden="true"><video data-scene-video data-src="./waterfront-passage.mp4" poster="./waterfront-poster.webp" muted playsinline preload="none" tabindex="-1"></video></div>
-<div class="chapter-copy"><span class="chapter-index">02 / THE NETWORK</span><strong>Into the<br><em>world.</em></strong><p>Streaming, reconciliation and world authority — explored through original concepts.</p></div>
-<span class="chapter-label">A sense of place · stock footage</span>
-<a class="film-credit" href="https://www.pexels.com/video/yacht-cruising-near-buildings-15299098/" target="_blank" rel="noopener noreferrer">Jessi X / Pexels ↗</a>
-</div>
-<div class="cards">
-<article class="card feature-point atlas-target" id="tech-streaming" tabindex="-1"><div class="feature-details"><span class="feature-topic">Streaming</span><h3>See what is happening nearby.</h3><p class="feature-one-line">See the people and objects that matter around you.</p><p class="feature-state">Local spatial prototype · network performance unverified</p><div class="switcher" role="group" aria-label="Illustrative streaming interest radius">
-<button type="button" class="control" data-interest="near" aria-pressed="true">Nearby</button>
-<button type="button" class="control" data-interest="wide" aria-pressed="false">Wider area</button>
-</div>
-<div class="switcher position-switcher" role="group" aria-label="Move the illustrative player">
-<button type="button" class="control" data-position="downtown" aria-pressed="true">Downtown</button>
-<button type="button" class="control" data-position="west" aria-pressed="false">West district</button>
-</div>
-<div class="stream-scope-meter" id="interest-scope" data-relevant="2" aria-hidden="true">
-<div class="stream-scope-meta"><span><strong id="interest-scope-in">2</strong> in view</span><span><strong id="interest-scope-out">6</strong> outside</span></div>
-<div class="stream-scope-track"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-<small>8 illustrative entities · not bandwidth or player counts</small>
-</div>
-<p class="demo-caption" id="interest-caption" aria-live="polite">Downtown · Illustration: 2 of 8 entities highlighted. Not a measured game or network result.</p>
-</div><div class="viz interest-demo practical-map" id="interest-demo" data-context="practical" data-range="near" data-position="downtown">
-<svg viewBox="0 0 280 180" role="img" aria-label="A map of the fictional Flare Bay waterfront with a movable player and two illustrative interest radii. Nearby entities are highlighted; other entities are dimmed."><image href="./urban-aerial-v2.webp" x="0" y="0" width="280" height="180" preserveAspectRatio="xMidYMid slice"/><g class="interest-marker">
-<circle class="range-wide" cx="140" cy="90" r="80" fill="#74f9dd12" stroke="#74f9dd" stroke-width="1.5" stroke-dasharray="5 5"/>
-<circle class="range-near" cx="140" cy="90" r="43" fill="#74f9dd22" stroke="#74f9dd" stroke-width="2" stroke-dasharray="5 5"/>
-<circle class="ring" cx="140" cy="90" r="10" fill="#ff638b"/>
-<circle cx="140" cy="90" r="5" fill="#ff638b"/>
-<circle class="scan-wave" cx="140" cy="90" r="43" fill="none" stroke="#74f9dd"/>
-</g>
-<g class="interest-entities" fill="#62708a">
-<circle class="map-entity west-near" cx="25" cy="25" r="5"/>
-<circle class="map-entity" cx="256" cy="145" r="5"/>
-<circle class="map-entity" cx="242" cy="30" r="5"/>
-<circle class="map-entity downtown-wide west-near" cx="85" cy="65" r="6"/>
-<circle class="map-entity downtown-wide" cx="196" cy="125" r="6"/>
-<circle class="map-entity downtown-wide" cx="188" cy="47" r="6"/>
-<circle class="map-entity downtown-near west-wide" cx="110" cy="80" r="6"/>
-<circle class="map-entity downtown-near" cx="167" cy="110" r="6"/>
-</g>
-<g fill="none" stroke="#74f9dd" stroke-width="1.1" opacity=".65">
-<path class="stream-beam downtown-beam" d="M110 80L140 90L167 110"/>
-<path class="stream-wide stream-beam downtown-beam" d="M85 65L140 90L196 125M188 47L140 90"/>
-<path class="stream-beam west-beam" d="M25 25L55 55L85 65"/>
-<path class="stream-wide stream-beam west-beam" d="M55 55L110 80"/>
-</g>
-</svg>
-<div class="viz-overlay"><span><i></i> FLARE BAY / RELEVANCE MAP</span><span>ILLUSTRATIVE</span></div>
-<div class="map-key"><span><i class="key-player"></i> You</span><span><i class="key-active"></i> Relevant</span><span><i class="key-idle"></i> Out of range</span></div>
-</div></article>
-<article class="card feature-point atlas-target" id="tech-sync" tabindex="-1"><div class="feature-details"><span class="feature-topic">Synchronization</span><h3>Make movement easier to follow.</h3><p class="feature-one-line">Your movement, checked and shared with nearby players.</p><p class="feature-state">Local presentation prototype · not measured gameplay</p><div class="switcher" role="group" aria-label="Synchronization concept stage">
-<button type="button" class="control" data-sync="predict" aria-pressed="true" data-explanation="Move locally while the server checks.">Start moving</button>
-<button type="button" class="control" data-sync="reconcile" aria-pressed="false" data-explanation="Accepted server state corrects your position.">Server correction</button>
-<button type="button" class="control" data-sync="smooth" aria-pressed="false" data-explanation="Only the small visual offset fades.">Small correction</button>
-<button type="button" class="control" data-sync="interpolate" aria-pressed="false" data-explanation="Movement between two accepted updates.">Other players</button>
-<button type="button" class="control" data-sync="hold" aria-pressed="false" data-explanation="Keep the last accepted position.">Missing update</button>
-</div>
-<p id="sync-caption" class="demo-caption" aria-live="polite">Move locally while the server checks.</p>
-</div><div class="viz grounded-example scenario-sync" id="sync-demo" data-step="predict" aria-hidden="true"><div class="photo-scene photo-sync"><img src="./urban-street-v2.webp" width="1672" height="941" alt="Original open-world concept of a modern coastal-city street with characters, vehicles and port cranes." loading="lazy" decoding="async"><span class="photo-annotation street-person">Local player</span><span class="photo-annotation street-neighbor">Nearby player</span><span class="photo-state-label sync-confirmed">Server check</span><span class="photo-state-label sync-waiting">Waiting for an update</span></div><div class="scenario-state state-predict"><strong>You start moving.</strong></div><div class="scenario-state state-reconcile"><strong>The server corrects the position.</strong></div><div class="scenario-state state-smooth"><strong>A small correction looks smoother.</strong></div><div class="scenario-state state-interpolate"><strong>You see another player move.</strong></div><div class="scenario-state state-hold"><strong>An update is missing.</strong></div><small>Generated concept · not gameplay</small></div></article>
-<article class="card feature-point atlas-target" id="tech-mesh" tabindex="-1"><div class="feature-details"><span class="feature-topic">Server mesh</span><h3>Cross into the next region.</h3><p class="feature-one-line">A planned handover between two server regions.</p><p class="feature-state">Live handover planned · not available</p><div class="switcher" role="group" aria-label="Planned shard ownership illustration">
-<button type="button" class="control" data-mesh="a" aria-pressed="true" data-explanation="Planned: server A controls the harbor.">At the harbor</button>
-<button type="button" class="control" data-mesh="prepare" aria-pressed="false" data-explanation="Planned: B prepares; A stays in control.">Approaching a region</button>
-<button type="button" class="control" data-mesh="blocked" aria-pressed="false" data-explanation="Planned: handover stops; A stays in control.">Interrupted handover</button>
-<button type="button" class="control" data-mesh="b" aria-pressed="false" data-explanation="Planned: B takes control after validation.">After handover</button>
-</div>
-<p id="mesh-caption" class="demo-caption" aria-live="polite">Planned: server A controls the harbor.</p>
-</div><div class="viz grounded-example scenario-mesh" id="mesh-demo" data-owner="a" data-phase="a" aria-hidden="true"><div class="photo-scene photo-mesh"><img src="./urban-street-v2.webp" width="1672" height="941" alt="Original open-world concept of a modern coastal-city street with characters, vehicles and port cranes." loading="lazy" decoding="async"><span class="photo-annotation region-label-a">Region A</span><span class="photo-annotation region-label-b">Region B</span><span class="photo-region-divider"></span></div><div class="scenario-state state-a"><strong>In the harbor district.</strong></div><div class="scenario-state state-prepare"><strong>Approaching the next region.</strong></div><div class="scenario-state state-blocked"><strong>The handover is interrupted.</strong></div><div class="scenario-state state-b"><strong>After a validated handover.</strong></div><small>Generated concept · not gameplay</small></div></article>
-</div>
-<div class="concept-studio">
-<article class="card feature-point atlas-target" id="tech-world" tabindex="-1"><div class="feature-details"><span class="feature-topic">Separate worlds</span><h3>A public square. A private event.</h3><p class="feature-one-line">One location. Two separate groups.</p><p class="feature-state">Local visibility prototype · instance lifecycle planned</p><div class="switcher" role="group" aria-label="Choose local visibility or planned world lifecycle">
-<button type="button" class="control" data-dimension="a" aria-pressed="true" data-explanation="Group A sees group A.">Public square</button>
-<button type="button" class="control" data-dimension="b" aria-pressed="false" data-explanation="Group B sees group B.">Private event</button>
-<button type="button" class="control" data-dimension="planned" aria-pressed="false" data-explanation="Event creation and cleanup are planned.">Event setup · planned</button>
-</div>
-<p id="dimension-caption" aria-live="polite">Group A sees group A.</p>
-</div><div class="viz grounded-example scenario-world" id="dimension-demo" data-active="a" aria-hidden="true"><div class="photo-scene photo-world"><img src="./urban-plaza-v2.webp" width="1672" height="941" alt="Original open-world concept of two character groups beside a modern port plaza and food truck." loading="lazy" decoding="async"><span class="photo-annotation group-label-a">Public group</span><span class="photo-annotation group-label-b">Private group</span><span class="photo-focus-mask"></span></div><div class="scenario-state state-a"><strong>The public town square.</strong></div><div class="scenario-state state-b"><strong>A private community event.</strong></div><div class="scenario-state state-planned"><strong>Creating an event space.</strong></div><small>Generated concept · not gameplay</small></div></article>
-<article class="card feature-point atlas-target" id="tech-sdk" tabindex="-1"><div class="feature-details"><span class="feature-topic">Creator tools</span><h3>Add the systems your world needs.</h3><p class="feature-one-line">Choose the systems that make your world yours.</p><p class="feature-state">Public SDK and script runtime planned</p><div class="switcher" role="group" aria-label="Resource planner concept stage">
-<button type="button" class="control" data-sdk="preflight" aria-pressed="true" data-explanation="Check package data. No execution.">Package checks</button>
-<button type="button" class="control" data-sdk="lifecycle" aria-pressed="false" data-explanation="Fixed local operations, not public scripts.">Local trial</button>
-<button type="button" class="control" data-sdk="runtime" aria-pressed="false" data-explanation="Public plugin runtime is planned.">Public plugins · planned</button>
-</div>
-<p id="sdk-caption" aria-live="polite">Check package data. No execution.</p>
-</div><div class="viz grounded-example scenario-sdk" id="sdk-demo" data-phase="preflight" aria-hidden="true"><div class="photo-scene photo-sdk"><img src="./urban-creator-v2.webp" width="1672" height="941" alt="Imagined creator workspace with an original modern urban game-world concept on two monitors." loading="lazy" decoding="async"></div><div class="scenario-state state-preflight"><strong>Check a package before using it.</strong></div><div class="scenario-state state-lifecycle"><strong>Try a controlled local fixture.</strong></div><div class="scenario-state state-runtime"><strong>Run your community’s plugins.</strong></div><small>Generated concept · not gameplay</small></div></article>
-</div>
-</section>
-<section class="section" id="creators">
-<div class="chapter-portal chapter-build chapter-film">
-<div class="chapter-footage evening-film" aria-hidden="true"><video data-scene-video data-src="./harbor-evening.mp4" poster="./evening-poster.webp" muted playsinline preload="none" tabindex="-1"></video></div>
-<div class="chapter-copy"><span class="chapter-index">03 / THE CREATORS</span><strong>Your audience.<br><em>Your world.</em></strong><p>An AI-assisted creator platform is the vision. Your own server and gamemode are the goal.</p></div>
-<span class="chapter-label">After hours at the harbor · stock footage</span>
-<a class="film-credit" href="https://www.pexels.com/video/sunset-boat-ride-by-historic-mediterranean-harbor-35039375/" target="_blank" rel="noopener noreferrer">Stephan Leuzinger / Pexels ↗</a>
-</div>
-<div class="kicker">For creators, streamers &amp; communities</div>
-<h2>Your community.<br>Your own world.</h2>
-<p class="intro">Your idea. Your gamemode. A future server for your community.</p>
-<section class="creator-vision" aria-labelledby="creator-vision-title">
-  <div class="creator-vision-heading"><div><span class="creator-vision-label">The planned creator experience</span><h3 id="creator-vision-title">You bring the idea.<br>We build the tools.</h3></div><p>AI assistance planned. Creative control stays with you.</p></div>
-  <div class="creator-vision-flow">
-    <article><span class="creator-vision-category">Your vision</span><h4>Describe your world.</h4><p>An idea becomes a gamemode plan.</p></article>
-    <article><span class="creator-vision-category">Your gamemode</span><h4>Make the rules.</h4><p>Choose the jobs, economy and events.</p></article>
-    <article><span class="creator-vision-category">Your community</span><h4>Run your own server.</h4><p>Your server, built around your audience.</p></article>
-  </div>
-  <p class="creator-vision-note">Product vision · AI-assisted creation and server provisioning are planned, not currently available.</p>
-</section>
-<article class="creator-platform platform-destination" id="platform-creator" tabindex="-1" aria-labelledby="creator-platform-title">
-<div class="creator-platform-head"><div><span class="badge planned">Creator platform · planned</span><h3 id="creator-platform-title">Create. Extend.<br><em>Make it yours.</em></h3></div><div class="creator-language"><span class="ts-symbol" aria-hidden="true">TS</span><div><strong>TypeScript first</strong><p>JavaScript compatibility planned. No Rust expertise required for creator packages.</p></div></div></div>
-<div class="creator-targets">
-<article class="creator-target"><div class="photo-scene photo-target"><img src="./urban-plaza-v2.webp" width="1672" height="941" alt="Original open-world concept of two character groups beside a modern port plaza and food truck." loading="lazy" decoding="async"></div><span class="badge planned">Planned runtime</span><h4>Gamemodes</h4><p>One gamemode defines your world’s rules.</p><span class="creator-chip">TypeScript</span></article>
-<article class="creator-target"><div class="photo-scene photo-target"><img src="./realistic-servers.webp" width="1672" height="941" alt="Original fictional infrastructure concept with realistic server racks and cables." loading="lazy" decoding="async"></div><span class="badge planned">Planned runtime</span><h4>Server plugins</h4><p>Add inventory, jobs and moderation.</p><span class="creator-chip">TypeScript</span></article>
-<article class="creator-target"><div class="photo-scene photo-target"><img src="./urban-creator-v2.webp" width="1672" height="941" alt="Imagined creator workspace with an original modern urban game-world concept on two monitors." loading="lazy" decoding="async"></div><span class="badge planned">Planned runtime</span><h4>Client plugins</h4><p>Make the interface fit your community.</p><span class="creator-chip">TypeScript</span><span class="creator-chip">HTML / CSS</span></article>
-</div>
-<div class="platform-next"><a href="#creator-blueprint">Explore the planned creator blueprint</a><a href="#tech-sdk">Explore local SDK concept</a><a href="#platform-overview">Platform overview</a></div>
-</article>
-<article class="blueprint" id="creator-blueprint" tabindex="-1" data-mode="reallife" data-inventory="on" data-jobs="off" data-hud="on" aria-labelledby="blueprint-title">
-<div class="blueprint-head"><div><span class="badge planned">Interactive vision · planned platform</span><h3 id="blueprint-title">Build your own<br><em>multiplayer universe.</em></h3><p>Pick a gamemode. Add modules. Preview the idea.</p></div><span class="blueprint-stamp">FLARE / CREATOR BLUEPRINT<br><small>Illustration, not configuration syntax</small></span></div>
-<div class="blueprint-layout">
-<div class="blueprint-controls">
-<div class="blueprint-control-group"><strong>01 · Choose one gamemode</strong><div class="switcher" role="group" aria-label="Illustrative gamemode"><button class="control" type="button" data-blueprint-mode="reallife" aria-pressed="true">Reallife vision</button><button class="control" type="button" data-blueprint-mode="sandbox" aria-pressed="false">Custom sandbox</button></div><p>Choose one.</p></div>
-<div class="blueprint-control-group"><strong>02 · Extend the server</strong><div class="switcher" role="group" aria-label="Illustrative server plugins"><button class="control" type="button" data-blueprint-plugin="inventory" aria-pressed="true">Inventory</button><button class="control" type="button" data-blueprint-plugin="jobs" aria-pressed="false">Jobs</button></div><p>Add what you need.</p></div>
-<div class="blueprint-control-group"><strong>03 · Customize the client</strong><div class="switcher" role="group" aria-label="Illustrative client plugins"><button class="control" type="button" data-blueprint-plugin="hud" aria-pressed="true">Custom HUD</button></div><p>Shape the interface.</p></div>
-</div>
-<div class="blueprint-stage practical-blueprint" aria-hidden="true"><span class="example-label">Your example setup</span><div class="setup-world"><div class="photo-scene photo-setup"><img src="./urban-plaza-v2.webp" width="1672" height="941" alt="Original open-world concept of two character groups beside a modern port plaza and food truck." loading="lazy" decoding="async"></div></div><div class="setup-line"><span>Gamemode</span><strong id="blueprint-mode-name">Reallife</strong></div><div class="setup-line blueprint-inventory"><span>Server module</span><strong>Inventory</strong></div><div class="setup-line blueprint-jobs"><span>Server module</span><strong>Jobs</strong></div><div class="setup-line blueprint-hud"><span>Player interface</span><strong>Custom HUD</strong></div><small>Planned package selection · not a working server</small></div>
-</div>
-<div class="blueprint-summary"><span class="blueprint-summary-label">Concept selection</span><p id="blueprint-summary-text" aria-live="polite">Reallife vision · server: Inventory · client: Custom HUD. Planned example only.</p></div>
-</article>
-<article class="reallife-vision">
-<div class="vision-header">
-<span class="badge planned">Planned after infrastructure acceptance</span>
-<h3>A world with a life of its own.</h3>
-<p>Reallife gamemode vision · planned, not available gameplay.</p>
-</div>
-<section class="life-story" id="reallife-story" data-life="work" aria-labelledby="life-story-title">
-<div class="life-story-head"><div><span class="badge planned">M13 · planned concept only</span><h4 id="life-story-title">A day in the city.</h4></div><p>Choose a scene. All gameplay modules are planned.</p></div>
-<div class="life-city practical-life"><div class="life-example life-work"><div class="photo-scene photo-life photo-life-work"><img src="./urban-street-v2.webp" width="1672" height="941" alt="Original open-world concept of a modern coastal-city street with characters, vehicles and port cranes." loading="lazy" decoding="async"></div><strong>Build a business in your world.</strong></div><div class="life-example life-civic"><div class="photo-scene photo-life photo-life-civic"><img src="./urban-plaza-v2.webp" width="1672" height="941" alt="Original open-world concept of two character groups beside a modern port plaza and food truck." loading="lazy" decoding="async"></div><strong>Give the community a say.</strong></div><div class="life-example life-home"><div class="photo-scene photo-life photo-life-home"><img src="./urban-street-v2.webp" width="1672" height="941" alt="Original open-world concept of a modern coastal-city street with characters, vehicles and port cranes." loading="lazy" decoding="async"></div><strong>Make somewhere your own.</strong></div></div>
-<div class="switcher life-controls" role="group" aria-label="Choose an imagined Reallife scenario"><button type="button" class="control" data-life="work" aria-pressed="true" data-explanation="Jobs, companies and trading are planned.">Work & trade</button><button type="button" class="control" data-life="civic" aria-pressed="false" data-explanation="Community rules and a shared budget are planned.">Town & government</button><button type="button" class="control" data-life="home" aria-pressed="false" data-explanation="Homes and dynamic weather are planned.">Home & weather</button></div>
-<p id="life-caption" class="demo-caption" aria-live="polite">Jobs, companies and trading are planned.</p>
-<a class="dimension-roadmap" href="./development.html#progress">Explore the development details</a>
-</section>
-<div class="vision-grid">
-<article class="vision-feature">
-<svg viewBox="0 0 200 100" role="img" aria-label="Original conceptual housing and civic buildings">
-<path d="M14 80H186" stroke="#74f9dd" opacity=".6"/>
-<path d="M27 50L58 24L89 50V80H27Z" fill="#183e43" stroke="#74f9dd"/>
-<rect x="49" y="56" width="18" height="24" fill="#0a1425" stroke="#74f9dd"/>
-<path d="M114 42L145 23L176 42Z" fill="#50304c" stroke="#ff638b"/>
-<rect x="118" y="42" width="54" height="38" fill="#251b34" stroke="#ff638b"/>
-<path d="M129 47V74M145 47V74M161 47V74" stroke="#ffc0d2" stroke-width="3"/>
-</svg>
-<h4>Home &amp; government</h4>
-<p>Planned real estate, elections, laws, treasury, taxation and community organizations.</p>
-</article>
-<article class="vision-feature">
-<svg viewBox="0 0 200 100" role="img" aria-label="Original conceptual shop and trade graph">
-<rect x="23" y="33" width="67" height="47" fill="#302139" stroke="#ff638b"/>
-<path d="M18 33H95L83 20H30Z" fill="#ff638b" opacity=".8"/>
-<path d="M120 77L139 57L154 65L180 26" fill="none" stroke="#74f9dd" stroke-width="3"/>
-<circle cx="120" cy="77" r="4" fill="#74f9dd"/>
-<circle cx="139" cy="57" r="4" fill="#74f9dd"/>
-<circle cx="154" cy="65" r="4" fill="#74f9dd"/>
-<circle cx="180" cy="26" r="4" fill="#74f9dd"/>
-<path d="M112 84H188" stroke="#74f9dd" opacity=".6"/>
-</svg>
-<h4>Jobs &amp; economy</h4>
-<p>Planned qualifications, companies, trade, banking and a persistent player-driven economy.</p>
-</article>
-<article class="vision-feature">
-<svg viewBox="0 0 200 100" role="img" aria-label="Original conceptual weather and city life">
-<circle cx="67" cy="35" r="20" fill="#ff987d" opacity=".9"/>
-<path d="M27 60H117Q130 60 130 47Q130 35 117 35Q111 17 91 29Q78 24 71 41Q51 31 43 49Z" fill="#29334c" stroke="#74f9dd"/>
-<g stroke="#74f9dd" opacity=".7">
-<path d="M56 67L51 80M80 67L75 80M104 67L99 80"/>
-</g>
-<g fill="#35233b" stroke="#ff638b">
-<rect x="140" y="48" width="20" height="32"/>
-<rect x="166" y="24" width="20" height="56"/>
-</g>
-</svg>
-<h4>Living environment</h4>
-<p>Planned dynamic weather, characters, vehicles and long-term world simulation.</p>
-</article>
-</div>
-</article>
-<section class="release-gates" id="access" tabindex="-1" aria-labelledby="release-gates-title">
-<div class="release-head"><div><span class="badge planned">Future platform surface · unavailable</span><h3 id="release-gates-title">When the gates<br><em>open.</em></h3></div><p>Downloads and community discovery are planned.</p></div>
-<div class="release-grid">
-<article class="release-card download-gate">
-<div class="release-visual" role="img" aria-label="Original concept of a locked release gate. No downloadable client or server release is available.">
-<div class="release-orbits" aria-hidden="true"><i></i><i></i><i></i></div><div class="release-lock" aria-hidden="true"><i></i><span></span></div>
-<div class="release-screen" aria-hidden="true"><small>RELEASE CHANNEL</small><strong>RELEASE NOT APPROVED</strong><span>NO PUBLIC DOWNLOAD</span></div>
-</div>
-<span class="release-kicker">CLIENT &amp; SERVER</span><h4>Downloads</h4><p>Windows client and Linux server. Public releases pending.</p>
-<div class="access-console" aria-label="Planned download targets">
-<div class="access-console-head"><strong>Release channels</strong><span>UNAVAILABLE</span></div>
-<div class="access-package"><span class="access-package-icon" aria-hidden="true">C</span><div><strong>Windows client</strong><span>Primary client / launcher target · planned</span></div><span class="access-package-state">NOT AVAILABLE</span></div>
-<div class="access-package"><span class="access-package-icon" aria-hidden="true">S</span><div><strong>Linux server</strong><span>Dedicated server target · planned release</span></div><span class="access-package-state">NOT AVAILABLE</span></div>
-<p class="access-console-note">No public package is available yet.</p>
-</div>
-<button type="button" class="release-disabled" disabled>Downloads unavailable</button>
-</article>
-<article class="release-card browser-gate">
-<div class="release-visual browser-radar" role="img" aria-label="Original empty server discovery radar. No registry, live servers or player counts are connected.">
-<div class="radar-rings" aria-hidden="true"><i></i><i></i><i></i><b></b></div><div class="radar-readout" aria-hidden="true"><small>DISCOVERY SIGNAL</small><strong>REGISTRY PLANNED</strong><span>NO LIVE DATA</span></div>
-</div>
-<span class="release-kicker">PLATFORM · M11</span><h4>Server browser</h4><p>Find communities when the future registry is ready.</p>
-<button type="button" class="release-disabled" disabled>Server browser planned</button>
-</article>
-</div>
-<p class="release-foot">Browser-local concepts · public project website · game integration, hosted servers and downloads are not available yet.</p>
-</section>
-</section>
-<section class="showcase-update" id="progress" aria-labelledby="showcase-update-title">
-  <div><span class="kicker">Project status</span><h2 id="showcase-update-title">The journey has just begun.</h2><p id="showcase-status" aria-live="polite">Private development · release not available.</p></div>
-  <a class="hero-secondary" href="./development.html#progress">Development details</a>
-</section>
-<section class="section creator-faq" id="questions" aria-labelledby="creator-faq-title">
-  <div class="kicker">Before you build</div>
-  <h2 id="creator-faq-title">A few things to know.</h2>
-  <details><summary>What is FLAREMP?</summary><p>FLAREMP is an independent AI-assisted gamemode platform in development. The aim is to help creators, streamers and communities build their own multiplayer server with a custom gamemode.</p></details>
-  <details><summary>Who is FLAREMP for?</summary><p>Creators who want to build a new experience, streamers who want a world for their audience, and communities that want their own server and rules. Developer tooling and reusable modules are also part of the planned platform.</p></details>
-  <details><summary>What will the AI assistance do?</summary><p>The planned AI tools will help turn a creative brief into a gamemode structure and support the creation of game systems. Creators will stay in control of their design. These AI features are product goals, not available tools today.</p></details>
-  <details><summary>Can I create or download a server today?</summary><p>Not yet. This website presents the project and interactive browser-local concepts. Public client and server downloads, AI creation tools and server provisioning are still in development.</p></details>
-  <details><summary>Does the project include third-party game content?</summary><p>No. FLAREMP is an independent project with original visual assets and synthetic demonstrations. No third-party game assets are distributed. Any future game integration requires a supported, authorized interface.</p></details>
-</section>
+</div></div>
+<main class="chapters" aria-label="Explore FLAREMP">
+<section class="chapter community" id="reallife-story" data-life="civic" aria-labelledby="life-story-title">
+<div class="chapter-heading"><span class="eyebrow">01 / The people make the place</span><h2 id="life-story-title">Meet at the<br><em>waterfront.</em></h2><p>Imagine a community night in Flare Bay. What brings everyone to the docks?</p><small>Reallife vision · planned concept</small></div>
+<div class="community-stage">
+<div class="scene-frame community-photo" data-life-scene><img src="./urban-plaza-v2.webp" width="1672" height="941" alt="World concept: two groups gather on the waterfront beside a food truck." loading="lazy" decoding="async"><div class="scene-overlay" data-life-overlay><svg viewBox="0 0 800 450" role="img" aria-label="Community scene"><defs><marker id="arrow-Communityscene-6" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0L6 3L0 6" fill="none" stroke="#ffaf8a" stroke-width="2"/></marker></defs><image href="./urban-plaza-v2.webp" width="800" height="450" preserveAspectRatio="xMidYMid slice"/><rect x="28" y="115" width="320" height="285" fill="none" stroke="#ffaf8a" stroke-width="4"/><rect x="50" y="130" width="245" height="48" fill="#10171f" fill-opacity=".94" stroke="#fff5e8" stroke-opacity=".45" /><text x="72" y="162" fill="#fff5e8" font-size="20" font-family="Arial,sans-serif" >COMMUNITY GATHERING</text></svg></div><span class="image-label">World concept / Flare Bay</span></div>
+<div class="choices interactive-controls" role="group" aria-label="Choose an imagined Reallife scenario"><button type="button" data-life="work" aria-pressed="false">Work & trade</button><button type="button" data-life="civic" aria-pressed="true">Town & government</button><button type="button" data-life="home" aria-pressed="false">Home & weather</button></div>
+<div class="scene-readout" data-life-readout><div class="readout-fact"><span>Shared budget</span><strong>Two planned priorities</strong></div><div class="budget-bars"><div><span>Public spaces</span><i style="--budget:76%"></i></div><div><span>Community services</span><i style="--budget:48%"></i></div></div></div><p class="caption" id="life-caption" aria-live="polite">A gathering at the harbor. Community rules and a shared budget are planned.</p>
+<details class="state-guide"><summary>About these planned scenes</summary><p>Work & trade connects a depot and market with a delivery route. Town & government combines a public gathering with a shared budget. Home & weather outlines a private plot with a day and weather example. These are imagined modules, not implemented gameplay.</p></details>
+</div></section>
+<div class="waterfront-cut"><div class="waterfront-still"><video data-scene-video data-src="./waterfront-passage.mp4" poster="./waterfront-poster.webp" muted playsinline preload="none" tabindex="-1" aria-hidden="true"></video></div><div><span>From a meeting place<br>to a world of your own.</span><a href="https://www.pexels.com/video/yacht-cruising-near-buildings-15299098/" target="_blank" rel="noopener noreferrer">Harbor film · Jessi X / Pexels</a></div></div>
+<section class="chapter creators" id="creators" aria-labelledby="creator-title">
+<div class="chapter-heading"><span class="eyebrow">02 / Give your idea a place</span><h2 id="creator-title">Make<br><em>the rules.</em></h2><p>Start with a game mode. Choose what your players can carry, do and see.</p><small>Local concept · AI-assisted creation planned</small></div>
+<figure class="creator-photo reveal-scene"><img src="./urban-creator-v2.webp" width="1672" height="941" alt="Creator concept: a person works at two monitors showing an original coastal city world." loading="lazy" decoding="async"><figcaption>Creator concept / Your world starts here</figcaption></figure>
+<article class="creator-workbench" id="creator-blueprint" tabindex="-1" data-mode="reallife" data-inventory="on" data-jobs="off" data-hud="on" aria-label="Illustrative creator blueprint">
+<div class="blueprint-lane mode-lane"><div class="lane-head"><span>01 / Gamemode</span><strong id="blueprint-mode-name">Reallife</strong></div>
+<div class="choices interactive-controls" role="group" aria-label="Choose one illustrative gamemode"><button type="button" data-blueprint-mode="reallife" aria-pressed="true">Reallife vision</button><button type="button" data-blueprint-mode="sandbox" aria-pressed="false">Custom sandbox</button></div>
+<div data-blueprint-geometry><p class="rule-line">Deliver the cargo to open the dock</p><div class="mode-diagram route-diagram" data-mode-shape="delivery-chain"><span class="rule-node">Pickup</span><i class="node-connector" aria-hidden="true"></i><span class="rule-node">Delivery</span><i class="node-connector" aria-hidden="true"></i><span class="rule-node">Open dock</span></div></div></div>
+<div class="blueprint-lane server-lane"><div class="lane-head"><span>02 / Server plugins</span><small>World rules & state</small></div>
+<div class="choices interactive-controls" role="group" aria-label="Choose illustrative server plugins"><button type="button" data-blueprint-plugin="inventory" aria-pressed="true">Inventory</button><button type="button" data-blueprint-plugin="jobs" aria-pressed="false">Jobs</button></div>
+<div class="module-output" data-server-modules><div class="module-block inventory-block" data-module="inventory" data-target="server"><span>Inventory</span><div class="inventory-slots"><b>Crate</b><b>Key</b></div></div></div></div>
+<div class="blueprint-lane client-lane"><div class="lane-head"><span>03 / Client plugins</span><small>Your players’ interface</small></div>
+<div class="choices interactive-controls" role="group" aria-label="Choose an illustrative client plugin"><button type="button" data-blueprint-plugin="hud" aria-pressed="true">Custom HUD</button></div>
+<div class="module-output" data-client-modules><div class="module-block hud-block" data-module="hud" data-target="client"><span>Custom HUD</span><div class="hud-preview"><strong>FLARE BAY</strong><span>Destination / Pier</span></div></div></div></div>
+<p class="blueprint-summary" id="blueprint-summary-text" aria-live="polite">Reallife vision · server: Inventory · client: Custom HUD. Planned example only.</p>
+<details class="state-guide"><summary>What this blueprint means</summary><p>Reallife links pickup, delivery and dock access. Sandbox offers two independent starts and a separate goal. Inventory adds Crate and Key slots to the server. Jobs adds Depot → Pier to the server. Custom HUD adds an interface to the client. A public SDK, third-party runtime and AI creation tools are planned.</p></details>
+</article></section>
+<section class="chapter technology" id="technology" aria-labelledby="technology-title">
+<div class="technology-heading"><span class="eyebrow">03 / The ideas behind the world</span><h2 id="technology-title">Inside<br><em>your world.</em></h2><p>Choose a feature. Change the example. See the difference.</p></div>
+<div class="feature-layout"><nav class="feature-nav" id="platform-overview" aria-label="Explore platform concepts" tabindex="-1"><span id="technology-atlas" tabindex="-1"></span>
+<a href="#tech-streaming"><span>01</span> Nearby objects</a><a href="#tech-sync"><span>02</span> Movement</a><a href="#tech-mesh"><span>03</span> Server regions</a><a href="#tech-world"><span>04</span> World groups</a><a href="#tech-sdk"><span>05</span> Plugin packages</a>
+<small>Illustrative local examples.<br>No live gameplay or services.</small></nav>
+<div class="feature-stage" id="feature-stage">
+<article class="showcase-feature" id="tech-streaming" tabindex="-1" data-feature="streaming" aria-labelledby="tech-streaming-title"><div class="feature-heading"><span class="eyebrow">Nearby objects</span><h3 id="tech-streaming-title">Your surroundings. What matters here.</h3><p>Only the objects inside your chosen area are included.</p><small>Local spatial prototype · network performance unverified</small></div><div class="scene-frame feature-photo" id="interest-demo"><img src="./urban-aerial-v2.webp" width="1672" height="941" alt="Original aerial world concept of city blocks and a container port." loading="lazy" decoding="async"><div class="scene-overlay" data-diagram="streaming"><svg viewBox="0 0 280 180" role="img" aria-label="Nearby objects"><defs><marker id="arrow-Nearbyobjects-1" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0L6 3L0 6" fill="none" stroke="#ffaf8a" stroke-width="2"/></marker></defs><image href="./urban-aerial-v2.webp" width="280" height="180" preserveAspectRatio="xMidYMid slice"/><rect width="280" height="180" fill="#10171f" opacity=".26"/><circle data-radius="43" cx="140" cy="90" r="43" fill="#ffaf8a" fill-opacity=".14" stroke="#fff5e8" stroke-width="2"/><g data-object-id="1" data-included="false"><circle cx="25" cy="25" r="7.5" fill="#10171f" stroke="#c3c4c0" stroke-width="2" stroke-dasharray="3 2"/><text x="25" y="28" text-anchor="middle" fill="#fff5e8" font-size="8.5" font-weight="700">1</text></g><g data-object-id="2" data-included="false"><circle cx="256" cy="145" r="7.5" fill="#10171f" stroke="#c3c4c0" stroke-width="2" stroke-dasharray="3 2"/><text x="256" y="148" text-anchor="middle" fill="#fff5e8" font-size="8.5" font-weight="700">2</text></g><g data-object-id="3" data-included="false"><circle cx="242" cy="30" r="7.5" fill="#10171f" stroke="#c3c4c0" stroke-width="2" stroke-dasharray="3 2"/><text x="242" y="33" text-anchor="middle" fill="#fff5e8" font-size="8.5" font-weight="700">3</text></g><g data-object-id="4" data-included="false"><circle cx="85" cy="65" r="7.5" fill="#10171f" stroke="#c3c4c0" stroke-width="2" stroke-dasharray="3 2"/><text x="85" y="68" text-anchor="middle" fill="#fff5e8" font-size="8.5" font-weight="700">4</text></g><g data-object-id="5" data-included="false"><circle cx="196" cy="125" r="7.5" fill="#10171f" stroke="#c3c4c0" stroke-width="2" stroke-dasharray="3 2"/><text x="196" y="128" text-anchor="middle" fill="#fff5e8" font-size="8.5" font-weight="700">5</text></g><g data-object-id="6" data-included="false"><circle cx="188" cy="47" r="7.5" fill="#10171f" stroke="#c3c4c0" stroke-width="2" stroke-dasharray="3 2"/><text x="188" y="50" text-anchor="middle" fill="#fff5e8" font-size="8.5" font-weight="700">6</text></g><g data-object-id="7" data-included="true"><path d="M140 90L110 80" fill="none" stroke="#ffaf8a" stroke-width="2"/><circle cx="110" cy="80" r="7.5" fill="#ffaf8a" stroke="#fff5e8" stroke-width="2" /><text x="110" y="83" text-anchor="middle" fill="#10171f" font-size="8.5" font-weight="700">7</text></g><g data-object-id="8" data-included="true"><path d="M140 90L167 110" fill="none" stroke="#ffaf8a" stroke-width="2"/><circle cx="167" cy="110" r="7.5" fill="#ffaf8a" stroke="#fff5e8" stroke-width="2" /><text x="167" y="113" text-anchor="middle" fill="#10171f" font-size="8.5" font-weight="700">8</text></g><g data-player-center="140,90"><path d="M140 83l6 12-6-3-6 3Z" fill="#fff5e8" stroke="#10171f" stroke-width="2"/></g></svg></div><span class="image-label">World concept / Illustrative local example</span></div><div class="feature-controls"><div class="choices interactive-controls" role="group" aria-label="Choose an illustrative interest radius"><button type="button" data-interest="near" aria-pressed="true">Nearby</button><button type="button" data-interest="wide" aria-pressed="false">Wider area</button></div><div class="choices interactive-controls" role="group" aria-label="Move the illustrative player"><button type="button" data-position="downtown" aria-pressed="true">Downtown</button><button type="button" data-position="west" aria-pressed="false">West district</button></div></div><div class="scene-readout" data-readout="streaming"><div class="included-count"><strong>2<small>/8</small></strong><span>objects included</span></div><div class="object-lists"><div class="readout-fact"><span>Included · filled markers</span><strong>7 · 8</strong></div><div class="readout-fact"><span>Outside · open markers</span><strong>1 · 2 · 3 · 4 · 5 · 6</strong></div></div><span class="readout-note">Arrow = your position<br>Fixed synthetic objects</span></div><p class="caption" id="interest-caption" aria-live="polite">Downtown · 2 of 8 illustrative objects included. Not measured game or network data.</p><details class="state-guide"><summary>Read the example states</summary><p>Nearby and wider areas use radii 43 and 80. Downtown includes objects 7 and 8 nearby, and 4–8 in the wider area. West includes 1 and 4 nearby, and 1, 4 and 7 in the wider area.</p></details></article>
+<article class="showcase-feature" id="tech-sync" tabindex="-1" data-feature="sync" aria-labelledby="tech-sync-title"><div class="feature-heading"><span class="eyebrow">Movement</span><h3 id="tech-sync-title">Keep the movement in view.</h3><p>Explore what a screen can show between accepted updates.</p><small>Local presentation fixture · graphical client planned</small></div><div class="scene-frame feature-photo" id="sync-demo"><img src="./urban-street-v2.webp" width="1672" height="941" alt="World concept: a coastal city street used as the setting for movement annotations." loading="lazy" decoding="async"><div class="scene-overlay" data-diagram="sync"><svg viewBox="0 0 800 450" role="img" aria-label="Movement"><defs><marker id="arrow-Movement-2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0L6 3L0 6" fill="none" stroke="#ffaf8a" stroke-width="2"/></marker></defs><image href="./urban-street-v2.webp" width="800" height="450" preserveAspectRatio="xMidYMid slice"/><path d="M55 250H745L785 440H15Z" fill="#10171f" fill-opacity=".93" stroke="#fff5e8" stroke-opacity=".3"/><g data-movement-shape="forecast"><path d="M100 340L280 340" fill="none" stroke="#ffaf8a" stroke-width="3" stroke-linecap="square" stroke-linejoin="round" /><path d="M280 340L650 340" fill="none" stroke="#ffaf8a" stroke-width="3" stroke-linecap="square" stroke-linejoin="round" stroke-dasharray="12 9"/><circle cx="100" cy="340" r="9" fill="#10171f" stroke="#fff5e8" stroke-width="3" /><circle cx="280" cy="340" r="14" fill="#ffaf8a" stroke="#fff5e8" stroke-width="3" /><circle cx="650" cy="340" r="18" fill="#10171f" stroke="#fff5e8" stroke-width="3" /><text x="100" y="300" fill="#fff5e8" font-size="24" font-family="Arial,sans-serif" >Start</text><text x="245" y="395" fill="#fff5e8" font-size="24" font-family="Arial,sans-serif" >Confirmed</text><text x="555" y="300" fill="#fff5e8" font-size="24" font-family="Arial,sans-serif" >Estimated</text></g></svg></div><span class="image-label">World concept / Illustrative local example</span></div><div class="feature-controls"><div class="choices interactive-controls" role="group" aria-label="Choose a movement example"><button type="button" data-sync="predict" aria-pressed="true">Start moving</button><button type="button" data-sync="reconcile" aria-pressed="false">Server correction</button><button type="button" data-sync="smooth" aria-pressed="false">Small correction</button><button type="button" data-sync="interpolate" aria-pressed="false">Other players</button><button type="button" data-sync="hold" aria-pressed="false">Missing update</button></div></div><div class="scene-readout" data-readout="sync"><div class="readout-fact"><span>Prediction</span><strong>Confirmed → estimated</strong></div><div class="shape-key"><span><i></i>Confirmed point</span><span><i class="open"></i>Estimated point</span></div></div><p class="caption" id="sync-caption" aria-live="polite">Prediction · the screen estimates a position ahead of the last accepted update.</p><details class="state-guide"><summary>Read the example states</summary><p>Prediction shows an estimated point ahead. Reconciliation returns from a rejected estimate to the accepted point. Smoothing shows three shrinking visual offsets. Interpolation displays a position between accepted snapshots A and B. Missing update holds at the last accepted snapshot.</p></details></article>
+<article class="showcase-feature" id="tech-mesh" tabindex="-1" data-feature="mesh" aria-labelledby="tech-mesh-title"><div class="feature-heading"><span class="eyebrow">Server regions</span><h3 id="tech-mesh-title">One world. One authority at a time.</h3><p>Follow an imagined handover across a region boundary.</p><small>Planned handover · no live mesh</small></div><div class="scene-frame feature-photo" id="mesh-demo"><img src="./urban-aerial-v2.webp" width="1672" height="941" alt="Aerial world concept annotated with two adjacent server regions." loading="lazy" decoding="async"><div class="scene-overlay" data-diagram="mesh"><svg viewBox="0 0 800 450" role="img" aria-label="Server regions"><defs><marker id="arrow-Serverregions-3" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0L6 3L0 6" fill="none" stroke="#ffaf8a" stroke-width="2"/></marker></defs><image href="./urban-aerial-v2.webp" width="800" height="450" preserveAspectRatio="xMidYMid slice"/><rect width="800" height="450" fill="#10171f" opacity=".27"/><path d="M400 35V415" stroke="#fff5e8" stroke-width="3" stroke-dasharray="9 8"/><rect x="30" y="35" width="350" height="380" fill="#ffaf8a" fill-opacity=".13" stroke="#ffaf8a" stroke-width="4" /><rect x="420" y="35" width="350" height="380" fill="#ffaf8a" fill-opacity="0" stroke="#fff5e8" stroke-width="2" stroke-dasharray="8 7"/><rect x="55" y="58" width="150" height="55" fill="#10171f" fill-opacity=".94" stroke="#fff5e8" stroke-opacity=".45" /><text x="73" y="93" fill="#fff5e8" font-size="24" font-family="Arial,sans-serif" >REGION A</text><rect x="595" y="58" width="150" height="55" fill="#10171f" fill-opacity=".94" stroke="#fff5e8" stroke-opacity=".45" /><text x="613" y="93" fill="#fff5e8" font-size="24" font-family="Arial,sans-serif" >REGION B</text><g data-authority-owner="a"><rect x="168" y="210" width="64" height="64" fill="#ffaf8a" stroke="#10171f" stroke-width="3"/><text x="200" y="251"   font-family="Arial,sans-serif" text-anchor="middle" fill="#10171f" font-size="26" font-weight="700">1</text></g></svg></div><span class="image-label">World concept / Illustrative local example</span></div><div class="feature-controls"><div class="choices interactive-controls" role="group" aria-label="Choose an imagined region handover"><button type="button" data-mesh="a" aria-pressed="true">At the harbor</button><button type="button" data-mesh="prepare" aria-pressed="false">Approaching a region</button><button type="button" data-mesh="blocked" aria-pressed="false">Interrupted handover</button><button type="button" data-mesh="b" aria-pressed="false">After handover</button></div></div><div class="scene-readout" data-readout="mesh"><div class="readout-fact"><span>Single authority</span><strong>Region A</strong></div><div class="readout-fact"><span>Other region</span><strong>Standby · no write authority</strong></div></div><p class="caption" id="mesh-caption" aria-live="polite">Region A is the only authority. Region B is on standby. Planned handover.</p><details class="state-guide"><summary>Read the example states</summary><p>At the harbor keeps A in charge. Approaching asks B to prepare while A remains in charge. An interrupted handover stops at the border and returns to A. After a successful cutover, only B is in charge.</p></details></article>
+<article class="showcase-feature" id="tech-world" tabindex="-1" data-feature="world" aria-labelledby="tech-world-title"><div class="feature-heading"><span class="eyebrow">World groups</span><h3 id="tech-world-title">Same place. A different gathering.</h3><p>Choose who shares an illustrative world context.</p><small>Local visibility concept · instance lifecycle planned</small></div><div class="scene-frame feature-photo" id="dimension-demo"><img src="./urban-plaza-v2.webp" width="1672" height="941" alt="World concept: separate groups at a waterfront plaza and food truck." loading="lazy" decoding="async"><div class="scene-overlay" data-diagram="world"><svg viewBox="0 0 800 450" role="img" aria-label="World groups"><defs><marker id="arrow-Worldgroups-4" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0L6 3L0 6" fill="none" stroke="#ffaf8a" stroke-width="2"/></marker></defs><image href="./urban-plaza-v2.webp" width="800" height="450" preserveAspectRatio="xMidYMid slice"/><rect x="445" y="105" width="325" height="295" fill="#10171f" fill-opacity=".55" stroke="#fff5e8" stroke-width="2" stroke-dasharray="9 8"/><rect x="30" y="105" width="325" height="295" fill="none" stroke="#ffaf8a" stroke-width="5" data-active-group="a"/><rect x="44" y="117" width="185" height="43" fill="#10171f" fill-opacity=".94" stroke="#fff5e8" stroke-opacity=".45" /><text x="58" y="145" fill="#fff5e8" font-size="24" font-family="Arial,sans-serif" >A / PUBLIC SQUARE</text></svg></div><span class="image-label">World concept / Illustrative local example</span></div><div class="feature-controls"><div class="choices interactive-controls" role="group" aria-label="Choose an illustrative world group"><button type="button" data-dimension="a" aria-pressed="true">Public square</button><button type="button" data-dimension="b" aria-pressed="false">Private event</button><button type="button" data-dimension="planned" aria-pressed="false">Event setup</button></div></div><div class="scene-readout" data-readout="world"><div class="readout-fact"><span>Active context</span><strong>A / Public square</strong></div><div class="member-list" aria-label="Synthetic members"><span data-member-id="A1">A1</span><span data-member-id="A2">A2</span><span data-member-id="A3">A3</span><small>Synthetic examples</small></div></div><p class="caption" id="dimension-caption" aria-live="polite">Public square · synthetic members A1, A2 and A3. The separate B group is outside this context.</p><details class="state-guide"><summary>Read the example states</summary><p>Public square includes A1, A2 and A3 at the left of the plaza. Private event includes B1 and B2 by the truck at the right. Event setup replaces player membership with a planned prepare and close lifecycle; no instance manager is available.</p></details></article>
+<article class="showcase-feature" id="tech-sdk" tabindex="-1" data-feature="sdk" aria-labelledby="tech-sdk-title"><div class="feature-heading"><span class="eyebrow">Plugin packages</span><h3 id="tech-sdk-title">From a package to a possibility.</h3><p>See the boundary between local checks and a planned runtime.</p><small>Local data tools · public runtime planned</small></div><div class="scene-frame feature-photo" id="sdk-demo"><img src="./urban-creator-v2.webp" width="1672" height="941" alt="Creator workspace concept with a technical package annotation." loading="lazy" decoding="async"><div class="scene-overlay" data-diagram="sdk"><svg viewBox="0 0 800 450" role="img" aria-label="Plugin packages"><defs><marker id="arrow-Pluginpackages-5" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0 0L6 3L0 6" fill="none" stroke="#ffaf8a" stroke-width="2"/></marker></defs><image href="./urban-creator-v2.webp" width="800" height="450" preserveAspectRatio="xMidYMid slice"/><path d="M35 220H765L790 440H10Z" fill="#10171f" fill-opacity=".97" stroke="#fff5e8" stroke-opacity=".4"/><g data-package-shape="document"><rect x="65" y="250" width="265" height="165" fill="#10171f" fill-opacity=".94" stroke="#fff5e8" stroke-opacity=".45" /><text x="88" y="282" fill="#fff5e8" font-size="20" font-family="Arial,sans-serif" >PACKAGE DESCRIPTION</text><path d="M90 307H300M90 326H260M90 345H285" fill="none" stroke="#ffaf8a" stroke-width="3" stroke-linecap="square" stroke-linejoin="round" /><path d="M345 300H445M345 370H445" fill="none" stroke="#ffaf8a" stroke-width="3" stroke-linecap="square" stroke-linejoin="round" /><rect x="450" y="255" width="270" height="65" fill="#10171f" fill-opacity=".94" stroke="#fff5e8" stroke-opacity=".45" /><text x="475" y="295" fill="#fff5e8" font-size="24" font-family="Arial,sans-serif" >Exact version pin</text><rect x="450" y="345" width="270" height="65" fill="#10171f" fill-opacity=".94" stroke="#fff5e8" stroke-opacity=".45" /><text x="475" y="385" fill="#fff5e8" font-size="24" font-family="Arial,sans-serif" >Permissions</text></g></svg></div><span class="image-label">Creator concept / Illustrative local example</span></div><div class="feature-controls"><div class="choices interactive-controls" role="group" aria-label="Choose a plugin package example"><button type="button" data-sdk="preflight" aria-pressed="true">Package checks</button><button type="button" data-sdk="lifecycle" aria-pressed="false">Local trial</button><button type="button" data-sdk="runtime" aria-pressed="false">Public plugins</button></div></div><div class="scene-readout" data-readout="sdk"><div class="readout-fact"><span>Package checks</span><strong>Description + metadata</strong></div><span class="readout-note">Browser-local illustration<br>No packages are executed</span></div><p class="caption" id="sdk-caption" aria-live="polite">Package checks · inspect a description, exact version pin and permissions. No activation.</p><details class="state-guide"><summary>Read the example states</summary><p>Package checks examines a document and its metadata. Local trial illustrates fixed start, tick and stop fixture operations. Public plugins shows a closed entrance: a public TypeScript runtime and third-party activation are planned.</p></details></article>
+</div></div>
+<div class="perspective-section" aria-labelledby="perspective-title"><div class="perspective-head"><h3 id="perspective-title">One world. Three perspectives.</h3>
+<div class="choices interactive-controls" id="signal-view-controls" role="group" aria-label="Choose how to explore the three perspectives"><button type="button" data-signal-view="cinematic" aria-controls="signal-stage" aria-pressed="false">Animated view</button><button type="button" data-signal-view="reading" aria-controls="signal-stage" aria-pressed="true">Simple overview</button></div></div>
+<div class="perspective-stage" id="signal-stage" data-view="reading">
+<article class="perspective-row" id="platform-client" tabindex="-1"><span>Player</span><strong>Move on your screen.</strong><p>Local presentation fixture · graphical client planned</p><a href="#tech-sync">Explore movement</a></article>
+<article class="perspective-row" id="platform-server" tabindex="-1"><span>Server</span><strong>Accept one world state.</strong><p>Local authority fixture · public server planned</p><a href="#tech-mesh">Explore server regions</a></article>
+<article class="perspective-row" id="platform-creator" tabindex="-1"><span>World</span><strong>Make a place for your community.</strong><p>Creator tools and a public SDK are planned</p><a href="#tech-sdk">Explore plugin packages</a></article>
+<div class="perspective-focus" data-perspective-focus></div>
+<div class="choices perspective-choices interactive-controls" role="group" aria-label="Choose an animated perspective"><button type="button" data-perspective="player" aria-pressed="true">Player</button><button type="button" data-perspective="server" aria-pressed="false">Server</button><button type="button" data-perspective="world" aria-pressed="false">World</button></div>
+</div></div></section>
+<section class="chapter access" id="access" tabindex="-1" aria-labelledby="access-title"><div class="showcase-update" id="progress"><span class="eyebrow">04 / The next chapter is being built</span><h2 id="access-title">What’s in<br><em>development?</em></h2><p>Public client and server releases, AI tools and server provisioning are planned.</p><p id="showcase-status" aria-live="polite">Private development · release not available.</p><div class="availability"><span>Downloads unavailable</span><span>Server browser planned</span></div><a class="text-link" href="./development.html#progress">View development status</a><small>No game integration yet. Future integration requires a supported, authorized interface.</small></div>
+<figure class="evening-window"><div class="evening-still"><video data-scene-video data-src="./harbor-evening.mp4" poster="./evening-poster.webp" muted playsinline preload="none" tabindex="-1" aria-hidden="true"></video></div><figcaption><a href="https://www.pexels.com/video/sunset-boat-ride-by-historic-mediterranean-harbor-35039375/" target="_blank" rel="noopener noreferrer">Harbor film<br>Stephan Leuzinger / Pexels</a></figcaption></figure></section>
+<section class="chapter questions" id="questions" aria-labelledby="questions-title"><div class="chapter-heading"><span class="eyebrow">05 / Before you build</span><h2 id="questions-title">Questions<br>about <em>FLAREMP.</em></h2></div><div class="faq-list">
+<details><summary>What is FLAREMP?</summary><p>FLAREMP is an independent AI-assisted gamemode platform in development. The aim is to help creators, streamers and communities build their own multiplayer server with a custom gamemode.</p></details>
+<details><summary>Who is FLAREMP for?</summary><p>Creators who want to build a new experience, streamers who want a world for their audience, and communities that want their own server and rules. Developer tooling and reusable modules are also part of the planned platform.</p></details>
+<details><summary>What will the AI assistance do?</summary><p>The planned AI tools will help turn a creative brief into a gamemode structure and support the creation of game systems. Creators will stay in control of their design. These AI features are product goals, not available tools today.</p></details>
+<details><summary>Can I create or download a server today?</summary><p>Not yet. This website presents the project and interactive browser-local concepts. Public client and server downloads, AI creation tools and server provisioning are still in development.</p></details>
+<details><summary>Does the project include third-party game content?</summary><p>No. FLAREMP is an independent project with original visual assets and synthetic demonstrations. No third-party game assets are distributed. Any future game integration requires a supported, authorized interface.</p></details></div></section>
 </main>
-<footer>
-<a class="brand brand-image footer-brand" href="./" aria-label="FLAREMP home"><img src="./flaremp-logo.webp" width="2048" height="682" alt="FLAREMP" loading="lazy" decoding="async"></a>
-<p>Independent development project. Original interface design and synthetic demonstrations. The licensed background footage is not gameplay. No third-party game content or game integration is included.</p>
-<a href="./development.html#progress">Engineering and roadmap archive</a>
-</footer>
-<script src="./site.js" defer></script>
-</body>
-</html>
-
+<footer class="site-footer"><a class="brand" href="./" aria-label="FLAREMP home"><img src="./flaremp-logo.webp" width="2048" height="682" alt="FLAREMP" decoding="async"></a><p>Independent project. Original world concepts and licensed harbor footage.</p><a href="./development.html#progress">Development archive</a><a href="#page-top">Back to top</a></footer>
+<script src="./status-summary.js" defer></script>
+<script src="./showcase.js" defer></script>
+</body></html>

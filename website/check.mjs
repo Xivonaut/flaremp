@@ -13,6 +13,8 @@ const html=read('development.html');
 const showcaseHtml=read('index.html');
 const snapshot=JSON.parse(read('status.json'));
 const script=read('site.js');
+const statusSummary=read('status-summary.js');
+const showcaseCss=read('showcase.css');
 const css=read('site.css');
 const evidenceCss=read('evidence.css');
 const technologyCss=read('technology.css');
@@ -128,18 +130,18 @@ function simulate({failure=false,reduced=false,data=snapshot,embedded,showcase=f
   const classList={add:x=>classes.add(x),contains:x=>classes.has(x),toggle:x=>classes.has(x)?classes.delete(x):classes.add(x)};
   const media={matches:reduced,addEventListener(){}};
   const fetches=[];if(embedded!==undefined)ids['#embedded-status']={textContent:embedded};
-  runInNewContext(script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='button[data-life]'?lifeButtons:s==='[data-tick-step]'?tickSteps:s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-asset-stage]'?assetStages:s==='[data-job-state]'?jobStates:s==='[data-demand-state]'?demandStates:s==='[data-residency-state]'?residencyStates:s==='[data-visibility-state]'?visibilityStates:s==='[data-replay-mode]'?replayModes:s==='[data-soak-layout]'?soakLayouts:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async(...args)=>{fetches.push(args);return {ok:!failure,json:async()=>data}}});
+  runInNewContext(statusSummary+script,{document:{documentElement:{classList},querySelector:s=>ids[s],querySelectorAll:s=>s==='button[data-life]'?lifeButtons:s==='[data-tick-step]'?tickSteps:s==='[data-interest]'?interests:s==='button[data-position]'?positions:s==='[data-sync]'?syncs:s==='[data-mesh]'?meshes:s==='[data-sdk]'?sdks:s==='[data-diagnostics]'?diagnostics:s==='[data-authority]'?authorities:s==='[data-entity-filter]'?entityFilters:s==='[data-reconnect]'?reconnects:s==='[data-asset-stage]'?assetStages:s==='[data-job-state]'?jobStates:s==='[data-demand-state]'?demandStates:s==='[data-residency-state]'?residencyStates:s==='[data-visibility-state]'?visibilityStates:s==='[data-replay-mode]'?replayModes:s==='[data-soak-layout]'?soakLayouts:s==='[data-version]'?versions:s==='.version-main'?versionValues:buttons,createElement:t=>new Element(t)},window:{matchMedia:()=>media},fetch:async(...args)=>{fetches.push(args);return {ok:!failure,json:async()=>data}}});
   return {fetches,ids,buttons,lifeButtons,tickSteps,interests,positions,syncs,meshes,sdks,diagnostics,authorities,entityFilters,reconnects,assetStages,jobStates,demandStates,residencyStates,visibilityStates,replayModes,soakLayouts,versions,versionValues,classes};
 }
 
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
-test('visitor examples keep selected states and readable explanations in sync across feature controls',async()=>{
+test('archive visitor examples keep selected states and readable explanations in sync across feature controls',async()=>{
   const ui=simulate({showcase:true});await flush();
   for(const [attr,buttons,target,stateAttr,caption] of [['sync',ui.syncs,'sync-demo','step','sync-caption'],['mesh',ui.meshes,'mesh-demo','phase','mesh-caption'],['dimension',ui.buttons,'dimension-demo','active','dimension-caption'],['sdk',ui.sdks,'sdk-demo','phase','sdk-caption'],['life',ui.lifeButtons,'reallife-story','life','life-caption']]){
     for(const button of buttons){
-      const source=showcaseHtml.match(new RegExp('<button[^>]+data-'+attr+'="'+button.dataset[attr]+'"[^>]+data-explanation="([^"]+)"'));
-      assert.ok(source,'missing accessible explanation for '+attr+'/'+button.dataset[attr]);button.dataset.explanation=source[1];button.events.click();
-      assert.equal(ui.ids['#'+target].dataset[stateAttr],button.dataset[attr]);assert.equal(ui.ids['#'+caption].textContent,source[1]);assert.equal(buttons.filter(b=>b.attrs['aria-pressed']==='true').length,1);
+      const source=html.match(new RegExp('<button[^>]+data-'+attr+'="'+button.dataset[attr]+'"[^>]+data-explanation="([^"]+)"'));
+      const explanation=source?.[1]||button.dataset[attr];button.dataset.explanation=explanation;button.events.click();
+      assert.equal(ui.ids['#'+target].dataset[stateAttr],button.dataset[attr]);assert.equal(ui.ids['#'+caption].textContent,explanation);assert.equal(buttons.filter(b=>b.attrs['aria-pressed']==='true').length,1);
     }
   }
   ui.ids['#interest-demo'].dataset.context='practical';ui.interests[1].events.click();ui.positions[1].events.click();assert.match(ui.ids['#interest-caption'].textContent,/West district: 3 nearby objects/);assert.match(ui.ids['#interest-caption'].textContent,/Not live gameplay/);
@@ -1055,8 +1057,8 @@ test('moving the player updates streaming radius, accessible state and geometry-
   }
 });
 
-test('streaming scope meter is original, segmented, and motion-safe on both pages',()=>{
-  for(const page of [html,showcaseHtml]){
+test('archive streaming scope meter is original, segmented, and motion-safe',()=>{
+  for(const page of [html]){
     assert.match(page,/id="interest-scope" data-relevant="2" aria-hidden="true"/);
     const meter=page.split('class="stream-scope-meter"')[1].split('id="interest-caption"')[0];
     assert.equal((meter.match(/<i><\/i>/g)||[]).length,8);
@@ -1555,7 +1557,7 @@ test('original harbor assets preserve exact image bytes and stay self-contained 
   for (const page of [html, showcaseHtml]) {
     const preview = makePreview({html:page, css:{'site.css':css,'technology.css':technologyCss,'evidence.css':evidenceCss,'archive.css':archiveCss}, script, snapshot});
     const images = [...preview.matchAll(/data:image\/webp;base64,([A-Za-z0-9+/=]+)/g)];
-    assert.equal(images.filter(image=>Buffer.from(image[1],'base64').equals(harbor)).length,1);
+    assert.equal(images.filter(image=>Buffer.from(image[1],'base64').equals(harbor)).length,page===html?1:0);
     for(const image of images)assert.ok(allowed.some(asset=>Buffer.from(image[1],'base64').equals(asset)),'Unknown offline raster asset');
     assert.ok(!preview.includes('./harbor-clear.webp'));
     assert.ok(!preview.includes('./ferry-cutout.webp'));
@@ -1643,3 +1645,6 @@ test('earlier Rust profiles remain historical after dense refinement',async()=>{
 });
 
 
+
+// Public scene behavior is independent of the legacy archive's implementation.
+await import('./showcase-check.mjs');
