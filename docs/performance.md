@@ -1719,3 +1719,16 @@ Run `cargo run --locked --release -p flare-sim --example owned_impairment_profil
 
 Final combined sequential Linux child peak RSS 83,256 KiB, earlier deterministic repeat P99 1.458/9.806 ms. The same uncapped dense 257-tick scenario had 1,654,912 peak aggregate bytes and 71,388,511 offered downstream bytes versus 121,096 and 22,459,097 capped. Lower enqueues accompany slower recovery. This is separate logical/virtual/unpaced host-only evidence, not a physical wire comparison, real network or sustained deadline claim; see verification for exact counters.
 
+## Paced finite owned recovery (2026-12-01; ADR-148 precursor)
+
+Use the same 128/10,000, 180 moving + 60 settle + 17 expiry fixture and `--paced-budgeted-recovery --layout distributed` or `--layout clustered`. Both two-run isolated samples per layout reproduce the unpaced deterministic counters. Elapsed host timing and whole-loop timing include distinct work; neither is physical wire latency.
+
+| Layout / isolated run | Host P99 (ms) | Whole-loop P99 (ms) | Overruns | Process peak RSS (KiB) |
+|---|---:|---:|---:|---:|
+| Distributed 1 | 6.579 | 13.529 | 0 | 8,448 |
+| Distributed 2 | 7.092 | 17.286 | 1 | 8,448 |
+| Coincident 1 | 11.676 | 15.654 | 1 | 82,984 |
+| Coincident 2 | 12.694 | 14.684 | 0 | 82,984 |
+
+Initial sequential pair had much higher host P99 16.717/40.497 ms, full-loop P99 40.543/65.040 ms, 3/5 overruns, peak RSS 265,040 KiB combined. Fresh isolates are better but not proof of stability; shared-host variability and measured failures are preserved. Full P50/P95/max and elapsed values in verification. Longer isolated windows/phase attribution and sustained acceptance pending.
+

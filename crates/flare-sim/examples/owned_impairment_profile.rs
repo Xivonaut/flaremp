@@ -1,6 +1,6 @@
 use flare_sim::impairment::{
-    profile_owned, profile_owned_budgeted_recovery, profile_owned_recovery, OwnedRecoveryBudget,
-    Scenario,
+    profile_owned, profile_owned_budgeted_recovery, profile_owned_recovery,
+    profile_paced_owned_budgeted_recovery, OwnedRecoveryBudget, Scenario,
 };
 use flare_sync::ReplicationPolicy;
 
@@ -24,23 +24,33 @@ fn main() {
     let mode = args.next();
     assert!(matches!(
         mode.as_deref(),
-        None | Some("--recovery") | Some("--budgeted-recovery")
+        None | Some("--recovery") | Some("--budgeted-recovery") | Some("--paced-budgeted-recovery")
     ));
     let recovery = mode.is_some();
-    let budgeted = mode.as_deref() == Some("--budgeted-recovery");
+    let paced = mode.as_deref() == Some("--paced-budgeted-recovery");
+    let budgeted = paced || mode.as_deref() == Some("--budgeted-recovery");
     let budget = OwnedRecoveryBudget {
         aggregate_bytes: 150_000,
         keyframe_bytes: 8 * flare_sync::MAX_FULL_FRAME_BYTES,
     };
+    let layouts: &[bool] = match args.next().as_deref() {
+        None => &[false, true],
+        Some("--layout") => match args.next().as_deref() {
+            Some("distributed") => &[false],
+            Some("clustered") => &[true],
+            _ => panic!("layout must be distributed or clustered"),
+        },
+        _ => panic!("unknown trailing profile argument"),
+    };
     assert!(
         args.next().is_none(),
-        "usage: owned_impairment_profile [players] [entities] [movement_ticks] [delta_bytes] [--recovery|--budgeted-recovery]"
+        "unexpected trailing profile argument"
     );
-    println!("original local virtual time: periodic 5% record/triplet loss, 0..250ms delay, duplicates and reordering; elapsed host tick only, no physical wire measurement");
+    println!("original local virtual time: periodic 5% record/triplet loss, 0..250ms delay, duplicates and reordering; no physical wire measurement");
     if budgeted {
         println!("logical host caps: aggregate={} keyframe={} bytes per tick (excludes three record prefixes)",budget.aggregate_bytes,budget.keyframe_bytes);
     }
-    for clustered in [false, true] {
+    for &clustered in layouts {
         let scenario = Scenario {
             players,
             entities,
@@ -49,7 +59,9 @@ fn main() {
             clustered,
             policy,
         };
-        let (report, timing) = if budgeted {
+        let (report, timing) = if paced {
+            profile_paced_owned_budgeted_recovery(scenario, budget)
+        } else if budgeted {
             profile_owned_budgeted_recovery(scenario, budget)
         } else if recovery {
             profile_owned_recovery(scenario)
@@ -57,6 +69,11 @@ fn main() {
             profile_owned(scenario)
         };
         println!("layout={} players={players} entities={entities} ticks={} report={report:?} host_tick={timing:?}", if clustered {"clustered"} else {"distributed"},movement_ticks+77);
+        if paced {
+            let p = timing.pacing.expect("paced timing");
+            assert_eq!(p.samples as u64, movement_ticks + 77);
+            assert!(p.elapsed_us >= (movement_ticks + 76) * 1_000_000 / 30);
+        }
         assert_eq!(report.converged_clients, players);
         assert_eq!(report.expired_clients, players);
         if recovery {

@@ -3,6 +3,33 @@ use flare_sim::impairment::{run, run_prediction, run_prediction_with_clock, Scen
 use flare_sync::ReplicationPolicy;
 
 #[test]
+fn paced_owned_recovery_preserves_virtual_results_and_records_full_loop() {
+    use flare_sim::impairment::{
+        profile_paced_owned_budgeted_recovery, run_owned_budgeted_recovery, OwnedRecoveryBudget,
+    };
+    let scenario = Scenario {
+        players: 2,
+        entities: 100,
+        movement_ticks: 60,
+        settle_ticks: 60,
+        clustered: true,
+        policy: Some(ReplicationPolicy::new(1024).unwrap()),
+    };
+    let budget = OwnedRecoveryBudget {
+        aggregate_bytes: 150_000,
+        keyframe_bytes: 8 * flare_sync::MAX_FULL_FRAME_BYTES,
+    };
+    let expected = run_owned_budgeted_recovery(scenario, budget);
+    let (actual, timing) = profile_paced_owned_budgeted_recovery(scenario, budget);
+    assert_eq!(actual, expected);
+    let p = timing.pacing.unwrap();
+    assert_eq!(p.samples, 137);
+    assert!(p.elapsed_us >= 136 * 1_000_000 / 30);
+    assert!(p.loop_p99_us <= p.loop_max_us && timing.p99_us <= timing.max_us);
+    assert!(p.deadline_overruns <= p.samples as u64);
+}
+
+#[test]
 fn capped_owned_recovery_preserves_delivery_fairness_and_exact_accounting() {
     use flare_server::MAX_LEASE_POSE_DELIVERY_BYTES;
     use flare_sim::impairment::{run_owned_budgeted_recovery, OwnedRecoveryBudget};

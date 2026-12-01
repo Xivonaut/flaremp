@@ -301,6 +301,22 @@ pub struct OwnedTickTiming {
     pub p95_us: u64,
     pub p99_us: u64,
     pub max_us: u64,
+    pub pacing: Option<OwnedPacingTiming>,
+}
+
+/// Elapsed timing of the complete original local fixture loop. Separate
+/// from host-only samples and deterministic virtual delivery timestamps.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OwnedPacingTiming {
+    pub samples: usize,
+    pub elapsed_us: u64,
+    pub loop_p50_us: u64,
+    pub loop_p95_us: u64,
+    pub loop_p99_us: u64,
+    pub loop_max_us: u64,
+    pub deadline_overruns: u64,
+    pub max_deadline_excess_us: u64,
+    pub max_start_lag_us: u64,
 }
 
 struct OwnedPeer {
@@ -332,37 +348,46 @@ fn owned_control(command: Command) -> Vec<u8> {
 }
 
 pub fn run_owned(scenario: Scenario) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, false, None).0
+    run_owned_inner(scenario, false, false, None, false).0
 }
 
 /// Measures tick_once only; transport simulation, framing and client work are
 /// outside the sample. Timing is not part of the deterministic report.
 pub fn profile_owned(scenario: Scenario) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, false, None)
+    run_owned_inner(scenario, true, false, None, false)
 }
 
 /// Same bounded original link model, with a client baseline-cache loss and a
 /// trusted endpoint replacement during movement, no live connections.
 pub fn run_owned_recovery(scenario: Scenario) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, true, None).0
+    run_owned_inner(scenario, false, true, None, false).0
 }
 
 pub fn profile_owned_recovery(scenario: Scenario) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, None)
+    run_owned_inner(scenario, true, true, None, false)
 }
 
 pub fn run_owned_budgeted_recovery(
     scenario: Scenario,
     budget: OwnedRecoveryBudget,
 ) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false, true, Some(budget)).0
+    run_owned_inner(scenario, false, true, Some(budget), false).0
 }
 
 pub fn profile_owned_budgeted_recovery(
     scenario: Scenario,
     budget: OwnedRecoveryBudget,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true, true, Some(budget))
+    run_owned_inner(scenario, true, true, Some(budget), false)
+}
+
+/// Pace the original finite recovery fixture using the same non-catch-up
+/// 30 Hz scheduler as the host. Virtual link outcomes remain tick-based.
+pub fn profile_paced_owned_budgeted_recovery(
+    scenario: Scenario,
+    budget: OwnedRecoveryBudget,
+) -> (OwnedImpairmentReport, OwnedTickTiming) {
+    run_owned_inner(scenario, true, true, Some(budget), true)
 }
 
 fn run_owned_inner(
@@ -370,6 +395,7 @@ fn run_owned_inner(
     timed: bool,
     recovery: bool,
     budget: Option<OwnedRecoveryBudget>,
+    paced: bool,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
     assert!((1..=MAX_PLAYERS).contains(&scenario.players));
     assert!((2 * scenario.players..=MAX_ENTITIES).contains(&scenario.entities));
@@ -459,7 +485,22 @@ fn run_owned_inner(
     let mut report = OwnedImpairmentReport::default();
     let mut latency = Vec::new();
     let mut timings = Vec::new();
+    let origin = paced.then(std::time::Instant::now);
+    let mut schedule = flare_server::TickSchedule::default();
+    let mut loop_samples = Vec::new();
+    let mut pacing = OwnedPacingTiming::default();
     for tick in 1..=expiry + 16 {
+        let loop_start = origin.map(|origin| {
+            let wait = schedule.deadline().saturating_sub(origin.elapsed());
+            if !wait.is_zero() {
+                std::thread::sleep(wait);
+            }
+            let started = origin.elapsed();
+            pacing.max_start_lag_us = pacing
+                .max_start_lag_us
+                .max(started.saturating_sub(schedule.deadline()).as_micros() as u64);
+            started
+        });
         let now = time_us(tick);
         if recovery && tick == scenario.movement_ticks / 3 {
             for peer in &mut peers {
@@ -765,6 +806,15 @@ fn run_owned_inner(
                 })
                 .count();
         }
+        if let (Some(origin), Some(started)) = (origin, loop_start) {
+            let completed = origin.elapsed();
+            loop_samples.push(completed.saturating_sub(started).as_micros() as u64);
+            let (_, excess) = schedule.complete(completed);
+            pacing.deadline_overruns += u64::from(!excess.is_zero());
+            pacing.max_deadline_excess_us =
+                pacing.max_deadline_excess_us.max(excess.as_micros() as u64);
+            pacing.elapsed_us = completed.as_micros() as u64;
+        }
     }
     for peer in &peers {
         report.upstream.merge(peer.up.stats);
@@ -785,11 +835,18 @@ fn run_owned_inner(
     report.latency_p99_us = percentile(&latency, 99);
     report.latency_max_us = latency.last().copied().unwrap_or(0);
     timings.sort_unstable();
+    loop_samples.sort_unstable();
+    pacing.samples = loop_samples.len();
+    pacing.loop_p50_us = percentile(&loop_samples, 50);
+    pacing.loop_p95_us = percentile(&loop_samples, 95);
+    pacing.loop_p99_us = percentile(&loop_samples, 99);
+    pacing.loop_max_us = loop_samples.last().copied().unwrap_or(0);
     let timing = OwnedTickTiming {
         p50_us: percentile(&timings, 50),
         p95_us: percentile(&timings, 95),
         p99_us: percentile(&timings, 99),
         max_us: timings.last().copied().unwrap_or(0),
+        pacing: paced.then_some(pacing),
     };
     (report, timing)
 }

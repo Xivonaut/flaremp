@@ -174,6 +174,15 @@ Use the capped simultaneous recovery-storm profile for independent aggregate and
 cargo run --locked --release -p flare-sim --example owned_impairment_profile -- 128 10000 180 1024 --budgeted-recovery
 ```
 
+For elapsed 30 Hz pacing and separate host/whole-loop deadline timing in a fresh layout process:
+
+```sh
+cargo run --locked --release -p flare-sim --example owned_impairment_profile -- 128 10000 180 1024 --paced-budgeted-recovery --layout distributed
+cargo run --locked --release -p flare-sim --example owned_impairment_profile -- 128 10000 180 1024 --paced-budgeted-recovery --layout clustered
+```
+
+Virtual link times remain simulated; actual elapsed deadline misses are reported, even when the deterministic recovery succeeds.
+
 This is an original local fixture; output distinguishes logical offered/received bytes and virtual accepted-view latency from elapsed server tick work. It does not open a network endpoint.
 
 Adaptive replication preserves confirmed and already advertised state, prioritizes the controlling entity, checks mandatory removals first, and schedules eligible changes by age and distance. The local host remains eager by default until the adaptive mode consistently meets the tick-budget target. See [performance evidence](docs/performance.md).
