@@ -52,6 +52,7 @@ export function makePreview({html,css,script,snapshot,showcaseScript=read('showc
   if(result.includes('class="showcase-update"')){
     result=replaceOnce(result,'<p id="showcase-status" aria-live="polite">Public development · release not available.</p>','<p id="showcase-status" aria-live="polite">Public development · release not available.</p>'+note);
     result=result.replaceAll('href="./development.html#progress"','href="#progress"').replaceAll('>Development details<','>Development status<').replaceAll('>Engineering and roadmap archive<','>Development status<').replaceAll('>Explore the development details<','>Development status<');
+    result=result.replaceAll('href="./account.html"','href="#access"').replaceAll('>Account<','>Account concept<').replaceAll('>Explore the account center →<','>Account center · website only<');
   }else{
     result=replaceOnce(result,'<section class="build-brief" aria-labelledby="build-brief-title">','<section class="build-brief" aria-labelledby="build-brief-title">\n'+note);
     result=result.replaceAll('href="./index.html"','href="#page-top"').replaceAll('>Return to the FLAREMP experience<','>Back to top<').replaceAll('>Showcase<','>Back to top<');

@@ -101,6 +101,35 @@ Static HTML: `index.html` is the visitor-facing cinematic showcase; `development
 
 ## Local review
 
+The account center (`account.html`) is a standalone, responsive visitor-facing
+development concept linked from desktop/mobile navigation and Access. It shows
+one central platform login and exactly two play-account slots, selected
+account, email-confirmation-required and globally suspended example states. All values
+are explicitly synthetic and reset on reload. It has no forms, network requests,
+credential fields, cookies or persistence. It is intentionally noindex while
+registration is closed. `account-check.mjs` is imported by `check.mjs` so the
+deployment gate includes the new model and link checks. Its script is `account.js`
+and the three public assets use existing allowed web extensions.
+
+Planned live contract: the website and native launcher will use the same central
+platform account service, not separate identity stores. Authenticated account
+view returns only the caller's email-confirmation status, allowed play-account slots,
+chosen account and own sanction/appeal status. Account creation must be a
+server-authoritative transaction enforcing a unique central login and two-slot
+limit; account selection and all moderation permissions must be checked anew at
+the service, never trusted from the UI. Native launcher authentication should
+use a vetted public-client flow through the platform's identity provider; the
+browser should use a secure server-managed session with CSRF protection. No
+credentials or person linkage belong on community game servers. The actual
+Email delivery/confirmation, MFA, online signup, production session service, authenticated transport,
+appeals and account selection APIs remain future work; do not activate any
+registration form or login button until those gates have been independently
+verified. The static example is not an authorization implementation.
+No personal identity or identity-document verification is planned. The limit
+applies per central account, not provably per physical person. A private local
+SQLite backend with fixture-code authentication is being developed on the
+separate core branch and is not available on the public website.
+
 From `website/`:
 
 ```sh

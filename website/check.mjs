@@ -1657,3 +1657,4 @@ test('earlier Rust profiles remain historical after dense refinement',async()=>{
 
 // Public scene behavior is independent of the legacy archive's implementation.
 await import('./showcase-check.mjs');
+await import('./account-check.mjs');
