@@ -780,4 +780,11 @@ body :is(#main, #page-top, .motion-dock) button.control.control#motion-toggle-mo
   .showcase .practical-blueprint .setup-line span { font-size: 11px; }
 }
 
+/* In a narrow viewport the game-world scene leads, followed by its short controls. */
+@media (max-width: 700px) {
+  .showcase #technology .feature-point { display: flex; flex-direction: column; align-items: stretch; }
+  .showcase #technology .feature-point > .viz { order: -1; width: 100%; }
+  .showcase #technology .feature-point > .feature-details { width: 100%; }
+}
+
 

@@ -1,5 +1,16 @@
 # FLAREMP Web Experience (private prototype)
 
+## Open-world art direction, 2026-12-01
+
+The photographic Mediterranean town pass was rejected as too far from the
+desired gaming context. Current street, plaza, creator and aerial assets are
+original realistic AAA-style open-world concepts of a modern American-inspired
+coastal metropolis: broad streets, vehicles, character silhouettes, cityblocks
+and an industrial port. They are fictional concept images, not game screenshots
+or implemented FLAREMP gameplay. No existing game map, publisher asset or logo
+was supplied as input. Preserve the supplied production identity and licensed
+films. On mobile, feature images precede the explanatory controls.
+
 ## Photorealistic asset correction, 2026-12-01
 
 The user explicitly rejected the flat visual scene pass as looking low resolution

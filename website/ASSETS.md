@@ -1,5 +1,31 @@
 # Original FLAREMP visual assets
 
+## Accepted direction: original modern open-world concepts, 2026-12-01
+
+The user rejected the Mediterranean photographic pass as too remote from the
+desired gaming context. Four separate Astra agents generated the replacement
+concepts below with built-in image_gen, one image per motif. They were reviewed
+by each agent and root. These are original realistic 3D open-world concepts,
+not screenshots or assets from any existing game and not implemented gameplay.
+Modern broad streets, vehicles, character silhouettes, cityblocks and a
+container port replace the vacation-town imagery. No existing game/publisher
+asset, real game map, character or logo was supplied as input. The server-rack
+concept and licensed maritime films remain unchanged.
+
+All four sources are 1672 × 941 PNG; WebP copies use quality 84 with metadata
+removed and no composition changes. The previous assets are historical.
+
+| Asset | SHA256 |
+| --- | --- |
+| urban-street-v2.webp | 6dbd4d9eb38967f534aedac3adee6a8d27971a82e5e9f103107ed6ddcdb305d5 |
+| urban-plaza-v2.webp | 1bbe0b7e26687b90befe5c367df02461886f14f559aa2439564e5ab5e878796b |
+| urban-creator-v2.webp | dff10cdbe1281e3eb2abe08c089dfdab0239ace04c2e9e741f21a05a869c6e3b |
+| urban-aerial-v2.webp | 9c130a112272d4ef9895fe67018695dcd9606bd9b2e80814ed56209f2fd1658e |
+
+Exact prompt set: `docs/brand/urban-asset-prompts.md`. No external paid generation
+service or API was used. The production logo remains the supplied original;
+the new logo proof and naming review are separate under `docs/brand/`.
+
 ## Photorealistic Astra-directed replacement, 2026-12-01
 
 The user explicitly rejected the flat SVG house/player scenes. Separate
