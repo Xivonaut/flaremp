@@ -251,6 +251,29 @@ nav .brand{font-size:28px;color:#fff;text-shadow:0 0 20px #ff80a445}
 @keyframes signal-progress{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @keyframes signal-copy-arrive{from{transform:translateY(14px) scale(.97)}to{transform:none}}
 
+/* An independent reading mode leaves the rest of the showcase animated. */
+.signal-guide{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:8px 0 20px}
+.signal-guide .signal-intro{flex:1 1 320px;margin:0}
+.signal-view-controls{display:none}
+.signal-view-controls .control{display:flex;align-items:center;justify-content:center;gap:7px;min-width:0;min-height:44px;font-size:.875rem;line-height:1.3;padding:10px 12px;border-radius:10px}
+.signal-view-controls .control span{color:inherit;font-size:1.12rem}
+.signal-view-controls .control[aria-pressed="true"]{background:linear-gradient(135deg,#32424e,#182a36);border-color:#74f9dd;color:#c3fff2}
+.signal-stage[data-view="reading"] .signal-slide,.signal-stage[data-view="reading"] .signal-slide *{animation:none!important;transition:none!important}
+@supports(animation-timeline:view()){
+  @media(prefers-reduced-motion:no-preference) and (min-height:700px) and (min-width:360px){
+    .js:not(.pause-motion) .signal-view-controls[data-ready="true"]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:5px;border:1px solid #ffffff25;border-radius:14px;background:#101427}
+    .js:not(.pause-motion) .signal-stage[data-view="reading"]{min-height:0;view-timeline-name:none}
+    .js:not(.pause-motion) .signal-stage[data-view="reading"] .signal-screen{position:static;height:auto;min-height:0;grid-template-rows:none;grid-auto-rows:auto;gap:12px}
+    .js:not(.pause-motion) .signal-stage[data-view="reading"] .signal-slide{grid-area:auto;min-height:430px;opacity:1;transform:none;clip-path:none}
+    .js:not(.pause-motion) .signal-stage[data-view="reading"] .signal-progress{display:none}
+  }
+  @media(prefers-reduced-motion:no-preference) and (min-height:700px) and (min-width:360px) and (max-width:700px){
+    .js:not(.pause-motion) .signal-view-controls[data-ready="true"]{width:100%}
+    .js:not(.pause-motion) .signal-stage[data-view="reading"] .signal-slide{min-height:415px;padding:22px;gap:12px}
+    .js:not(.pause-motion) .signal-stage[data-view="reading"] .signal-art{height:min(36svh,250px)}
+  }
+}
+
 /* Hero: original living hologram, synchronized with the cinematic camera. */
 .hero-hologram{position:absolute;z-index:0;right:2%;top:9%;width:min(47vw,680px);height:82%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;align-items:center;pointer-events:none;transform-origin:62% 50%;transform:translateY(calc(var(--camera-progress)*-58px)) scale(calc(1 + var(--camera-progress)*.27));opacity:calc(.8 + var(--camera-progress)*.2);isolation:isolate}
 .hero-holo-label{justify-self:end;width:max-content;max-width:100%;position:relative;border-top:1px solid #ffbdca70;padding:10px 4px 0 0;color:#ffeee6;font-size:12px;letter-spacing:.18em;font-weight:800;text-shadow:0 2px 16px #140a22}.hero-holo-label span{display:inline-block;vertical-align:middle;margin-right:7px;width:7px;height:7px;border-radius:50%;background:#74f9dd;box-shadow:0 0 14px #74f9dd}.hero-holo-label small{display:block;color:#fbd0c2;letter-spacing:.08em;font-weight:500;margin-top:5px;text-align:right;font-size:11px}

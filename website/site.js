@@ -6,6 +6,21 @@ const motionControls=[motion,motionSecondary].filter(Boolean);
 function syncMotion(){const paused=document.documentElement.classList.contains('pause-motion');for(const button of motionControls){button.setAttribute('aria-pressed',String(paused));button.textContent=reduceMotion.matches?'Motion reduced by system':paused?'Resume animation':'Pause animation';button.disabled=reduceMotion.matches;}}
 for(const button of motionControls)button.addEventListener('click',()=>{if(reduceMotion.matches)return;document.documentElement.classList.toggle('pause-motion');syncMotion()});
 reduceMotion.addEventListener('change',syncMotion);syncMotion();
+// The cinematic reel stays native-scroll; readers can independently choose stacked chapters.
+const signalStage=document.querySelector('#signal-stage');
+const signalControls=document.querySelector('#signal-view-controls');
+if(signalStage&&signalControls){
+  const views=[...signalControls.querySelectorAll('button[data-signal-view]')];
+  if(views.length===2&&views[0].dataset.signalView==='cinematic'&&views[1].dataset.signalView==='reading'){
+    const selectView=view=>{
+      if(view!=='cinematic'&&view!=='reading')return;
+      signalStage.dataset.view=view;
+      for(const button of views)button.setAttribute('aria-pressed',String(button.dataset.signalView===view));
+    };
+    for(const button of views)button.addEventListener('click',()=>selectView(button.dataset.signalView));
+    selectView('cinematic');signalControls.dataset.ready='true';
+  }
+}
 // Pause only decorative CSS animations outside a generous viewport margin.
 // Keep the DOM, controls and native scrolling intact; an unsupported observer leaves motion unchanged.
 const motionRegions='#hero-stage, #technology-atlas, #technology > section, #technology .system-panel, #technology .cards > article, #technology .concept-studio > article, #technology .chapter-portal, #creators .chapter-portal, #creators .creator-platform, #creators .blueprint, #creators .vision-feature, #creators .life-story, #creators .release-card';

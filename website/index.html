@@ -180,8 +180,14 @@
 </div></div>
 <section class="signal-journey" aria-labelledby="signal-title">
 <h3 id="signal-title" class="signal-heading">One world. Three perspectives.</h3>
+<div class="signal-guide">
 <p class="signal-intro">Scroll through an original illustration of the architecture. <a class="signal-skip" href="#signal-details">Skip cinematic sequence</a></p>
-<div class="signal-stage">
+<div class="signal-view-controls" id="signal-view-controls" role="group" aria-label="Choose how to explore the three perspectives">
+<button type="button" class="control" data-signal-view="cinematic" aria-controls="signal-stage" aria-pressed="true"><span aria-hidden="true">◉</span> Scroll film</button>
+<button type="button" class="control" data-signal-view="reading" aria-controls="signal-stage" aria-pressed="false"><span aria-hidden="true">≡</span> Read chapters</button>
+</div>
+</div>
+<div class="signal-stage" id="signal-stage" data-view="cinematic">
 <div class="signal-screen">
 <article class="signal-slide signal-player">
 <div class="signal-art" aria-hidden="true">

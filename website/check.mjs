@@ -1409,6 +1409,31 @@ test('cinematic reel adds noninteractive chapter progress and preserves mobile c
   assert.match(css,/@keyframes signal-copy-arrive\{from\{transform:translateY\(14px\) scale\(\.97\)\}to\{transform:none\}\}/);
 });
 
+test('cinematic reader controls select a static chapter stack independently',()=>{
+  for(const page of [html,showcaseHtml]){
+    assert.match(page,/id="signal-view-controls" role="group"/);
+    assert.match(page,/data-signal-view="cinematic" aria-controls="signal-stage" aria-pressed="true"/);
+    assert.match(page,/data-signal-view="reading" aria-controls="signal-stage" aria-pressed="false"/);
+    assert.match(page,/id="signal-stage" data-view="cinematic"/);
+  }
+  const stage={dataset:{}},views=['cinematic','reading'].map(view=>({dataset:{signalView:view},attrs:{},events:{},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,v){this.events[k]=v}}));
+  const controls={dataset:{},querySelectorAll:()=>views};
+  const block=script.slice(script.indexOf('// The cinematic reel stays native-scroll'),script.indexOf('// Pause only decorative CSS animations'));
+  runInNewContext(block,{document:{querySelector:s=>s==='#signal-stage'?stage:controls}});
+  assert.equal(controls.dataset.ready,'true');assert.equal(stage.dataset.view,'cinematic');
+  for(const [i,view] of ['reading','cinematic'].entries()){
+    views[1-i].events.click();assert.equal(stage.dataset.view,view);
+    assert.deepEqual(views.map(b=>b.attrs['aria-pressed']),i===0?['false','true']:['true','false']);
+  }
+  views[0].dataset.signalView='unknown';views[0].events.click();assert.equal(stage.dataset.view,'cinematic');
+  assert.match(css,/\.signal-view-controls\{display:none\}/);
+  assert.match(css,/\.signal-stage\[data-view="reading"\] \.signal-slide \*\{animation:none!important;transition:none!important\}/);
+  assert.match(css,/\.signal-stage\[data-view="reading"\] \.signal-screen\{position:static;height:auto/);
+  assert.match(css,/\.signal-stage\[data-view="reading"\] \.signal-slide\{grid-area:auto;min-height:430px;opacity:1;transform:none;clip-path:none\}/);
+  assert.match(css,/\.signal-stage\[data-view="reading"\] \.signal-progress\{display:none\}/);
+  assert.doesNotMatch(block,/scrollTo|scrollIntoView|preventDefault|fetch\(/);
+});
+
 test('hero hologram retains original artwork, concept labelling and camera motion fallback',()=>{
   assert.match(html,/class="hero-hologram" aria-hidden="true"/);assert.match(html,/class="hero-holo-art"/);assert.match(html,/Illustrative architecture/);
   assert.match(css,/hero-holo-flow\{.*animation:holo-flow/);assert.match(css,/\.pause-motion \.hero-hologram/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.hero-hologram/);
