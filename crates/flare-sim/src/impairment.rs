@@ -48,6 +48,9 @@ pub struct LinkStats {
     /// Outstanding records/bytes when the finite virtual poll loop ends.
     pub pending: usize,
     pub pending_bytes: usize,
+    /// Old endpoint records deliberately discarded at trusted reconnect.
+    pub fenced: u64,
+    pub fenced_bytes: u64,
 }
 
 impl LinkStats {
@@ -66,6 +69,8 @@ impl LinkStats {
         self.peak_pending_bytes = self.peak_pending_bytes.max(other.peak_pending_bytes);
         self.pending += other.pending;
         self.pending_bytes += other.pending_bytes;
+        self.fenced += other.fenced;
+        self.fenced_bytes += other.fenced_bytes;
     }
 }
 
@@ -144,6 +149,15 @@ impl Link {
             due.push(bytes);
         }
         due
+    }
+
+    fn fence_pending(&mut self) {
+        self.stats.fenced += self.pending.len() as u64;
+        self.stats.fenced_bytes += self.pending_bytes as u64;
+        self.pending.clear();
+        self.pending_bytes = 0;
+        self.stats.pending = 0;
+        self.stats.pending_bytes = 0;
     }
 }
 
@@ -254,6 +268,14 @@ pub struct OwnedImpairmentReport {
     pub latency_max_us: u64,
     pub converged_clients: usize,
     pub expired_clients: usize,
+    pub baseline_resets: usize,
+    pub baseline_recovered: usize,
+    pub max_baseline_recovery_ticks: u64,
+    pub resumed_clients: usize,
+    pub reconnect_ready: usize,
+    pub max_reconnect_ticks: u64,
+    pub stale_epoch_records_fenced: u64,
+    pub reconnect_discarded_inputs: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -272,6 +294,12 @@ struct OwnedPeer {
     up: Link,
     down: Link,
     last_resync: Option<u64>,
+    latest_accepted: Option<u64>,
+    baseline_reset_tick: Option<u64>,
+    reconnect_tick: Option<u64>,
+    suspended: bool,
+    suspended_state: Option<(EntityId, Vec3, Vec3)>,
+    reconnect_generation: Option<flare_core::OwnershipGeneration>,
 }
 
 fn framed_payload(input: &mut &[u8], kind: RecordKind) -> Vec<u8> {
@@ -285,26 +313,46 @@ fn owned_control(command: Command) -> Vec<u8> {
 }
 
 pub fn run_owned(scenario: Scenario) -> OwnedImpairmentReport {
-    run_owned_inner(scenario, false).0
+    run_owned_inner(scenario, false, false).0
 }
 
 /// Measures tick_once only; transport simulation, framing and client work are
 /// outside the sample. Timing is not part of the deterministic report.
 pub fn profile_owned(scenario: Scenario) -> (OwnedImpairmentReport, OwnedTickTiming) {
-    run_owned_inner(scenario, true)
+    run_owned_inner(scenario, true, false)
 }
 
-fn run_owned_inner(scenario: Scenario, timed: bool) -> (OwnedImpairmentReport, OwnedTickTiming) {
+/// Same bounded original link model, with a client baseline-cache loss and a
+/// trusted endpoint replacement during movement, no live connections.
+pub fn run_owned_recovery(scenario: Scenario) -> OwnedImpairmentReport {
+    run_owned_inner(scenario, false, true).0
+}
+
+pub fn profile_owned_recovery(scenario: Scenario) -> (OwnedImpairmentReport, OwnedTickTiming) {
+    run_owned_inner(scenario, true, true)
+}
+
+fn run_owned_inner(
+    scenario: Scenario,
+    timed: bool,
+    recovery: bool,
+) -> (OwnedImpairmentReport, OwnedTickTiming) {
     assert!((1..=MAX_PLAYERS).contains(&scenario.players));
     assert!((2 * scenario.players..=MAX_ENTITIES).contains(&scenario.entities));
     assert!((20..=220).contains(&scenario.movement_ticks));
     assert!((60..=200).contains(&scenario.settle_ticks));
+    if recovery {
+        assert!(scenario.movement_ticks >= 60);
+    }
     let settle_end = scenario.movement_ticks + scenario.settle_ticks;
     let expiry = settle_end + 1;
     assert!(expiry <= flare_core::MAX_OWNERSHIP_TICKS);
     let mut host = scenario
         .policy
         .map_or_else(Host::default, Host::with_replication_policy);
+    if recovery {
+        host = host.with_reconnect_grace(12).unwrap();
+    }
     let mut peers = Vec::with_capacity(scenario.players);
     for i in 0..scenario.players {
         let id = i as u64 + 1;
@@ -349,6 +397,12 @@ fn run_owned_inner(scenario: Scenario, timed: bool) -> (OwnedImpairmentReport, O
             up: Link::with_max_bytes(id * 3, MAX_FRAME_BYTES + 4),
             down: Link::with_max_bytes(id * 7, MAX_LEASE_POSE_DELIVERY_BYTES + 12),
             last_resync: None,
+            latest_accepted: None,
+            baseline_reset_tick: None,
+            reconnect_tick: None,
+            suspended: false,
+            suspended_state: None,
+            reconnect_generation: None,
         });
     }
     for i in 2 * scenario.players..scenario.entities {
@@ -364,6 +418,15 @@ fn run_owned_inner(scenario: Scenario, timed: bool) -> (OwnedImpairmentReport, O
     let mut timings = Vec::new();
     for tick in 1..=expiry + 16 {
         let now = time_us(tick);
+        if recovery && tick == scenario.movement_ticks / 3 {
+            for peer in &mut peers {
+                assert!(peer.latest_accepted.is_some());
+                peer.view = ClientView::default();
+                assert!(peer.predictor.position(&peer.view).is_none());
+                peer.baseline_reset_tick = Some(tick);
+                report.baseline_resets += 1;
+            }
+        }
         if tick == scenario.movement_ticks / 2 {
             // Same-owner lease renewal establishes a new generation even while
             // old commands and old triplets are still queued in virtual time.
@@ -378,7 +441,87 @@ fn run_owned_inner(scenario: Scenario, timed: bool) -> (OwnedImpairmentReport, O
                 .unwrap();
             }
         }
+        let disconnect_tick = scenario.movement_ticks * 3 / 4;
+        if recovery && tick == disconnect_tick {
+            for peer in &mut peers {
+                let player = host
+                    .world()
+                    .session(peer.endpoint.session())
+                    .unwrap()
+                    .entity;
+                peer.suspended_state = Some((
+                    player,
+                    host.world().entities()[&player].position,
+                    host.world().entities()[&peer.entity].position,
+                ));
+                host.disconnect_fixture(peer.endpoint.session()).unwrap();
+                assert!(host.world().ownership(peer.entity).unwrap().owner.is_none());
+                assert!(matches!(
+                    peer.endpoint.try_receive_lease_delivery(),
+                    Err(flare_server::framed::StreamError::Frame(FrameError::Closed))
+                ));
+                report.reconnect_discarded_inputs += peer.predictor.pending_count() as u64;
+                peer.up.fence_pending();
+                peer.down.fence_pending();
+                peer.view = ClientView::default();
+                peer.predictor = OwnedPredictor::new(peer.entity);
+                peer.last_resync = None;
+                peer.reconnect_tick = Some(tick);
+                peer.suspended = true;
+            }
+        }
+        if recovery && tick == disconnect_tick + 3 {
+            for (i, peer) in peers.iter_mut().enumerate() {
+                let id = i as u64 + 1;
+                let session = peer.endpoint.session();
+                let (player, player_pose, owned_pose) = peer.suspended_state.take().unwrap();
+                let suspended = host.world().session(session).unwrap();
+                assert!(!suspended.connected && suspended.entity == player);
+                assert_eq!(host.world().entities()[&player].position, player_pose);
+                assert_eq!(host.world().entities()[&peer.entity].position, owned_pose);
+                let offer = Offer {
+                    required: flare_protocol::negotiation::CORE_CAPABILITIES
+                        | CAP_OWNED_INPUT
+                        | CAP_LEASE_VIEW
+                        | CAP_LEASE_POSE,
+                    ..Offer::default()
+                };
+                let (endpoint, answer) = host
+                    .resume_framed_fixture(
+                        &encode_offer(offer).unwrap(),
+                        session,
+                        AccountId(id),
+                        CharacterId(id),
+                        ConnectionId(id + MAX_PLAYERS as u64),
+                    )
+                    .unwrap();
+                assert_eq!(
+                    decode_accept(offer, &answer).unwrap().capabilities & offer.required,
+                    offer.required
+                );
+                let old = host.world().ownership(peer.entity).unwrap();
+                let ttl = expiry - host.world().tick();
+                let fresh = host
+                    .assign_fixture_owner(peer.entity, old.generation, session, ttl)
+                    .unwrap();
+                assert_ne!(fresh.generation, old.generation);
+                assert_eq!(fresh.last_applied_input, 0);
+                let resumed = host.world().session(session).unwrap();
+                assert!(
+                    resumed.connected
+                        && resumed.entity == player
+                        && resumed.connection == ConnectionId(id + MAX_PLAYERS as u64)
+                );
+                peer.reconnect_generation = Some(fresh.generation);
+                peer.endpoint = endpoint;
+                peer.suspended = false;
+                report.resumed_clients += 1;
+            }
+        }
         for peer in &mut peers {
+            if peer.suspended {
+                continue;
+            }
             if tick < expiry {
                 let input = Input {
                     sequence: tick,
@@ -428,9 +571,12 @@ fn run_owned_inner(scenario: Scenario, timed: bool) -> (OwnedImpairmentReport, O
         report.snapshot_bytes += tr.snapshot_bytes as u64;
         report.lease_bytes += tr.lease_view_bytes as u64;
         report.pose_bytes += tr.lease_pose_bytes as u64;
-        assert_eq!(tr.sent, peers.len());
+        assert_eq!(tr.sent, peers.iter().filter(|p| !p.suspended).count());
         let mut tick_bytes = 0;
         for peer in &mut peers {
+            if peer.suspended {
+                continue;
+            }
             let delivery = peer.endpoint.try_receive_lease_delivery().unwrap();
             let triplet = [
                 delivery.snapshot,
@@ -456,8 +602,36 @@ fn run_owned_inner(scenario: Scenario, timed: bool) -> (OwnedImpairmentReport, O
                     leases.entries.len() <= 1
                         && leases.entries.iter().all(|l| l.entity == peer.entity)
                 );
+                // Cache loss removes ClientView's own tick fence. Preserve the
+                // endpoint's accepted high-water so delayed full records cannot
+                // reinitialize the older presentation timeline.
+                if peer
+                    .latest_accepted
+                    .is_some_and(|last| snapshot.tick <= last)
+                {
+                    report.stale += 1;
+                    continue;
+                }
                 match peer.view.apply_status(&snapshot) {
                     ApplyStatus::Applied => {
+                        peer.latest_accepted = Some(snapshot.tick);
+                        if let Some(reset) = peer.baseline_reset_tick.take() {
+                            assert!(snapshot.baseline.is_none());
+                            report.baseline_recovered += 1;
+                            report.max_baseline_recovery_ticks =
+                                report.max_baseline_recovery_ticks.max(tick - reset);
+                        }
+                        if let Some(reconnect) = peer.reconnect_tick.take() {
+                            assert!(snapshot.baseline.is_none());
+                            assert_eq!(leases.entries.len(), 1);
+                            assert_eq!(
+                                Some(leases.entries[0].generation),
+                                peer.reconnect_generation.take()
+                            );
+                            report.reconnect_ready += 1;
+                            report.max_reconnect_ticks =
+                                report.max_reconnect_ticks.max(tick - reconnect);
+                        }
                         report.applied += 1;
                         latency.push(now - time_us(snapshot.tick));
                         match peer.predictor.observe(&peer.view, &leases, &poses).unwrap() {
@@ -516,6 +690,7 @@ fn run_owned_inner(scenario: Scenario, timed: bool) -> (OwnedImpairmentReport, O
             report.expired_clients += 1;
         }
     }
+    report.stale_epoch_records_fenced = report.upstream.fenced + report.downstream.fenced;
     latency.sort_unstable();
     report.latency_p50_us = percentile(&latency, 50);
     report.latency_p95_us = percentile(&latency, 95);

@@ -1683,3 +1683,19 @@ Combined process high-water RSS 85,940 KiB (Linux child getrusage, sequential la
 
 Post-lint-fix repeat: deterministic counters were unchanged; P99 1.032/9.010 ms and max 1.068/41.335 ms distributed/coincident. The dense maximum exceeded the 33.333 ms tick interval. The short unpaced evidence does not establish a sustained deadline guarantee.
 
+## Owned virtual baseline and endpoint recovery (2026-12-01; ADR-146)
+
+Run `cargo run --locked --release -p flare-sim --example owned_impairment_profile -- 128 10000 120 1024 --recovery`. Both 197-tick layouts reset the client cache, renew the generation, suspend all sessions for three ticks and resume on fresh trusted endpoints.
+
+| Metric | Distributed | Coincident |
+|---|---:|---:|
+| Host tick P50 / P95 / P99 (ms) | 0.482 / 2.197 / 4.469 | 4.620 / 7.921 / 16.726 |
+| Host tick max (ms) | 15.428 | 19.362 |
+| Virtual accepted-view P99 (ms) | 133.333 | 133.333 |
+| Cache / endpoint recovery max (virtual ticks) | 10 / 5 | 10 / 5 |
+| Downstream offered logical bytes | 4,101,931 | 55,961,281 |
+| Average offered kbit/s per client (virtual) | 39.04 | 532.63 |
+| Recovered / resumed / converged / expired | 128 / 128 / 128 / 128 | 128 / 128 / 128 / 128 |
+
+Combined sequential Linux child peak RSS 86,148 KiB; prior run with same deterministic counters observed 192,868 KiB and P99 0.898/7.317 ms. Host tick sample excludes framing, transport, client and suspension/rebind setup work. No real network, sustained memory stability or paced deadline claim. The noticeably larger dense full-frame recovery traffic motivates the next aggregate cap and fair deferral milestone.
+

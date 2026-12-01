@@ -3,6 +3,66 @@ use flare_sim::impairment::{run, run_prediction, run_prediction_with_clock, Scen
 use flare_sync::ReplicationPolicy;
 
 #[test]
+fn owned_virtual_recovery_converges_after_cache_loss_and_endpoint_replacement() {
+    use flare_sim::impairment::run_owned_recovery;
+    for clustered in [false, true] {
+        let scenario = Scenario {
+            players: 8,
+            entities: 100,
+            movement_ticks: 120,
+            settle_ticks: 60,
+            clustered,
+            policy: Some(ReplicationPolicy::new(128).unwrap()),
+        };
+        let report = run_owned_recovery(scenario);
+        assert_eq!(report, run_owned_recovery(scenario));
+        assert_eq!(
+            (
+                report.baseline_resets,
+                report.baseline_recovered,
+                report.resumed_clients,
+                report.reconnect_ready,
+                report.converged_clients,
+                report.expired_clients
+            ),
+            (8, 8, 8, 8, 8, 8)
+        );
+        assert!(
+            report.missing_baseline > 0
+                && report.resync_requests > 0
+                && report.stale_epoch_records_fenced > 0
+        );
+        assert!(report.max_baseline_recovery_ticks < 60 && report.max_reconnect_ticks < 60);
+        assert!(report.upstream.lost > 0 && report.downstream.lost > 0 && report.stale > 0);
+        assert_eq!(
+            report.upstream.overflow + report.downstream.overflow + report.host_backpressure,
+            0
+        );
+        assert_eq!(
+            report.downstream.offered_bytes,
+            report.snapshot_bytes
+                + report.lease_bytes
+                + report.pose_bytes
+                + 12 * report.downstream.offered
+        );
+        for link in [report.upstream, report.downstream] {
+            assert_eq!(
+                link.offered + link.duplicated,
+                link.lost + link.delivered + link.overflow + link.fenced + link.pending as u64
+            );
+            assert_eq!(
+                link.offered_bytes + link.duplicated_bytes,
+                link.lost_bytes
+                    + link.delivered_bytes
+                    + link.overflow_bytes
+                    + link.fenced_bytes
+                    + link.pending_bytes as u64
+            );
+        }
+    }
+}
+
+#[test]
 fn owned_pose_resync_recovers_discarded_client_baseline_without_replaying_old_pose() {
     use flare_client::{OwnedCorrection, OwnedPredictionError, OwnedPredictor};
     use flare_core::{AccountId, CharacterId, ConnectionId, EntityKind, Input, Vec3};
