@@ -3,7 +3,10 @@ use flare_core::{Entity, EntityId, EntityKind, SessionId, World};
 use std::collections::BTreeSet;
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
-use std::{borrow::Cow, sync::OnceLock};
+use std::{
+    borrow::Cow,
+    sync::{Arc, OnceLock},
+};
 
 const ENTER_RADIUS: f32 = 180.0;
 const EXIT_RADIUS: f32 = 210.0;
@@ -67,6 +70,17 @@ pub struct ReplicaWork {
     pub admitted_candidates: u64,
     pub emitted_upserts: u64,
     pub emitted_removes: u64,
+    /// Records in newly committed states (not wire upserts).
+    pub history_committed_records: u64,
+    /// Exact adjacent-state duplicates, including floating-point bit identity.
+    pub history_duplicate_states: u64,
+    pub history_duplicate_records: u64,
+    /// Records in newly retained distinct states (excludes temporary allocations).
+    pub history_new_records: u64,
+    /// Carried or confirmed staging discarded on mandatory full-frame fallback.
+    pub abandoned_staged_records: u64,
+    /// Peak retained capacity of one replica, including its confirmed baseline.
+    pub peak_history_capacity_records: u64,
 }
 
 impl ReplicaWork {
@@ -83,8 +97,16 @@ impl ReplicaWork {
             candidate_records,
             admitted_candidates,
             emitted_upserts,
-            emitted_removes
+            emitted_removes,
+            history_committed_records,
+            history_duplicate_states,
+            history_duplicate_records,
+            history_new_records,
+            abandoned_staged_records
         );
+        self.peak_history_capacity_records = self
+            .peak_history_capacity_records
+            .max(other.peak_history_capacity_records);
     }
 }
 
@@ -136,6 +158,15 @@ impl Default for ReplicationPolicy {
 struct State(Vec<Entity>);
 
 impl State {
+    fn bit_identical(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len()
+            && self
+                .0
+                .iter()
+                .zip(&other.0)
+                .all(|(a, b)| entity_bits_equal(a, b))
+    }
+
     // Selection has already established the exact relevant, unique set.
     // Canonicalize the smaller borrowed records before copying full entities.
     fn from_selected(candidates: &mut [(f32, &Entity)], spare: Option<&mut State>) -> Self {
@@ -184,6 +215,15 @@ impl State {
     fn retain(&mut self, mut keep: impl FnMut(&EntityId, &Entity) -> bool) {
         self.0.retain(|e| keep(&e.id, e));
     }
+}
+
+fn entity_bits_equal(a: &Entity, b: &Entity) -> bool {
+    a.id == b.id
+        && a.kind == b.kind
+        && a.dimension == b.dimension
+        && a.position.x.to_bits() == b.position.x.to_bits()
+        && a.position.y.to_bits() == b.position.y.to_bits()
+        && a.position.z.to_bits() == b.position.z.to_bits()
 }
 
 impl FromIterator<(EntityId, Entity)> for State {
@@ -275,8 +315,8 @@ impl SelectionAges {
 pub struct ClientReplica {
     session: Option<SessionId>,
     last_sent: Option<u64>,
-    sent: VecDeque<(u64, State)>,
-    acknowledged: Option<(u64, State)>,
+    sent: VecDeque<(u64, Arc<State>)>,
+    acknowledged: Option<(u64, Arc<State>)>,
     policy: Option<ReplicationPolicy>,
     selected_at: SelectionAges,
 }
@@ -761,7 +801,7 @@ impl ClientReplica {
         })
     }
 
-    fn usable_baseline(&self, tick: u64) -> Option<&(u64, State)> {
+    fn usable_baseline(&self, tick: u64) -> Option<&(u64, Arc<State>)> {
         self.acknowledged
             .as_ref()
             .filter(|(base_tick, _)| tick.saturating_sub(*base_tick) < HISTORY as u64)
@@ -859,7 +899,7 @@ impl ClientReplica {
                 .relevant_records
                 .saturating_add(current.0.len() as u64);
         }
-        let (current, force_full) = if let Some(policy) = self.policy {
+        let (current, force_full, identical_hint) = if let Some(policy) = self.policy {
             self.schedule_state::<PROFILE>(
                 current,
                 (observer, tick),
@@ -872,7 +912,7 @@ impl ClientReplica {
             if self.usable_baseline(tick).is_none() && full_size(&current) > keyframe_bytes {
                 return Err(KeyframeDeferred);
             }
-            (current, false)
+            (current, false, None)
         };
         let mut start = PROFILE.then(Instant::now);
         let usable_baseline = self.usable_baseline(tick);
@@ -889,7 +929,41 @@ impl ClientReplica {
             } else {
                 (None, current.values().copied().collect(), Vec::new())
             };
-        self.sent.push_back((tick, current));
+        // Share only the immediately preceding immutable state of this
+        // replica. Each tick still has its own ACK/history entry. A staged
+        // state is never mutated through an Arc; signed zero is significant.
+        let duplicate = self
+            .sent
+            .back()
+            .or(self.acknowledged.as_ref())
+            .filter(|(_, prior)| {
+                debug_assert!(
+                    identical_hint.is_none_or(|hint| hint == prior.bit_identical(&current))
+                );
+                identical_hint.unwrap_or_else(|| prior.bit_identical(&current))
+            })
+            .map(|(_, prior)| Arc::clone(prior));
+        if PROFILE {
+            phases.work.history_committed_records = phases
+                .work
+                .history_committed_records
+                .saturating_add(current.0.len() as u64);
+            if duplicate.is_some() {
+                phases.work.history_duplicate_states =
+                    phases.work.history_duplicate_states.saturating_add(1);
+                phases.work.history_duplicate_records = phases
+                    .work
+                    .history_duplicate_records
+                    .saturating_add(current.0.len() as u64);
+            } else {
+                phases.work.history_new_records = phases
+                    .work
+                    .history_new_records
+                    .saturating_add(current.0.len() as u64);
+            }
+        }
+        self.sent
+            .push_back((tick, duplicate.unwrap_or_else(|| Arc::new(current))));
         if PROFILE {
             phases.work.emitted_upserts = phases
                 .work
@@ -904,6 +978,21 @@ impl ClientReplica {
         self.last_sent = Some(tick);
         while self.sent.len() > HISTORY {
             self.sent.pop_front();
+        }
+        if PROFILE {
+            // Sharing is adjacent-only, so equal pointers form contiguous
+            // runs in chronological order even after ACK and expiry.
+            let mut last = None;
+            let mut capacity = 0;
+            for (_, state) in self.acknowledged.iter().chain(self.sent.iter()) {
+                let ptr = Arc::as_ptr(state);
+                if last != Some(ptr) {
+                    capacity += state.0.capacity() as u64;
+                    last = Some(ptr);
+                }
+            }
+            phases.work.peak_history_capacity_records =
+                phases.work.peak_history_capacity_records.max(capacity);
         }
         phase_mark::<PROFILE>(&mut start, &mut phases.frame);
         Ok(Some(Snapshot {
@@ -939,7 +1028,7 @@ impl ClientReplica {
         keyframe_bytes: usize,
         query_scratch: &mut QueryScratch<'_, '_>,
         phases: &mut ReplicaPhases,
-    ) -> Result<(State, bool), KeyframeDeferred> {
+    ) -> Result<(State, bool, Option<bool>), KeyframeDeferred> {
         let (observer, tick) = observer_tick;
         let scratch = &mut query_scratch.adaptive;
         let mut start = PROFILE.then(Instant::now);
@@ -959,12 +1048,13 @@ impl ClientReplica {
             }
             self.selected_at.replace_with(&current, tick);
             phase_mark::<PROFILE>(&mut start, &mut phases.staging);
-            return Ok((current, true));
+            return Ok((current, true, None));
         };
         // Keep changes already advertised in newer, unconfirmed snapshots. Omitting them
         // from a later delta against the older confirmed baseline would roll back the view.
         let unconfirmed = self.sent.back().filter(|(last, _)| last > base_tick);
-        let (mut staged, bytes) = if let Some((_, state)) = unconfirmed {
+        let (mut staged, bytes, unchanged_before_selection) = if let Some((_, state)) = unconfirmed
+        {
             if PROFILE {
                 phases.work.adaptive_carried = phases.work.adaptive_carried.saturating_add(1);
                 phases.work.carried_clone_records = phases
@@ -972,7 +1062,7 @@ impl ClientReplica {
                     .carried_clone_records
                     .saturating_add(state.0.len() as u64);
             }
-            let mut staged = state.clone();
+            let mut staged = (**state).clone();
             let mut relevant = current.keys().peekable();
             staged.retain(|id, _| {
                 while relevant.peek().is_some_and(|key| *key < id) {
@@ -980,14 +1070,38 @@ impl ClientReplica {
                 }
                 relevant.peek().is_some_and(|key| *key == id)
             });
-            staged.insert(observer.id, *observer);
+            // Retention only removes records. Own replacement preserves
+            // identity iff its exact bits already match the latest state.
+            let retained_all = staged.0.len() == state.0.len();
+            let unchanged = match staged.0.binary_search_by_key(&observer.id, |e| e.id) {
+                Ok(i) => {
+                    let same = retained_all && entity_bits_equal(&staged.0[i], observer);
+                    staged.0[i] = *observer;
+                    same
+                }
+                Err(i) => {
+                    debug_assert!(staged.0.len() < MAX_VISIBLE);
+                    staged.0.insert(i, *observer);
+                    false
+                }
+            };
             let bytes = delta_size(base, &staged);
-            (staged, bytes)
+            (staged, bytes, unchanged)
         } else {
             if PROFILE {
                 phases.work.adaptive_confirmed = phases.work.adaptive_confirmed.saturating_add(1);
             }
-            stage_confirmed_candidates(base, &current, observer, tick, &self.selected_at, scratch)
+            let (staged, bytes) = stage_confirmed_candidates(
+                base,
+                &current,
+                observer,
+                tick,
+                &self.selected_at,
+                scratch,
+            );
+            // Confirmed staging preserves previous bits on value-equal own
+            // positions, and charges every other membership/own change.
+            (staged, bytes, bytes == SNAPSHOT_FRAME_OVERHEAD)
         };
         if PROFILE {
             phases.work.staged_records = phases
@@ -998,6 +1112,10 @@ impl ClientReplica {
         if bytes > policy.delta_bytes {
             if PROFILE {
                 phases.work.fallback_keyframes = phases.work.fallback_keyframes.saturating_add(1);
+                phases.work.abandoned_staged_records = phases
+                    .work
+                    .abandoned_staged_records
+                    .saturating_add(staged.0.len() as u64);
             }
             // Mandatory removals or carried state cannot fit. A full current keyframe clears
             // stale entries and remains within the independently bounded full-frame cap.
@@ -1009,7 +1127,7 @@ impl ClientReplica {
             }
             self.selected_at.replace_with(&current, tick);
             phase_mark::<PROFILE>(&mut start, &mut phases.staging);
-            return Ok((current, true));
+            return Ok((current, true, None));
         }
         phase_mark::<PROFILE>(&mut start, &mut phases.staging);
         // Required full-frame admission has been decided; only now mutate age
@@ -1058,7 +1176,14 @@ impl ClientReplica {
         }
         query_scratch.recycle_relevant(current);
         phase_mark::<PROFILE>(&mut start, &mut phases.selection);
-        Ok((staged, false))
+        // All admitted candidates are unique non-own changes against the
+        // stage; no candidate can undo removal of an irrelevant record.
+        // If any change occurred, the previous complete state is distinct.
+        Ok((
+            staged,
+            false,
+            Some(unchanged_before_selection && admitted == 0),
+        ))
     }
 }
 
@@ -2988,6 +3113,73 @@ mod spatial_tests {
     }
 
     #[test]
+    fn adjacent_state_sharing_preserves_tick_identity_expiry_and_resync() {
+        let mut world = World::default();
+        let session = join(&mut world, 1, 0, Vec3::default());
+        world.spawn_object(0, Vec3::new(1.0, 0.0, 0.0)).unwrap();
+        let mut replica = ClientReplica::with_policy(ReplicationPolicy::default());
+        world.step();
+        let first = replica
+            .snapshot(&SpatialIndex::build(&world), session)
+            .unwrap();
+        let original = Arc::clone(&replica.sent.back().unwrap().1);
+        assert!(replica.acknowledge(first.tick));
+        for offset in 1..=HISTORY as u64 + 2 {
+            world.step();
+            let frame = replica
+                .snapshot(&SpatialIndex::build(&world), session)
+                .unwrap();
+            assert_eq!(frame.tick, first.tick + offset);
+            assert_eq!(
+                frame.baseline,
+                (offset < HISTORY as u64).then_some(first.tick)
+            );
+            assert!(Arc::ptr_eq(&original, &replica.sent.back().unwrap().1));
+            assert!(replica.sent.len() <= HISTORY);
+        }
+        assert!(!replica.acknowledge(first.tick + 1));
+        let newest = replica.sent.back().unwrap().0;
+        assert!(replica.acknowledge(newest));
+        assert!(Arc::ptr_eq(
+            &original,
+            &replica.acknowledged.as_ref().unwrap().1
+        ));
+        assert!(replica.sent.is_empty());
+        replica.request_resync();
+        assert_eq!(Arc::strong_count(&original), 1);
+        world.step();
+        let frame = replica
+            .snapshot(&SpatialIndex::build(&world), session)
+            .unwrap();
+        assert_eq!(frame.baseline, None);
+        assert!(!Arc::ptr_eq(&original, &replica.sent.back().unwrap().1));
+    }
+
+    #[test]
+    fn history_sharing_requires_every_coordinate_bit_and_membership() {
+        let mut world = World::default();
+        let session = join(&mut world, 1, 0, Vec3::default());
+        let object = world.spawn_object(0, Vec3::new(1.0, 0.0, 0.0)).unwrap();
+        let mut replica = ClientReplica::default();
+        world.step();
+        replica
+            .snapshot(&SpatialIndex::build(&world), session)
+            .unwrap();
+        let initial = Arc::clone(&replica.sent.back().unwrap().1);
+        let mut changed = (*initial).clone();
+        let mut e = *changed.get(&object).unwrap();
+        e.position.y = -0.0;
+        changed.insert(object, e);
+        assert_eq!(*initial, changed);
+        assert!(!initial.bit_identical(&changed));
+        e.position.y = 0.0;
+        changed.insert(object, e);
+        assert!(initial.bit_identical(&changed));
+        changed.retain(|id, _| *id != object);
+        assert!(!initial.bit_identical(&changed));
+    }
+
+    #[test]
     fn profiled_work_counts_confirmed_carried_and_full_without_changing_frames() {
         let mut world = World::default();
         let session = join(&mut world, 1, 0, Vec3::default());
@@ -3044,6 +3236,11 @@ mod spatial_tests {
             ),
             (1, 1, 1, 6, 2, 4)
         );
+        assert_eq!(total.history_committed_records, 6);
+        assert_eq!(total.history_duplicate_states, 2);
+        assert_eq!(total.history_duplicate_records, 4);
+        assert_eq!(total.history_new_records, 2);
+        assert_eq!(total.peak_history_capacity_records, 2);
     }
 
     #[test]
