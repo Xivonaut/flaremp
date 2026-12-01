@@ -100,7 +100,7 @@ function simulate({failure=false,reduced=false,data=snapshot,embedded,showcase=f
     setAttribute(k,v){this.attrs[k]=v}
     addEventListener(k,fn){this.events[k]=fn}
   }
-  const ids=Object.fromEntries(['#reallife-story','#life-caption','#build-brief-readout','#release-evidence','#access-path-readout','#motion-toggle','#motion-toggle-mobile','#tick-journey','#tick-caption','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#job-stage','#job-caption','#job-worker-label','#job-reserved','#job-count','#job-result','#demand-stage','#demand-group','#demand-count','#demand-delivery','#demand-result','#demand-caption','#residency-stage','#residency-count','#residency-bytes','#residency-caption','#visibility-stage','#visibility-count','#visibility-revision','#visibility-caption','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#soak-concept','#soak-stage','#soak-caption','#soak-p99','#soak-max','#soak-overruns','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
+  const ids=Object.fromEntries(['#reallife-story','#life-caption','#build-brief-readout','#release-evidence','#access-path-readout','#motion-toggle','#motion-toggle-mobile','#tick-journey','#tick-caption','#dimension-demo','#dimension-caption','#interest-demo','#interest-caption','#interest-scope','#interest-scope-in','#interest-scope-out','#sync-demo','#sync-caption','#mesh-demo','#mesh-caption','#sdk-demo','#sdk-caption','#diagnostics-concept','#diagnostics-caption','#authority-stage','#authority-caption','#entity-console','#entity-caption','#reconnect-stage','#reconnect-caption','#asset-stage','#asset-caption','#job-stage','#job-caption','#job-worker-label','#job-reserved','#job-count','#job-result','#demand-stage','#demand-group','#demand-count','#demand-delivery','#demand-result','#demand-caption','#residency-stage','#residency-count','#residency-bytes','#residency-caption','#visibility-stage','#visibility-count','#visibility-revision','#visibility-caption','#replay-stage','#replay-caption','#replay-result-text','#replay-result-detail','#soak-concept','#soak-stage','#soak-caption','#soak-p99','#soak-max','#soak-overruns','#version-demo','#version-caption','#version-result','#version-gate-detail','.version-dependency','#status'].map(s=>[s,new Element('div')]));
   if(showcase){delete ids['#status'];ids['#showcase-status']=new Element('p')}
   const buttons=['a','b','planned'].map(d=>Object.assign(new Element('button'),{dataset:{dimension:d}}));
   const lifeButtons=['work','civic','home'].map(d=>Object.assign(new Element('button'),{dataset:{life:d}}));
@@ -1007,9 +1007,24 @@ test('moving the player updates streaming radius, accessible state and geometry-
       const relevant=circles.filter(c=>c.classes.includes(name+'-near')||(range==='wide'&&c.classes.includes(name+'-wide')));
       assert.deepEqual(relevant,circles.filter(c=>Math.hypot(c.x-x,c.y-y)<=r));
       assert.ok(ids['#interest-caption'].textContent.includes(relevant.length+' of 8 entities highlighted'));
+      assert.equal(ids['#interest-scope'].dataset.relevant,String(relevant.length));
+      assert.equal(ids['#interest-scope-in'].textContent,String(relevant.length));
+      assert.equal(ids['#interest-scope-out'].textContent,String(8-relevant.length));
       assert.equal(ids['#interest-demo'].dataset.range,range);
     }
   }
+});
+
+test('streaming scope meter is original, segmented, and motion-safe on both pages',()=>{
+  for(const page of [html,showcaseHtml]){
+    assert.match(page,/id="interest-scope" data-relevant="2" aria-hidden="true"/);
+    const meter=page.split('class="stream-scope-meter"')[1].split('id="interest-caption"')[0];
+    assert.equal((meter.match(/<i><\/i>/g)||[]).length,8);
+    assert.match(meter,/8 illustrative entities · not bandwidth or player counts/);
+  }
+  assert.match(css,/grid-template-columns:repeat\(8,minmax\(0,1fr\)\)/);
+  assert.match(css,/\.pause-motion \.stream-scope-track i\{transition:none!important\}/);
+  assert.match(css,/prefers-reduced-motion:reduce\)\{\.stream-scope-track i\{transition:none!important\}/);
 });
 
 test('configured host evidence shows documented local runs, never arbitrary mod support',async()=>{

@@ -119,7 +119,7 @@ nav .brand{font-size:28px;color:#fff;text-shadow:0 0 20px #ff80a445}
 .pause-motion .platform-strip a,.pause-motion .control,.pause-motion .links a{transition:none!important}
 
 /* Interactive fixed-location city map; all geometry and counts are illustrative. */
-.feature-stream>.viz{grid-row:1/7;padding:22px 0 28px;min-height:340px}
+.feature-stream>.viz{grid-row:1/8;padding:22px 0 28px;min-height:340px}
 .interest-marker{transition:transform .45s cubic-bezier(.2,.7,.2,1)}
 .interest-demo[data-position="west"] .interest-marker{transform:translate(-85px,-35px)}
 .interest-demo .map-entity{fill:#62708a;transition:fill .25s ease}
@@ -131,6 +131,16 @@ nav .brand{font-size:28px;color:#fff;text-shadow:0 0 20px #ff80a445}
 .map-key{position:absolute;bottom:9px;left:9px;right:9px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 14px;background:#090e1fd0;border-radius:6px;padding:7px 5px;font-size:13px;color:#d7ddeb}
 .map-key span{display:flex;align-items:center;gap:5px}.map-key i{width:9px;height:9px;border-radius:50%;display:inline-block}.key-player{background:#ff638b}.key-active{background:#74f9dd}.key-idle{background:#62708a}
 .position-switcher{margin-top:8px}
+.stream-scope-meter{grid-column:1;min-width:0;margin-top:12px;padding:12px 14px;border:1px solid #74f9dd35;border-radius:12px;background:linear-gradient(115deg,#183037,#11182b 75%);box-shadow:inset 0 1px #ffffff0d}
+.stream-scope-meta{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;font-size:.95rem;color:#d4dfeb}
+.stream-scope-meta strong{font-size:1.35rem;color:#74f9dd;line-height:1}
+.stream-scope-meta span:last-child strong{color:#c6cde7}
+.stream-scope-track{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px;margin:9px 0}
+.stream-scope-track i{height:12px;border:1px solid #76829b;background:#36445c44;border-radius:4px;transition:background .28s ease,border-color .28s ease,box-shadow .28s ease,transform .28s ease}
+.stream-scope-meter[data-relevant="2"] i:nth-child(-n+2),.stream-scope-meter[data-relevant="3"] i:nth-child(-n+3),.stream-scope-meter[data-relevant="5"] i:nth-child(-n+5){background:#74f9dd;border-color:#bbffeb;box-shadow:0 0 10px #74f9dd55;transform:scaleY(1.12)}
+.stream-scope-meter small{color:#aab8cf;font-size:.8rem;line-height:1.3}
+.pause-motion .stream-scope-track i{transition:none!important}
+@media(prefers-reduced-motion:reduce){.stream-scope-track i{transition:none!important}}
 .pause-motion .interest-marker,.pause-motion .map-entity{transition:none!important}
 @media(prefers-reduced-motion:reduce){.interest-marker,.map-entity{transition:none!important}}
 @media(max-width:850px){.feature-stream>.viz{min-height:255px;padding-top:23px;padding-bottom:36px}}

@@ -201,7 +201,9 @@ function updateInterest(){
   interest.dataset.range=selectedRange;interest.dataset.position=selectedPosition;
   for(const b of interestButtons)b.setAttribute('aria-pressed',String(b.dataset.interest===selectedRange));
   for(const b of positionButtons)b.setAttribute('aria-pressed',String(b.dataset.position===selectedPosition));
-  const p=positions[selectedPosition];document.querySelector('#interest-caption').textContent=p.label+' · Illustration: '+p[selectedRange]+' of 8 entities highlighted. Not a measured game or network result.';
+  const p=positions[selectedPosition],count=p[selectedRange];document.querySelector('#interest-caption').textContent=p.label+' · Illustration: '+count+' of 8 entities highlighted. Not a measured game or network result.';
+  const scope=document.querySelector('#interest-scope'),inView=document.querySelector('#interest-scope-in'),outside=document.querySelector('#interest-scope-out');
+  if(scope&&inView&&outside){scope.dataset.relevant=String(count);inView.textContent=String(count);outside.textContent=String(8-count)}
 }
 for(const button of interestButtons)button.addEventListener('click',()=>{selectedRange=button.dataset.interest;updateInterest()});
 for(const button of positionButtons)button.addEventListener('click',()=>{selectedPosition=button.dataset.position;updateInterest()});
