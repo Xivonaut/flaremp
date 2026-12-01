@@ -897,11 +897,13 @@ mod memory_tests {
 
     #[test]
     fn process_sampler_joins_on_disconnect_or_reports_unsupported() {
-        if let Some(sampler) = ProcessMemorySampler::start() {
+        #[cfg(target_os = "linux")]
+        {
+            let sampler = ProcessMemorySampler::start().expect("Linux sampler starts");
             let summary = sampler.finish().unwrap();
             assert!(summary.samples + summary.unavailable >= 1);
-        } else {
-            assert!(!cfg!(target_os = "linux"));
         }
+        #[cfg(not(target_os = "linux"))]
+        assert!(ProcessMemorySampler::start().is_none());
     }
 }
