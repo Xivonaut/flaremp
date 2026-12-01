@@ -17,7 +17,8 @@ AAAA record is required for this IPv4 host. Creating this record does not order
 a domain or hosting product.
 
 Install `ops/flaremp-web/reference.Caddyfile` under `/etc/caddy/` and import it
-once from the existing Caddyfile. Validate before reload. It serves only the
+once before the existing `flaremp.Caddyfile` import, so the redirect snippet is
+defined before its use. Validate before reload. It serves only the
 reference page, its own CSS/JS and the listed original shared images. Other
 paths return 404, including the platform's development archive and status data.
 The root is the same atomically switched, tested release directory as the
@@ -26,11 +27,25 @@ separate in routing, content and canonical URL.
 
 The main teaser links to `./reference-server.html`, which remains a working
 separate-page fallback while DNS setup is pending. After the page release,
-public DNS and HTTPS have been verified, add a main-host redirect for
-`/reference-server.html` to `https://reallife.flaremp.net/`. The private loopback
+public DNS and HTTPS have been verified, import `flaremp_reference_redirect`
+inside the existing `flaremp.net` block. This redirects `/reference-server.html`
+to `https://reallife.flaremp.net/`. The private loopback
 listener at `http://127.0.0.1:19877/` exercises the reference host's routing
 without waiting for public DNS or a certificate. Public HTTPS is verified only
 after DNS has propagated and Caddy has obtained its certificate.
 
 Automatic website deployment never changes DNS, Caddy configuration, game
 services or core branches. It does not create a publicly playable server.
+
+## Verified rollout · 2026-12-01
+
+NOEZ accepted the new `reallife` A record to `5.231.3.251` with a five-minute TTL.
+The original four apex/www/TXT/MX records remained present. Public DNS resolved
+to the configured IPv4 address. Caddy obtained a publicly trusted certificate;
+an ordinary certificate-validating HTTPS request returned the reference page
+with status 200. No additional domain or hosting product was ordered.
+
+The main website release is `b3ca4f3b1169e2093dbbe5e1fc3609d8b91e079c`.
+The dedicated vhost uses the same atomic release. Platform-only paths return
+404 there. The main-host redirect is installed after public HTTPS verification;
+the relative reference link therefore opens the separate subdomain.

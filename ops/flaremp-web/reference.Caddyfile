@@ -1,5 +1,11 @@
-# Imported once from the existing /etc/caddy/Caddyfile after the checked web
-# release includes reference-server.html/css/js. DNS: reallife A 5.231.3.251.
+# Import once BEFORE flaremp.Caddyfile, which uses the redirect snippet, after
+# the checked release includes reference-server.html/css/js. DNS: reallife A
+# 5.231.3.251. The root imports must keep this snippet definition before its use.
+(flaremp_reference_redirect) {
+    @referenceServer path /reference-server.html
+    redir @referenceServer https://reallife.flaremp.net/ permanent
+}
+
 (flaremp_reference_site) {
     root * /srv/flaremp/current
     encode zstd gzip
