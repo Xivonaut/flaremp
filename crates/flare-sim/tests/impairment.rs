@@ -74,6 +74,19 @@ fn retained_owned_recovery_preserves_global_ticks_and_cumulative_accounting() {
         assert_eq!(report.baseline_recovered, 6);
         assert_eq!(report.resumed_clients, 6);
         assert_eq!(report.reconnect_ready, 6);
+        assert_eq!(report.retained_cycles.len(), 3);
+        for (i, cycle) in report.retained_cycles.iter().enumerate() {
+            assert_eq!(cycle.end_tick, (i as u64 + 1) * 137);
+            assert_eq!(cycle.converged_clients, 2);
+            assert_eq!(cycle.expired_clients, 2);
+            assert_eq!(cycle.baseline_recovered, 2);
+            assert_eq!(cycle.reconnect_ready, 2);
+            assert_eq!(
+                cycle.deliveries + cycle.aggregate_deferrals + cycle.keyframe_deferrals,
+                2 * 134
+            );
+            assert!(cycle.min_client_deliveries > 0 && cycle.max_consecutive_deferrals < 32);
+        }
         assert_eq!(
             report.downstream.offered + report.aggregate_deferrals + report.keyframe_deferrals,
             2 * 3 * (137 - 3)
@@ -85,6 +98,61 @@ fn retained_owned_recovery_preserves_global_ticks_and_cumulative_accounting() {
         assert!(report.peak_tick_payload_bytes <= budget.aggregate_bytes);
         assert!(report.peak_tick_keyframe_bytes <= budget.keyframe_bytes);
     }
+}
+
+#[test]
+fn retained_cycle_fairness_accounts_for_real_deferrals() {
+    use flare_sim::impairment::{run_retained_owned_recovery, OwnedRecoveryBudget};
+    let scenario = Scenario {
+        players: 8,
+        entities: 616,
+        movement_ticks: 120,
+        settle_ticks: 60,
+        clustered: true,
+        policy: Some(ReplicationPolicy::new(1024).unwrap()),
+    };
+    let budget = OwnedRecoveryBudget {
+        aggregate_bytes: flare_server::MAX_LEASE_POSE_DELIVERY_BYTES,
+        keyframe_bytes: flare_sync::MAX_FULL_FRAME_BYTES,
+    };
+    let r = run_retained_owned_recovery(scenario, budget, 2);
+    assert_eq!(r, run_retained_owned_recovery(scenario, budget, 2));
+    assert_eq!(r.retained_cycles.len(), 2);
+    for cycle in &r.retained_cycles {
+        assert!(cycle.aggregate_deferrals > 0);
+        assert!(cycle.min_client_deliveries > 0 && cycle.max_consecutive_deferrals < 32);
+        assert_eq!(
+            cycle.deliveries + cycle.aggregate_deferrals + cycle.keyframe_deferrals,
+            8 * 194
+        );
+        assert_eq!(
+            (
+                cycle.baseline_recovered,
+                cycle.reconnect_ready,
+                cycle.converged_clients,
+                cycle.expired_clients
+            ),
+            (8, 8, 8, 8)
+        );
+    }
+    assert_eq!(
+        r.retained_cycles.iter().map(|c| c.deliveries).sum::<u64>(),
+        r.downstream.offered
+    );
+    assert_eq!(
+        r.retained_cycles
+            .iter()
+            .map(|c| c.aggregate_deferrals)
+            .sum::<u64>(),
+        r.aggregate_deferrals
+    );
+    assert_eq!(
+        r.retained_cycles
+            .iter()
+            .map(|c| c.keyframe_deferrals)
+            .sum::<u64>(),
+        r.keyframe_deferrals
+    );
 }
 
 #[test]

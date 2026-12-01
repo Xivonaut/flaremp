@@ -187,6 +187,8 @@ For longer isolated observations, append `--repeat 6 --memory` to each command a
 
 For bounded retained-world recovery, append `--retained 2 --memory` instead of `--repeat`: the same synthetic world, sessions, monotonic ticks and link counters persist across cycles. Each cycle includes explicit cache loss, ownership renewal, trusted replacement, convergence and expiry; subsequent cycles reassign fresh leases and alternate movement direction. Counts represent client-cycles, not distinct clients. The unpaced reference uses `--budgeted-recovery --layout distributed|clustered --retained 2` (no `--memory`). Retained count is 1–12 and mutually exclusive with repeat, with a mandatory single explicit layout. This is a finite precursor, not 72-hour acceptance.
 
+For `--retained 2..12`, the deterministic report includes bounded per-cycle totals, min/max client deliveries, longest deferral streak, baseline/reconnect completion, convergence and expiry. Each cycle must pass its own accounting and fairness checks; aggregate success alone is insufficient. The one-cycle path leaves the new list empty.
+
 This is an original local fixture; output distinguishes logical offered/received bytes and virtual accepted-view latency from elapsed server tick work. It does not open a network endpoint.
 
 Adaptive replication preserves confirmed and already advertised state, prioritizes the controlling entity, checks mandatory removals first, and schedules eligible changes by age and distance. The local host remains eager by default until the adaptive mode consistently meets the tick-budget target. See [performance evidence](docs/performance.md).

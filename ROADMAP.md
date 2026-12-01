@@ -592,11 +592,13 @@ Initial instrumentation and phase-order regression implemented; 351 local Rust t
 
 **ADR-149 merged:** exact head `7f57814a9dffc17b0ab4f8f19eaeeb22d22a102d`, PR 46580373481 and push 46580365025, eight green jobs and six valid native artifacts each. PR #8 merged conflict-free with unchanged base/head at `8eb6749873a9410000cf69ebf36518399a562039`. No production capacity or sustained acceptance.
 
-### Retained-world owned recovery (M04/M05; ADR-150; code in progress)
+### Retained-world owned recovery (M04/M05; ADR-150; local finite evidence, CI pending)
 
 New branch `foundation/owned-sync-retained-world`: retain one original world and trusted sessions across 1–12 bounded cycles rather than recreating the host. Monotonic tick, connection and generation boundaries; explicit in-cycle cache loss/rebind, convergence and expiry; alternate movement direction and reassign only after expiry and empty predictor. Cumulative active opportunities, conserved links, fair caps and client-cycle counts. Require one-cycle exact parity with the existing fixture, repeat deterministic retained-world parity and paced/unpaced report equality, separate full-capacity layout measurements with RSS and deadline evidence, no sustained claim. CI adds two full-capacity retained cycles per layout; longer observations and dedicated 72-hour evidence remain separate.
 
 Initial code and 352 local Rust tests pass; 514 paced ticks per layout, exact independent unpaced parity and original one-cycle parity; 256 client-cycle recoveries, reconnects, convergences and expiries each layout; all caps and conservation checks pass. Final host P99 9.545/16.314 ms and 3/2 misses, RSS sampled maxima 6,796/84,228 KiB. Earlier short samples 0/1 misses. Longer retained cycles, per-cycle fairness and exact-head CI pending; no full milestone acceptance.
+
+**Twelve-cycle evidence:** retained 128/10,000 in each layout, 3,084 ticks/layout, exact paced/unpaced report parity including each cycle's fairness, convergence, expiry and recovery counts; 1,536/1,536 client-cycle completions of each event per layout, no overflow/backpressure or budget violation. Distributed 254 deliveries/client/cycle; dense 141–184 across individual cycle ranges, longest deferral streak 15, aggregate/keyframe maxima 121,268/102,696 bytes. Host P99 3.112/11.315 ms, loop P99 4.527/12.247 ms, 0/3 misses, worst dense tick 2026 excess 7.075 ms, replication 28.122 ms (staging 14.845 ms); actual payload 16,512 bytes, no deferral. Sampled RSS maxima 9,188/85,048 KiB; the bounded sample vectors grow with ticks and dedicated sustained/72-hour acceptance remains open. See verification for actual per-cycle table and phase/RSS context. Exact-head CI required for finite submilestone; further planned fixed-memory sample aggregation for longer retained-world periods.
 
 ## Performance acceptance
 

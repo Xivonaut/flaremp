@@ -148,6 +148,14 @@ fn main() {
                         && report.peak_tick_keyframe_bytes <= budget.keyframe_bytes
                 );
                 assert!(report.min_client_deliveries > 0 && report.max_consecutive_deferrals < 32);
+                if retained_cycles > 1 {
+                    assert_eq!(report.retained_cycles.len(), retained_cycles as usize);
+                    for cycle in &report.retained_cycles {
+                        assert!(
+                            cycle.min_client_deliveries > 0 && cycle.max_consecutive_deferrals < 32
+                        );
+                    }
+                }
                 assert!(report.max_initial_view_ticks < 60);
                 assert!(report.max_baseline_recovery_ticks < 60 && report.max_reconnect_ticks < 60);
                 if clustered && players == 128 && entities == 10_000 {
