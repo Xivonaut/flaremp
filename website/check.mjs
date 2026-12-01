@@ -169,8 +169,8 @@ test('status render, evidence links and dimension toggle work on a synthetic DOM
   const cards = current.children.find(child => child.className === 'core-observation-grid').children;
   assert.deepEqual(cards.map(card => card.dataset.state), ['verified', 'fixture', 'planned']);
   assert.match(cards[1].children[1].textContent, /256 synthetic clients and 10,000 entities/);
-  assert.match(cards[1].children[1].textContent, /6\/7 missed deadlines/);
-  assert.match(cards[2].children[1].textContent, /No code change is reported/);
+  assert.match(cards[1].children[1].textContent, /27\/9 missed deadlines/);
+  assert.match(cards[2].children[1].textContent, /acceptance and review remain open/);
   assert.match(archiveCss, /\.core-observation-grid\s*\{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, 15rem\), 1fr\)\)/);
   assert.ok(archiveLinks.some(x=>x.href?.endsWith(snapshot.coreCommit)));
   if(snapshot.coreCi?.runId)assert.ok(archiveLinks.some(x=>x.href?.endsWith(snapshot.coreCi.runId)));
@@ -1469,7 +1469,12 @@ test('chapter films load only in view and pause on exit, user pause, reduced mot
   reduceMotion.matches=false;window.navigator.connection.saveData=true;mediaEvents.change();assert.equal(b.loads,0);
   window.navigator.connection.saveData=false;mediaEvents.change();await Promise.resolve();assert.equal(b.loads,1);
   paused=true;buttonEvents.click();assert.ok(a.paused&&b.paused);
-  paused=false;b.ended=true;b.currentTime=9;buttonEvents.click();await Promise.resolve();assert.equal(b.currentTime,0);
+  paused=false;b.ended=true;b.paused=true;b.currentTime=9;b.listeners.ended();
+  const completedPlays=b.plays;
+  buttonEvents.click();await Promise.resolve();assert.equal(b.currentTime,9);assert.equal(b.plays,completedPlays);
+  document.hidden=true;events.visibilitychange();document.hidden=false;events.visibilitychange();
+  enter(b);await Promise.resolve();assert.equal(b.plays,completedPlays,'a completed visit must not replay on visibility or observer updates');
+  leave(b);enter(b);await Promise.resolve();assert.equal(b.currentTime,0);assert.equal(b.plays,completedPlays+1);
   b.listeners.error();assert.ok(!b.classes.has('is-ready'));assert.ok(b.paused);const plays=b.plays;leave(b);enter(b);assert.equal(b.plays,plays);
   assert.doesNotThrow(()=>runInNewContext(code,{window:{},document:{querySelectorAll(){throw Error('must not query without observer')}}}));
   assert.equal((showcaseHtml.match(/<video data-scene-video/g)||[]).length,2);

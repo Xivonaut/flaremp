@@ -1202,3 +1202,24 @@ and website tree `58266bfe6d1f74d5faf532620771910583663a9b`. The timer was
 active/waiting and the last deployment service exited successfully. The
 automatic service checks new website trees before activation. A Git commit
 alone is insufficient to confirm its public activation.
+
+## Completed chapter visits and current core evidence · 2026-12-01
+
+Completed waterfront/evening clips now retain their last frame after global
+pause/resume, tab visibility changes and repeated observer notifications during
+the same visit. They restart only after leaving and re-entering the section.
+The existing 18% visibility, lazy loading, mute, failure poster, data saving
+and reduced-motion behavior is preserved. No video or logo bytes changed.
+
+The current core observation pins draft PR #14 at `8ef4fe2`, roadmap blob
+`0f20f816365ac0e23e4abb62d254b9da13193265` and verification blob
+`5a386d50b77d761485bc44c0420c36eeadc3c9f8`. PR workflow 46653206272
+completed successfully with all four native/Node Linux/Windows jobs observed.
+ADR-155 is implemented in the draft and remains unmerged. Longer distributed
+and dense control samples retain 27/9 deadline misses and mixed timing.
+Merged ADR-154 evidence remains independently pinned.
+
+Local validation includes JavaScript syntax and the full 183-test web suite,
+both offline still-image previews, and a regression covering completed clips
+across pause/tab/observer events and replay on re-entry. No fresh visual
+browser review was performed for this state-management change.

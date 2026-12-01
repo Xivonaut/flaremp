@@ -91,25 +91,35 @@ if(harborVideo&&typeof harborVideo.load==='function'){
 // Chapter films: self-hosted footage plays once per visit, only while visible.
 if(typeof window.IntersectionObserver==='function'){
   const films=[...document.querySelectorAll('[data-scene-video]')];
-  const visibleFilms=new Set(),requestedFilms=new WeakSet(),pendingFilms=new WeakSet(),failedFilms=new WeakSet();
+  const visibleFilms=new Set(),requestedFilms=new WeakSet(),pendingFilms=new WeakSet(),failedFilms=new WeakSet(),completedFilms=new WeakSet();
   const mayPlay=video=>visibleFilms.has(video)&&!document.hidden&&!reduceMotion.matches&&!document.documentElement.classList.contains('pause-motion')&&!window.navigator?.connection?.saveData&&!failedFilms.has(video);
   const updateFilm=video=>{
     if(!mayPlay(video)){video.pause();return;}
     if(!requestedFilms.has(video)){requestedFilms.add(video);video.muted=true;video.preload='auto';video.src=video.dataset.src;video.load();}
-    if(pendingFilms.has(video)||!video.paused&&!video.ended)return;
+    if(completedFilms.has(video)||pendingFilms.has(video)||!video.paused&&!video.ended)return;
     pendingFilms.add(video);
-    if(video.ended)video.currentTime=0;
     const finish=()=>{pendingFilms.delete(video);if(!mayPlay(video))video.pause()};
     const rejected=()=>{pendingFilms.delete(video);video.classList.remove('is-ready')};
     try{Promise.resolve(video.play()).then(finish,rejected)}catch{rejected()}
   };
   const refreshFilms=()=>{for(const video of films)updateFilm(video)};
   const filmObserver=new window.IntersectionObserver(entries=>{
-    for(const entry of entries){if(entry.isIntersecting&&entry.intersectionRatio>=.18)visibleFilms.add(entry.target);else visibleFilms.delete(entry.target);updateFilm(entry.target)}
+    for(const entry of entries){
+      const video=entry.target;
+      if(entry.isIntersecting&&entry.intersectionRatio>=.18){
+        if(!visibleFilms.has(video)&&completedFilms.has(video)){
+          completedFilms.delete(video);
+          video.currentTime=0;
+        }
+        visibleFilms.add(video);
+      }else visibleFilms.delete(video);
+      updateFilm(video);
+    }
   },{threshold:[0,.18]});
   for(const video of films){
     video.muted=true;
     video.addEventListener('loadeddata',()=>{if(!failedFilms.has(video))video.classList.add('is-ready')});
+    video.addEventListener('ended',()=>{completedFilms.add(video)});
     video.addEventListener('error',()=>{failedFilms.add(video);video.classList.remove('is-ready');video.pause()});
     filmObserver.observe(video);
   }

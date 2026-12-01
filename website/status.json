@@ -1,11 +1,11 @@
 {
   "latestCoreObservation": {
-    "observedAt": "2026-12-01T12:28:39Z",
+    "observedAt": "2026-12-01T13:32:13Z",
     "pr": 14,
     "branch": "foundation/single-world-256-history",
-    "sourceCommit": "0f73e30b8927950e3362c88b843f6205be9cdb1e",
-    "roadmapBlob": "79461777bc7c8fe3efb30e09018ccb8f5f447c8c",
-    "verificationBlob": "1e0bc3af22a7ae705dba5f24287f9f2d7b39d41c",
+    "sourceCommit": "8ef4fe230cb578de9c5b322c2977884ffc951553",
+    "roadmapBlob": "0f20f816365ac0e23e4abb62d254b9da13193265",
+    "verificationBlob": "5a386d50b77d761485bc44c0420c36eeadc3c9f8",
     "previousMerge": "b1c1d7bac486944bbbd79e1c5d329d2c6e3befa3",
     "mergedFixture": {
       "pr": 13,
@@ -15,11 +15,11 @@
       "worlds": 1,
       "clientsPerWorld": 256
     },
-    "runId": "46645086537",
+    "runId": "46653206272",
     "conclusion": "success",
     "verified": "PR #13 merged ADR-154: bounded replica work diagnostics, a profiled/control comparison and a gated confirmed-baseline lookup optimization. Independent Linux/Windows native and Node PR jobs passed at the recorded final revision. Existing finite 128/256-client reports retain exact deterministic parity.",
-    "fixture": "One original local world with 256 synthetic clients and 10,000 entities. Two dense profiled runs recorded P99 bounds of 33.6/32.6 ms and 6/7 missed deadlines. Outer-only controls recorded 29.7/27.9 ms and 7/8 misses. Sustainable timing, memory reduction and full-stack efficiency remain unverified.",
-    "pending": "Draft PR #14 scopes ADR-155: measure immutable replica-history duplication and copy efficiency before considering shared immutable state or scratch reuse. No code change is reported at this documentation revision. A shared world with 512 or at least 1,000 players, sustained operation, physical transport and mesh remain planned."
+    "fixture": "One original local world with 256 synthetic clients and 10,000 entities. Draft PR #14 implements bounded replica-history diagnostics, immutable consecutive-state sharing and a small unchanged-view scheduling candidate. Original 128/256-client reports match prior references in both layouts, including four retained cycles. The longer distributed/dense paced controls report P99 bounds of 26.1/23.9 ms and 27/9 missed deadlines. Exact-revision PR CI passed four native/Node Linux/Windows jobs. This draft remains unmerged; sustainable timing and full-stack efficiency remain unverified.",
+    "pending": "ADR-155 acceptance and review remain open for draft PR #14. Repeated timing is mixed, so the sustained 25 ms gate remains open. A shared world with 512 or at least 1,000 players, physical transport and mesh remain planned."
   },
   "updated": "2026-12-01T08:37:38Z",
   "webBranchCheck": {
