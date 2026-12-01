@@ -509,6 +509,32 @@ Worst distributed world 1 tick 288, 49.909 ms excess, lag/pre/host/post 0.205/22
 
 Initial local verification: 358 Rust tests (0 failed/skipped), format, warning-denied Clippy, all-target check and release scale example build pass. New tests verify histogram pooling against exact reference including overflow, and concurrent two-world identity/overlap, pooled count and report parity. Native one-cycle full-capacity smoke commands added in both layouts; exact-head CI pending.
 
+**Longer overlapping evidence (2026-12-01), exact source of `db463d17246a5a4df43fbceed4610cb52ab236c6`:** separately run `cargo run --offline --locked --release -p flare-sim --example owned_scale_profile -- 8 128 10000 8 distributed` and `... 8 128 10000 8 clustered`. Shared Linux x86_64 AMD EPYC 9V74, nine available logical processors, Rust 1.85.1. All tracked source blobs matched the GitHub tree; each run completed successfully. 2,056 ticks/world, 16,448 pooled samples/layout, eight exact unpaced reference matches/layout and 8,192 client-cycle completions each for recovery, reconnect, convergence and expiry. All link conservation, fairness and independent byte-cap assertions passed. No code change between the two-cycle and eight-cycle measurements; do not infer a speedup or a dedicated-machine memory requirement.
+
+| Layout | Actual common active s | Start spread ms | Host bound P50/P95/P99/max ms | Loop bound P50/P95/P99/max ms | Misses | Host/loop >100 ms samples | RSS max KiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Distributed | 68.501 | 0.685 | 1.2/1.8/3.2/21.810 | 1.6/2.6/4.4/34.667 | 1 | 0/0 | 42,048 |
+| Clustered | 68.550 | 1.011 | 6.0/9.5/13.5/46.250 | 6.7/11.1/16.6/60.142 | 26 | 0/0 | 660,684 |
+
+| World | Distributed host/loop P99 bound ms | Misses | Worst excess ms | Clustered host/loop P99 bound ms | Misses | Worst excess ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 0 | 2.5/3.5 | 0 | 0 | 12.6/15.9 | 1 | 12.380 |
+| 1 | 2.5/3.6 | 0 | 0 | 12.1/15.7 | 4 | 12.031 |
+| 2 | 2.8/4.4 | 1 | 4.675 | 13.9/15.9 | 5 | 27.601 |
+| 3 | 3.4/4.3 | 0 | 0 | 16.4/20.5 | 5 | 11.200 |
+| 4 | 2.5/3.3 | 0 | 0 | 13.9/16.5 | 3 | 16.704 |
+| 5 | 4.3/5.3 | 0 | 0 | 13.3/16.0 | 1 | 8.954 |
+| 6 | 4.0/5.5 | 0 | 0 | 13.2/16.3 | 2 | 3.986 |
+| 7 | 2.5/3.3 | 0 | 0 | 13.6/15.1 | 5 | 22.529 |
+
+Worst distributed world 2 tick 1718, lag/pre/host/post 3.341/30.407/4.049/0.210 ms; 128 deliveries, 19,387 payload bytes, zero deferrals. Worst dense world 2 tick 1734, 0.791/0.930/46.165/13.046 ms; host ingress/simulation/index/replication 10.235/0.070/6.111/29.745 ms, replication relevance/staging/selection/frame/enqueue/residual 10.673/6.394/5.143/2.905/4.184/0.445 ms; 108 deliveries, 20 aggregate deferrals, 108,682 payload bytes, zero keyframes. This is elapsed attribution, not proof of CPU causality. Both layouts had zero host backpressure and link overflow. Per-world peak payload/keyframe 50,562/38,786 distributed and 121,268/102,696 dense against unchanged 150,000/102,696 caps; dense 84,058 aggregate and 11,204 keyframe deferrals/world, maximum consecutive active deferrals 15, 1,272–1,377 deliveries/client (distributed 2,032 each). Accepted-view virtual P50/P95/P99 0/66.667/133.333 ms distributed and 0/133.333/200.000 ms dense. Total logical downstream offered bytes 338,534,304/1,434,060,968, not physical throughput.
+
+Each process RSS capture has 69 available samples. Distributed first closed window 1,832–38,988 KiB; last closed 42,000–42,000; final partial 42,000–42,000. Dense first closed 1,788–660,684; last closed 525,520–656,508; final partial 525,520–656,644. The sampled maximum is ~645 MiB dense for the entire in-process fixture including synthetic clients, not the full server stack. No dedicated-hardware, 32-GiB machine, 72-hour, single-world or network acceptance. Despite both pooled P99 bounds below 25 ms, 27 observed deadline misses and prior >100 ms tails remain open. No optimization claim or relaxed timing target.
+
+Exact previous code head `db463d17246a5a4df43fbceed4610cb52ab236c6` passed [PR run 46612184832](https://github.com/Xivonaut/flaremp/actions/runs/46612184832): Linux/Windows native and Node jobs all green (including both full-scale one-cycle smokes), six non-expired nonzero native artifacts with SHA-256 metadata at that exact head. The follow-up documentation head needs its own checks before merge.
+
+Fresh local verification after the eight-cycle runs: 358 Rust tests, zero failures/ignored; offline locked workspace format, warning-denied all-target Clippy and all-target check passed. The follow-up changes documentation only; source is unchanged.
+
 ## CI diagnosis and acceptance
 
 On 2026-12-01, exact head `6cd2e5540616fca890bd692adeee7c38f7ee000d` (push 46542444540 / PR 46542453716) reached actual runner steps on both platforms. Both independent Node fixture jobs passed. The Linux and Windows native jobs reached the warning-denied Clippy step after their workspace tests and failed on the same `clippy::assertions_on_constants` diagnostic (Rust stable 1.100.1, `crates/flare-server/src/soak.rs:904`). Replace the runtime constant platform assertion in the existing sampler test with compile-time platform selection: Linux must start and finish the sampler; other platforms must return unsupported. No lint suppression, CI weakening or platform feature change. Recheck the new exact head and artifacts before merge.

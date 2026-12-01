@@ -643,7 +643,15 @@ Per-cycle records (at most twelve, empty on the one-cycle compatibility path) co
 
 ## Performance targets (not fully verified)
 
-128 players/world; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 1,000 simulated clients across test deployments; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution.
+128 players/world is the current implemented admission ceiling; 10,000 entities/world; 30 Hz; tick processing P99 < 25 ms; 5% packet loss and 250 ms latency; 72-hour soak. Benchmark crowded and distributed populations and report bandwidth, memory, CPU and tick distribution. The mandatory later gate is at least 1,000 concurrently active players in one logical persistent world, not independent test deployments. The primary self-hosting target is 32 GiB machine RAM (16 GiB stretch), 8–16 high-performance physical CPU cores and 1 Gbit/s; see the roadmap for the full-stack resource budget. None of these larger-world deployment targets are verified.
+
+## ADR-153 — One-world capacity and visibility budget (planned)
+
+**Decision:** first extend capacity through explicit trusted configuration without changing the existing default 128-player contract. The world, host (active + suspended + reserved population), resource configuration and checkpoint encoder/decoder must agree on one validated ceiling; preserve checked identities and failed-admission atomicity. Audit fixed limits before implementation, including aggregate and keyframe budget defaults, identity strides, checkpoint compatibility and fixture bounds. The single-writer rule remains; read-only replication work is a candidate for bounded parallelization only with exact output parity. A transparent mesh is an alternative if measured single-host bottlenecks justify it; not a substitute for one-world semantics or a way to silently multiply resource requirements.
+
+**Visibility:** `MAX_VISIBLE = 512` is a separate per-view protocol constraint, not a population capacity. A 1,000-player clustered test must explicitly measure visibility pressure, direct interaction reachability, age/freshness and the effect of this limit. Do not equate admission with co-located playability or claim every player is mutually visible using the present bounded view. Any future visibility/codec change needs versioned compatibility, bounded bytes and reference parity; never silently drop required interaction state to meet a CPU or memory goal.
+
+**Acceptance sequence:** preserve the legacy 128/10,000 reference; at 256, 512 and >=1,000 clients in the same world, test full/over-capacity admission, suspended/reserved slots and replacement/reconnect, checkpoint restore, unique identities, shared map encounters and authoritative state, deterministic distributed/clustered recovery, expiry and fair deferral with independent output caps. Report per-peer and aggregate state/byte/RSS/CPU costs, latency and deadline misses; use isolated reproducible comparisons, and include a documented 32-GiB machine or enforced limit prior to claiming the efficiency target. Real transport, full stack, 72-hour soak and supported game integration remain separate gates.
 
 ### Replication baseline recovery and load profile
 
