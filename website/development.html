@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="description" content="FLAREMP — an independent multiplayer infrastructure project. Explore the technology and transparent development roadmap.">
+<title>FLAREMP — Development archive</title>
+<link rel="stylesheet" href="./site.css">
+<link rel="stylesheet" href="./evidence.css">
+  <link rel="stylesheet" href="./archive.css">
+<link rel="stylesheet" href="./technology.css">
+</head>
+<body class="development-archive">
+<a class="skip-link" href="#main">Skip to content</a>
+<nav aria-label="Main navigation" id="page-top" tabindex="-1">
+<a class="brand" href="./index.html">FLARE<span>MP</span>
+</a>
+<div class="links">
+<a href="./index.html">Showcase</a>
+<a href="#technology">Technology</a>
+<a href="#creators">Creators</a>
+<a href="#access">Access</a>
+<a href="#progress">Development</a>
+<button type="button" class="control motion-control" id="motion-toggle" aria-pressed="false">Pause animation</button>
+</div>
+</nav>
+<div class="motion-dock" role="group" aria-label="Mobile page controls">
+  <button type="button" class="control" id="motion-toggle-mobile" aria-pressed="false">Pause animation</button>
+  <a href="#page-top" class="motion-top-link">Back to top</a>
+</div>
+<main id="main">
+<section class="section" id="progress">
+<a class="hero-secondary" href="./index.html">Return to the FLAREMP experience</a>
+<div class="kicker">Open development</div>
+<h2>Follow the build.</h2>
+<p class="intro">Status is sourced from the development roadmap. Implementation in local fixtures does not mean production-ready or verified in CI.</p>
+<div id="status" aria-live="polite">
+<p>Loading the latest saved project snapshot…</p>
+</div>
+<noscript>
+<p>JavaScript is needed to display the roadmap snapshot.</p>
+</noscript>
+</section>
+<div class="hero-stage" id="hero-stage">
+<section class="hero" id="cinematic-hero">
+<div class="harbor-view" aria-hidden="true"></div>
+<div class="hero-copy">
+<div class="hero-eyebrow"><svg class="harbor-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" fill="currentColor" aria-hidden="true" focusable="false">
+  <g transform="rotate(-8 80 80)">
+    <path d="M37 110 57 30l79-11-8 17-57 12-4 18 49-9-9 17-45 9-6 28z"/>
+    <path d="m79 24 11-18 6 15zm22-4 16-17-2 15z"/>
+    <path d="M18 127q22-23 49-13 22 9 40 1 17-8 31-7l-4 11q-13 0-28 8-20 9-42-1-21-9-49 10z"/>
+    <path d="M21 142q24-18 46-9 19 8 38 1l17-7-5 10-13 6q-18 8-39-1-18-8-46 6z"/>
+  </g>
+</svg> Flare Bay · Port district</div>
+<h1>FLARE<span>MP</span></h1>
+<div class="hero-subline">A whole new world of multiplayer.</div>
+<p>One world for players, server owners and creators. A server-authoritative foundation, with GTA VI integration conditional on an authorized interface.</p>
+<div class="hero-actions"><a class="cta" href="#technology">Explore the technology</a><a class="hero-secondary" href="#progress">Development status</a></div>
+<p class="hero-disclaimer">Independent project · in development · no game integration yet</p>
+</div>
+<small class="harbor-credit">Flare Bay · Concept artwork</small>
+<div class="hero-scroll-cue" aria-hidden="true"><span class="scroll-mouse"><i></i></span><span>SCROLL TO EXPLORE</span></div>
+<div class="hero-chapter" aria-hidden="true"><small>THE WORLD CONCEPT</small><strong>Beyond<br><em>the horizon.</em></strong></div>
+</section>
+</div>
+<section class="platform-strip" id="platform-overview" role="navigation" aria-label="Explore platform concepts" tabindex="-1">
+<a class="platform-route platform-client" href="#platform-client"><svg class="platform-glyph" viewBox="0 0 72 72" aria-hidden="true" focusable="false"><path d="M9 15h54v36H9zM29 51v8m14-8v8M21 59h30" fill="#16243b" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M15 43 35 25l7 10 7-5 9 13" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="51" cy="23" r="5" fill="#ffb9a4"/><path d="M36 34v10M31 39h10" stroke="#a9ffe7" stroke-width="2"/></svg><div class="platform-route-copy"><span class="platform-audience">FOR PLAYERS</span><strong>FLARE Client</strong><small>Explore prediction, sync and responsive presentation.</small><span class="platform-route-state">Local fixture · launcher planned</span></div><span class="platform-route-cta">Explore client</span></a>
+<a class="platform-route platform-server" href="#platform-server"><svg class="platform-glyph" viewBox="0 0 72 72" aria-hidden="true" focusable="false"><path d="M13 14h46v13H13zM13 30h46v13H13zM13 46h46v13H13z" fill="#18333e" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M20 20h6m-6 16h6m-6 16h6M40 20h12m-12 16h12m-12 16h12" stroke="#a9ffe7" stroke-width="2" stroke-linecap="round"/><circle cx="32" cy="20" r="2" fill="#ffb9a4"/><circle cx="32" cy="36" r="2" fill="#ffb9a4"/><circle cx="32" cy="52" r="2" fill="#ffb9a4"/></svg><div class="platform-route-copy"><span class="platform-audience">FOR HOSTS</span><strong>FLARE Server</strong><small>Explore single authority, world state and streaming.</small><span class="platform-route-state">Local fixture · release pending</span></div><span class="platform-route-cta">Explore server</span></a>
+<a class="platform-route platform-sdk" href="#platform-creator"><svg class="platform-glyph" viewBox="0 0 72 72" aria-hidden="true" focusable="false"><rect x="9" y="14" width="54" height="44" rx="5" fill="#29243e" stroke="currentColor" stroke-width="2"/><path d="M9 24h54M25 34l-8 7 8 7m22-14 8 7-8 7m-6-15-10 16" fill="none" stroke="#a9ffe7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="19" r="2" fill="#ffb9a4"/><circle cx="23" cy="19" r="2" fill="#ffb9a4"/></svg><div class="platform-route-copy"><span class="platform-audience">FOR CREATORS</span><strong>FLARE SDK</strong><small>Explore gamemodes, TypeScript and modular plugins.</small><span class="platform-route-state">Local data tools · runtime planned</span></div><span class="platform-route-cta">Explore SDK</span></a>
+</section>
+<section class="build-brief" aria-labelledby="build-brief-title">
+<div class="brief-heading"><div><span class="kicker">Development pulse · saved evidence</span><h2 id="build-brief-title" tabindex="-1">Explore the vision. Know the facts.</h2></div><a href="#progress">Full development evidence</a></div>
+<div id="build-brief-readout" aria-live="polite">
+<p class="brief-source">Current snapshot not confirmed. The platform is in private development.</p>
+<dl class="brief-grid"><div><dt>Local fixture tests</dt><dd>Not confirmed</dd></div><div><dt>Exact-commit CI</dt><dd>Not confirmed</dd></div><div><dt>Verified milestones</dt><dd>Not confirmed</dd></div></dl>
+</div>
+<p class="brief-boundary">Saved observations, not live telemetry or release approval. No public downloads or game integration.</p>
+</section>
+<section class="section" id="technology">
+<div class="kicker">THE TECHNOLOGY EXPERIENCE</div>
+<h2>Made for a world<br>that never <em>stands still.</em></h2>
+<p class="intro">From what you see on your client to what the server simulates behind the scenes. Switch each demonstration to discover why the architecture matters. Original concepts, not live gameplay or measured performance.</p>
+<div class="technology-atlas" id="technology-atlas" role="navigation" aria-labelledby="atlas-title">
+<div class="atlas-head"><div><span class="kicker">FLAREMP / Technology atlas</span><h3 id="atlas-title">Choose your perspective.</h3></div><p>Five chapters. Explore the original concepts and their current development boundaries at your own pace.</p></div>
+<div class="atlas-grid">
+<a class="atlas-card" href="#tech-streaming"><svg viewBox="0 0 160 84" aria-hidden="true" focusable="false"><path d="M8 22H152M8 42H152M8 62H152M30 8V76M55 8V76M80 8V76M105 8V76M130 8V76" stroke="#74f9dd" opacity=".18"/><g fill="none" stroke="#74f9dd"><circle cx="80" cy="42" r="33" stroke-dasharray="4 5" opacity=".7"/><circle cx="80" cy="42" r="20" opacity=".9"/><path d="M80 42L104 18" class="atlas-sweep"/></g><g fill="#ffbaaf"><circle cx="80" cy="42" r="5"/><circle cx="65" cy="32" r="3"/><circle cx="99" cy="49" r="3"/></g><g fill="#6c819b"><circle cx="27" cy="60" r="3"/><circle cx="130" cy="23" r="3"/></g></svg><span class="atlas-status">Local fixture</span><strong>Streaming</strong><span>Relevant entities and bounded resource work.</span></a>
+<a class="atlas-card" href="#tech-sync"><svg viewBox="0 0 160 84" aria-hidden="true" focusable="false"><path d="M10 64H150M10 20H150" stroke="#74f9dd" opacity=".16"/><path d="M14 65C46 66 38 21 70 23S111 63 145 20" fill="none" stroke="#fc92b3" stroke-width="2" stroke-dasharray="5 4"/><path d="M14 65C46 65 51 33 83 34S117 54 145 20" fill="none" stroke="#74f9dd" stroke-width="2"/><g fill="#ffe1b9"><circle cx="14" cy="65" r="4"/><circle cx="83" cy="34" r="4"/><circle cx="145" cy="20" r="4"/></g></svg><span class="atlas-status">Local fixture</span><strong>Synchronization</strong><span>Prediction, reconciliation and interpolation.</span></a>
+<a class="atlas-card atlas-planned" href="#tech-mesh"><svg viewBox="0 0 160 84" aria-hidden="true" focusable="false"><path d="M42 42H118M80 10V74M42 42L80 10 118 42 80 74Z" stroke="#ffbd9c" stroke-width="1.5" opacity=".45" fill="none" stroke-dasharray="3 5"/><path d="M12 27L42 10 72 27 72 57 42 74 12 57Z" fill="#74f9dd" fill-opacity=".13" stroke="#74f9dd"/><path d="M88 27L118 10 148 27 148 57 118 74 88 57Z" fill="#ba9adf" fill-opacity=".08" stroke="#ba9adf"/><circle cx="42" cy="42" r="6" fill="#74f9dd"/><circle cx="118" cy="42" r="4" fill="#ba9adf" opacity=".55"/></svg><span class="atlas-status">Sampled local gate · live mesh planned</span><strong>Server mesh</strong><span>Sampled local runtime gate; planned distributed mesh.</span></a>
+<a class="atlas-card atlas-planned" href="#tech-world"><svg viewBox="0 0 160 84" aria-hidden="true" focusable="false"><path d="M80 9L140 35 80 61 20 35Z" fill="#74f9dd" fill-opacity=".15" stroke="#74f9dd"/><path d="M80 25L140 51 80 77 20 51Z" fill="#e48bab" fill-opacity=".12" stroke="#e48bab"/><path d="M80 9V25M140 35V51M80 61V77M20 35V51" stroke="#c0a1e1" stroke-dasharray="3 4"/><path d="M56 37L80 27 104 37 80 47Z" fill="#74f9dd" opacity=".8"/></svg><span class="atlas-status">Local visibility · planned instances</span><strong>World dimensions</strong><span>Separate visibility layers; instance lifecycle pending.</span></a>
+<a class="atlas-card atlas-planned" href="#tech-sdk"><svg viewBox="0 0 160 84" aria-hidden="true" focusable="false"><rect x="33" y="14" width="94" height="56" rx="8" fill="#74f9dd" fill-opacity=".08" stroke="#74f9dd"/><path d="M62 30L49 42 62 54M98 30L111 42 98 54M88 27L72 57" fill="none" stroke="#ffbaaf" stroke-width="2" stroke-linecap="round"/><path d="M18 42H32M128 42H142" stroke="#74f9dd" stroke-dasharray="3 3"/></svg><span class="atlas-status">Local data · planned runtime</span><strong>Creator SDK</strong><span>Internal authoring and future isolated creator packages.</span></a>
+</div></div>
+<section class="tick-journey" id="tick-journey" data-step="intent" aria-labelledby="tick-journey-title">
+<div class="tick-copy">
+<span class="badge">Local fixture path · original concept</span>
+<h3 id="tick-journey-title">One tick.<br><em>Four truths.</em></h3>
+<p>Follow one synthetic movement intent through the boundaries already documented in the local architecture. Each stage stays separate so presentation can never become authority.</p>
+<div class="switcher tick-switcher" role="group" aria-label="Local tick path stage">
+<button type="button" class="control" data-tick-step="intent" aria-pressed="true">Client intent</button>
+<button type="button" class="control" data-tick-step="validate" aria-pressed="false">Validate</button>
+<button type="button" class="control" data-tick-step="replicate" aria-pressed="false">Interest snapshot</button>
+<button type="button" class="control" data-tick-step="present" aria-pressed="false">Accepted view</button>
+</div>
+<p class="tick-caption" id="tick-caption" aria-live="polite">Local presentation fixture: the client submits bounded sequenced movement axes, never an authoritative position.</p>
+</div>
+<div class="tick-stage" role="img" aria-label="Original animated concept of a bounded local client intent passing server validation, spatial interest replication and accepted client presentation.">
+<div class="tick-sun" aria-hidden="true"></div><div class="tick-link" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="tick-node tick-intent" aria-hidden="true"><small>01 · CLIENT</small><strong>INTENT</strong><span>AXES · SEQUENCE</span></div>
+<div class="tick-node tick-validate" aria-hidden="true"><small>02 · SERVER</small><strong>VALIDATE</strong><span>BOUNDS · AUTHORITY</span></div>
+<div class="tick-node tick-replicate" aria-hidden="true"><small>03 · STREAM</small><strong>SELECT</strong><span>DIMENSION · INTEREST</span></div>
+<div class="tick-node tick-present" aria-hidden="true"><small>04 · CLIENT</small><strong>PRESENT</strong><span>ACCEPTED VIEW</span></div>
+<div class="tick-readout" aria-hidden="true"><span>LOCAL SYNTHETIC PATH</span><small>NO SOCKET · NO RENDERER · NO GAME DATA</small><strong>SERVER OWNS STATE</strong></div>
+</div>
+</section>
+<section class="signal-journey" aria-labelledby="signal-title">
+<h3 id="signal-title" class="signal-heading">One world. Three perspectives.</h3>
+<div class="signal-guide">
+<p class="signal-intro">Scroll through an original illustration of the architecture. <a class="signal-skip" href="#signal-details">Skip cinematic sequence</a></p>
+<div class="signal-view-controls" id="signal-view-controls" role="group" aria-label="Choose how to explore the three perspectives">
+<button type="button" class="control" data-signal-view="cinematic" aria-controls="signal-stage" aria-pressed="true"><span aria-hidden="true">◉</span> Scroll film</button>
+<button type="button" class="control" data-signal-view="reading" aria-controls="signal-stage" aria-pressed="false"><span aria-hidden="true">≡</span> Read chapters</button>
+</div>
+</div>
+<div class="signal-stage" id="signal-stage" data-view="cinematic">
+<div class="signal-screen">
+<article class="signal-slide signal-player">
+<div class="signal-art" aria-hidden="true">
+<svg viewBox="0 0 700 500" fill="none">
+<defs><linearGradient id="signal-road" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#9e5279"/><stop offset="1" stop-color="#140e25"/></linearGradient><radialGradient id="signal-sun"><stop stop-color="#ffedc2"/><stop offset=".65" stop-color="#ffb190"/><stop offset="1" stop-color="#fa5a9a"/></radialGradient></defs>
+<circle cx="350" cy="200" r="125" fill="url(#signal-sun)" opacity=".9"/><path d="M40 300V215H97V160H143V252H185V195H233V300M660 300V194H614V130H575V230H533V170H492V300" fill="#241934" stroke="#ff8dba" stroke-opacity=".5"/><path d="M38 479L318 270H382L662 479Z" fill="url(#signal-road)" stroke="#ff83a9" stroke-width="2"/>
+<path d="M350 270V483" stroke="#ffce9d" stroke-width="3" stroke-dasharray="15 22" class="signal-route"/><ellipse cx="350" cy="368" rx="96" ry="39" fill="#ff639926" stroke="#ffbcb0" stroke-width="2" stroke-dasharray="9 9"/><ellipse cx="350" cy="368" rx="63" ry="25" stroke="#ff83a9" stroke-dasharray="3 8"/><path d="M350 333l20 51-20-12-20 12 20-51Z" fill="#ffd39a" stroke="#fff2d0" stroke-width="2"/><path d="M350 328V286M260 369H218M482 369H440" stroke="#ffd7b4" stroke-width="2" stroke-dasharray="6 10" class="signal-route"/>
+</svg></div>
+<div class="signal-copy"><span class="signal-tag">01 / CLIENT · LOCAL FIXTURE</span><h4>Every move<br><em>begins here.</em></h4><p>Local input and prediction represent your movement before authoritative state arrives.</p><span class="signal-note">Original concept · not gameplay</span></div>
+</article>
+<article class="signal-slide signal-stream">
+<div class="signal-art" aria-hidden="true">
+<svg viewBox="0 0 700 500" fill="none"><defs><pattern id="signal-grid" width="60" height="60" patternUnits="userSpaceOnUse"><path d="M0 0H60V60" stroke="#7299c1" stroke-opacity=".33"/></pattern><radialGradient id="signal-radius"><stop stop-color="#78f9dd" stop-opacity=".36"/><stop offset="1" stop-color="#78f9dd" stop-opacity=".04"/></radialGradient></defs>
+<g transform="translate(350 250) rotate(-18) translate(-350 -250)"><rect x="45" y="30" width="610" height="440" rx="25" fill="url(#signal-grid)" stroke="#365c76"/><g fill="#182b43" stroke="#3e667d"><rect x="65" y="55" width="95" height="70" rx="6"/><rect x="185" y="55" width="95" height="70" rx="6"/><rect x="425" y="55" width="95" height="70" rx="6"/><rect x="535" y="55" width="95" height="70" rx="6"/><rect x="65" y="185" width="95" height="70" rx="6"/><rect x="535" y="185" width="95" height="70" rx="6"/><rect x="65" y="365" width="95" height="70" rx="6"/><rect x="185" y="365" width="95" height="70" rx="6"/><rect x="425" y="365" width="95" height="70" rx="6"/><rect x="535" y="365" width="95" height="70" rx="6"/></g><circle cx="350" cy="250" r="145" fill="url(#signal-radius)" stroke="#74f9dd" stroke-dasharray="8 8" stroke-width="2"/><circle cx="350" cy="250" r="89" stroke="#74f9dd" stroke-opacity=".65"/><g stroke="#74f9dd" stroke-width="3" stroke-dasharray="8 10" class="signal-route"><path d="M350 250L245 205M350 250L425 168M350 250L450 327"/></g><g fill="#74f9dd"><circle cx="245" cy="205" r="9"/><circle cx="425" cy="168" r="9"/><circle cx="450" cy="327" r="9"/></g><g fill="#627991"><circle cx="105" cy="155" r="7"/><circle cx="575" cy="330" r="7"/><circle cx="215" cy="420" r="7"/></g><circle class="signal-pulse" cx="350" cy="250" r="28" stroke="#ff99ba" stroke-width="3"/><circle cx="350" cy="250" r="11" fill="#ff99ba" stroke="#fff0db" stroke-width="3"/></g>
+</svg></div>
+<div class="signal-copy"><span class="signal-tag">02 / STREAMING · LOCAL FIXTURE</span><h4>Only what<br><em>matters.</em></h4><p>A spatial interest model prioritizes nearby relevant entities rather than sending everything.</p><span class="signal-note">Illustrative radius · no network measurement</span></div>
+</article>
+<article class="signal-slide signal-world">
+<div class="signal-art" aria-hidden="true">
+<svg viewBox="0 0 700 500" fill="none"><defs><linearGradient id="signal-core" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ad8aff"/><stop offset="1" stop-color="#66f5d8"/></linearGradient></defs><g stroke="#a690f9" stroke-opacity=".5" stroke-width="2"><circle cx="350" cy="250" r="192"/><circle cx="350" cy="250" r="153" stroke-dasharray="4 8"/><circle cx="350" cy="250" r="108"/></g><g stroke="#74f9dd" stroke-width="3" stroke-dasharray="8 14" class="signal-route"><path d="M350 140V58M458 250H600M350 358V440M242 250H100M405 184L503 105M295 318L197 395"/></g><g fill="#242541" stroke="#ab9cff" stroke-width="2"><rect x="320" y="34" width="60" height="48" rx="8"/><rect x="565" y="226" width="70" height="48" rx="8"/><rect x="320" y="416" width="60" height="48" rx="8"/><rect x="65" y="226" width="70" height="48" rx="8"/><rect x="480" y="84" width="46" height="46" rx="8"/><rect x="173" y="372" width="46" height="46" rx="8"/></g><g fill="#74f9dd"><circle cx="350" cy="58" r="5"/><circle cx="600" cy="250" r="5"/><circle cx="350" cy="440" r="5"/><circle cx="100" cy="250" r="5"/><circle cx="503" cy="107" r="5"/><circle cx="196" cy="395" r="5"/></g><path d="M350 158L435 207V293L350 342L265 293V207Z" fill="#252541" stroke="url(#signal-core)" stroke-width="4"/><path d="M350 158V250L435 207M350 250L265 207M350 250V342" stroke="url(#signal-core)" stroke-width="3"/><circle class="signal-pulse" cx="350" cy="250" r="38" stroke="#c9afff" stroke-width="2"/><circle cx="350" cy="250" r="12" fill="#74f9dd"/>
+</svg></div>
+<div class="signal-copy"><span class="signal-tag">03 / WORLD · CONCEPT</span><h4>One world.<br><em>Shared truth.</em></h4><p>The authoritative simulation owns world state; sampled local runtime gating, decision registry and cold authority handover are precursors, while live cross-world mesh handover remains planned.</p><span class="signal-note">Not a live mesh or production service</span></div>
+</article>
+<div class="signal-progress" aria-hidden="true">
+<span class="signal-reel-stop"><b>01 · Client</b><i></i></span>
+<span class="signal-reel-stop"><b>02 · Streaming</b><i></i></span>
+<span class="signal-reel-stop"><b>03 · World</b><i></i></span>
+</div>
+</div>
+</div>
+</section>
+<div class="system-story" id="signal-details" tabindex="-1">
+<article class="system-panel client-panel platform-destination" id="platform-client" tabindex="-1">
+<div class="system-content"><span class="badge">Local presentation fixture · planned launcher</span><h3>Your client.<br><em>Close to the action.</em></h3><p>Player input is represented locally, then reconciled with authoritative state. Independent native headless fixtures now demonstrate controlled local client replacement after a deliberate local interruption while the server retains its world; produced and applied views are distinguished. No network reconnect is implemented. A graphical client and launcher remain planned.</p><div class="platform-next"><a href="#tech-sync">Explore synchronization</a><a href="#access">Planned download access</a><a href="#platform-overview">Platform overview</a></div></div>
+<div class="client-screen" role="img" aria-label="Original concept of a city road with animated player marker and predicted path. Not a game screenshot.">
+<svg viewBox="0 0 480 280" aria-hidden="true">
+<defs><linearGradient id="client-sky" x2="0" y2="1"><stop stop-color="#d75391"/><stop offset="1" stop-color="#ffb28a"/></linearGradient><linearGradient id="client-road" x2="0" y2="1"><stop stop-color="#323453"/><stop offset="1" stop-color="#101b37"/></linearGradient></defs>
+<rect width="480" height="280" fill="#10132a"/><rect width="480" height="130" fill="url(#client-sky)"/><circle cx="330" cy="67" r="42" fill="#ffd29b" opacity=".9"/>
+<path d="M0 135V80H42V44H95V93H120V58H157V108H192V80H215V135M480 135V45H440V84H410V21H361V93H330V82H300V135" fill="#19223f" stroke="#413453"/>
+<path d="M0 280L216 130H264L480 280Z" fill="url(#client-road)" stroke="#ff9ab26b"/><path d="M240 136V280" stroke="#ffc4a9" stroke-width="2" stroke-dasharray="13 18" class="road-flow"/>
+<path d="M0 275L206 135M480 275L274 135" stroke="#78f9df" opacity=".53" stroke-width="2"/>
+<g class="client-marker"><path d="M218 212L226 198H254L262 212V229H218Z" fill="#ff789d" stroke="#ffe4de" stroke-width="2"/><path d="M227 201H253L256 211H224Z" fill="#16293e"/><path d="M222 227H230M250 227H258" stroke="#ffedb9" stroke-width="3"/><ellipse cx="240" cy="231" rx="29" ry="9" fill="#ff639952"/></g>
+<ellipse cx="240" cy="210" rx="49" ry="17" fill="none" stroke="#74f9dd" stroke-dasharray="4 6" class="pulse-outline"/>
+<path class="sdk-path" d="M240 197L240 143" stroke="#74f9dd" stroke-width="3" opacity=".85" fill="none"/>
+</svg><span class="screen-label">CLIENT PRESENTATION / CONCEPT</span><div class="screen-hud"><span>INPUT</span><b>Local</b><span>STATE</span><b>Predicted</b></div></div>
+</article>
+<article class="system-panel server-panel platform-destination" id="platform-server" tabindex="-1">
+<div class="system-content"><span class="badge">Local authoritative core fixture</span><h3>Your server.<br><em>In control of the world.</em></h3><p>One authoritative simulation validates inputs, advances world state and prepares bounded snapshots. Opt-in local background checkpoints capture committed world and character positions and allow explicit fresh restoration, not a production account service or guaranteed recovery interval. Authenticated network services and production recovery remain acceptance gates.</p><div class="platform-next"><a href="#tech-streaming">Explore streaming</a><a href="#access">Planned server access</a><a href="#platform-overview">Platform overview</a></div></div>
+<div class="server-screen" role="img" aria-label="Conceptual server dashboard showing an animated data flow from synthetic client inputs through validation and world simulation to snapshots.">
+<div class="server-flow" aria-hidden="true">
+<div class="server-inputs"><span>CLIENT A</span><span>CLIENT B</span><span>CLIENT C</span></div>
+<div class="server-wire"><span></span><span></span><span></span></div>
+<div class="server-core"><i>◆</i><strong>WORLD CORE</strong><small>Validate · Simulate</small></div>
+<div class="server-wire output"><span></span></div>
+<div class="server-output"><strong>SNAPSHOTS</strong><small>Relevant state</small></div>
+</div>
+<span class="screen-label">AUTHORITATIVE LOOP / CONCEPT</span>
+</div>
+</article>
+</div>
+<div class="chapter-portal chapter-network">
+<div class="chapter-scenery network-waterfront" aria-hidden="true"></div>
+<div class="chapter-copy"><span class="chapter-index">02 / THE NETWORK</span><strong>Into the<br><em>world.</em></strong><p>Streaming, reconciliation and world authority — explored through original concepts.</p></div>
+<span class="chapter-label" aria-hidden="true">FLARE // CONCEPT SEQUENCE</span>
+</div>
+<div class="cards">
+<article class="card feature-stream atlas-target" id="tech-streaming" tabindex="-1">
+<span class="badge">Local fixture</span>
+<div class="viz interest-demo" id="interest-demo" data-range="near" data-position="downtown">
+<svg viewBox="0 0 280 180" role="img" aria-label="A map of the fictional Flare Bay waterfront with a movable player and two illustrative interest radii. Nearby entities are highlighted; other entities are dimmed.">
+<defs>
+  <pattern id="district-water" width="17" height="12" patternUnits="userSpaceOnUse"><path d="m2 8 4-1 3 1" fill="none" stroke="#31515f" stroke-width=".6"/></pattern>
+  <g id="district-court" fill="#243248" stroke="#46516a" stroke-width=".6">
+    <path d="M1 1h16v6H7v9H1zM21 1h11v7H21zM35 2h11v13h-5V8h-6zM12 12h14v8H12zM30 13h7v7h-7z"/>
+    <path d="M4 3h7m12 1h6m-15 11h7" fill="none" stroke="#657283"/>
+  </g>
+  <path id="district-streets" d="M-5 41H119q10 0 17-6L177-2M-3 93l54-4h97l36 12 35-1M-4 137h127l36 14 28 1M63-2l1 89-10 50v45M128-4v38l-8 9v49l4 44-13 48M186-2l-5 42 13 38 6 16"/>
+</defs>
+<g aria-hidden="true" pointer-events="none">
+  <path d="M0 0h280v180H0z" fill="#0c2532"/>
+  <path d="M0 0h280v180H0z" fill="url(#district-water)"/>
+  <path d="M0 0h254l-15 30v28l-18 17v27l-20 19-9 24-37 35H0z" fill="#15202f" stroke="#587581" stroke-width="1.3"/>
+  <use href="#district-streets" fill="none" stroke="#334254" stroke-width="4"/>
+  <use href="#district-streets" fill="none" stroke="#1b2939" stroke-width="2.5"/>
+  <g class="map-blocks">
+    <use href="#district-court" transform="translate(7 9)"/><use href="#district-court" transform="translate(72 5) scale(.96 1.15)"/>
+    <use href="#district-court" transform="translate(145 48) rotate(-17) scale(.78)"/><use href="#district-court" transform="translate(191 10) scale(.84)"/>
+    <use href="#district-court" transform="translate(54 78) rotate(180)"/><use href="#district-court" transform="translate(75 54) scale(.8 1.1)"/>
+    <use href="#district-court" transform="translate(7 102) scale(.88 1.2)"/><use href="#district-court" transform="translate(70 101)"/>
+    <use href="#district-court" transform="translate(137 105) rotate(15) scale(.94)"/><use href="#district-court" transform="translate(5 150) scale(.86)"/>
+    <use href="#district-court" transform="translate(63 148) scale(.92)"/>
+  </g>
+  <g fill="#283a47" stroke="#59727a" stroke-width=".7">
+    <path d="m240 31 16 6-1 3-16-5zm-1 14 20 7-1 3-19-6zm-18 39h16v4h-16zm0 10h10v3h-10zm-24 35 13 5-1 3-13-5z"/>
+  </g>
+  <path d="m267 8-11 20m11 37-24 22v18l-17 19-14 30-19 18" fill="none" stroke="#365361" stroke-width=".7" stroke-dasharray="6 4"/>
+</g>
+<g class="interest-marker">
+<circle class="range-wide" cx="140" cy="90" r="80" fill="#74f9dd12" stroke="#74f9dd" stroke-width="1.5" stroke-dasharray="5 5"/>
+<circle class="range-near" cx="140" cy="90" r="43" fill="#74f9dd22" stroke="#74f9dd" stroke-width="2" stroke-dasharray="5 5"/>
+<circle class="ring" cx="140" cy="90" r="10" fill="#ff638b"/>
+<circle cx="140" cy="90" r="5" fill="#ff638b"/>
+<circle class="scan-wave" cx="140" cy="90" r="43" fill="none" stroke="#74f9dd"/>
+</g>
+<g class="interest-entities" fill="#62708a">
+<circle class="map-entity west-near" cx="25" cy="25" r="5"/>
+<circle class="map-entity" cx="256" cy="145" r="5"/>
+<circle class="map-entity" cx="242" cy="30" r="5"/>
+<circle class="map-entity downtown-wide west-near" cx="85" cy="65" r="6"/>
+<circle class="map-entity downtown-wide" cx="196" cy="125" r="6"/>
+<circle class="map-entity downtown-wide" cx="188" cy="47" r="6"/>
+<circle class="map-entity downtown-near west-wide" cx="110" cy="80" r="6"/>
+<circle class="map-entity downtown-near" cx="167" cy="110" r="6"/>
+</g>
+<g fill="none" stroke="#74f9dd" stroke-width="1.1" opacity=".65">
+<path class="stream-beam downtown-beam" d="M110 80L140 90L167 110"/>
+<path class="stream-wide stream-beam downtown-beam" d="M85 65L140 90L196 125M188 47L140 90"/>
+<path class="stream-beam west-beam" d="M25 25L55 55L85 65"/>
+<path class="stream-wide stream-beam west-beam" d="M55 55L110 80"/>
+</g>
+</svg>
+<div class="viz-overlay"><span><i></i> FLARE BAY / RELEVANCE MAP</span><span>ILLUSTRATIVE</span></div>
+<div class="map-key"><span><i class="key-player"></i> You</span><span><i class="key-active"></i> Relevant</span><span><i class="key-idle"></i> Out of range</span></div>
+</div>
+<h3>Entity streaming</h3>
+<p>Imagine walking through a crowded city. Instead of sending everything to every player, the server prioritizes relevant nearby entities. The local fixture includes spatial interest, dimensions and opt-in adaptive update scheduling. Recorded local profiles now distinguish slow tick work from a late start; both can miss a deadline. Deadline stability and real network acceptance remain open.</p>
+<div class="switcher" role="group" aria-label="Illustrative streaming interest radius">
+<button type="button" class="control" data-interest="near" aria-pressed="true">Nearby</button>
+<button type="button" class="control" data-interest="wide" aria-pressed="false">Wider area</button>
+</div>
+<div class="switcher position-switcher" role="group" aria-label="Move the illustrative player">
+<button type="button" class="control" data-position="downtown" aria-pressed="true">Downtown</button>
+<button type="button" class="control" data-position="west" aria-pressed="false">West district</button>
+</div>
+<div class="stream-scope-meter" id="interest-scope" data-relevant="2" aria-hidden="true">
+<div class="stream-scope-meta"><span><strong id="interest-scope-in">2</strong> in view</span><span><strong id="interest-scope-out">6</strong> outside</span></div>
+<div class="stream-scope-track"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<small>8 illustrative entities · not bandwidth or player counts</small>
+</div>
+<p class="demo-caption" id="interest-caption" aria-live="polite">Downtown · Illustration: 2 of 8 entities highlighted. Not a measured game or network result.</p>
+</article>
+<article class="card atlas-target" id="tech-sync" tabindex="-1">
+<span class="badge">Local fixture</span>
+<div class="viz sync-demo sync-cinematic" id="sync-demo" data-step="predict">
+<svg viewBox="0 0 320 216" role="img" aria-label="Original local synchronization concept: compare prediction, reconciliation, display-only smoothing, remote interpolation and holding at the newest accepted view. Captions describe each state.">
+<defs><linearGradient id="sync-sunset" x2="0" y2="1"><stop stop-color="#59344f"/><stop offset=".55" stop-color="#172d43"/><stop offset="1" stop-color="#0a1324"/></linearGradient></defs>
+<rect x="8" y="8" width="304" height="200" rx="12" fill="url(#sync-sunset)" stroke="#a8bbc742"/>
+<circle cx="160" cy="78" r="44" fill="#ffb29d" opacity=".13"/>
+<path d="M12 92H308M12 120H308M12 148H308M32 208L134 92M288 208L186 92M90 208L148 92M230 208L172 92" fill="none" stroke="#ffb6ca" stroke-opacity=".15"/>
+<text x="160" y="28" fill="#ffe1ca" font-size="11" font-weight="700" letter-spacing=".7" text-anchor="middle">LOCAL FIXTURE · ILLUSTRATIVE</text>
+<rect x="24" y="46" width="272" height="60" rx="8" fill="#0b1728" fill-opacity=".84" stroke="#74f9dd55"/>
+<rect x="24" y="120" width="272" height="70" rx="8" fill="#23192e" fill-opacity=".91" stroke="#ff8ab080"/>
+<text x="34" y="61" font-size="11" fill="#b5ffea" font-weight="700">ACCEPTED STATE</text><text x="34" y="135" font-size="11" fill="#ffd0e2" font-weight="700">LOCAL PRESENTATION</text>
+<path d="M40 87H280M40 161H280" fill="none" stroke="#9aaec8" stroke-opacity=".5" stroke-dasharray="4 6"/>
+<g class="sync-predict">
+  <circle cx="105" cy="87" r="8" fill="#74f9dd"/><text x="105" y="77" font-size="11" fill="#b5ffea" text-anchor="middle">Last view</text>
+  <path class="sync-flow" d="M105 161H219" stroke="#ff8bad" stroke-width="3" stroke-dasharray="6 5"/><circle cx="105" cy="161" r="7" fill="#361e36" stroke="#ffb4ca"/><path d="M219 150L230 161 219 172 208 161Z" fill="#ff90b4" stroke="#ffd7e5"/>
+  <text x="219" y="183" font-size="11" fill="#ffd7e5" text-anchor="middle">Predicted pose</text>
+</g>
+<g class="sync-reconcile">
+  <circle cx="142" cy="87" r="8" fill="#74f9dd"/><text x="142" y="77" font-size="11" fill="#b5ffea" text-anchor="middle">New view</text>
+  <path d="M142 97V145" stroke="#74f9dd" stroke-width="2" stroke-dasharray="4 4"/><path d="M158 161H210" stroke="#ffacbd" stroke-dasharray="5 5" stroke-width="2"/>
+  <path d="M158 150L169 161 158 172 147 161Z" fill="#ff90b4" stroke="#ffd7e5"/><circle cx="216" cy="161" r="9" stroke="#ff8bad" fill="none" stroke-dasharray="3 3"/>
+  <text x="158" y="183" font-size="11" fill="#ffd7e5" text-anchor="middle">Reconciled pose</text>
+</g>
+<g class="sync-smooth">
+  <circle cx="142" cy="87" r="8" fill="#74f9dd"/><text x="142" y="77" font-size="11" fill="#b5ffea" text-anchor="middle">New view</text>
+  <rect x="153" y="154" width="76" height="14" rx="7" fill="#ff8bad22" stroke="#ff8bad" stroke-dasharray="4 4"/><circle cx="153" cy="161" r="8" fill="#1d493f" stroke="#74f9dd" stroke-width="2"/>
+  <g class="sync-offset"><path d="M229 150L240 161 229 172 218 161Z" fill="#ff90b4" stroke="#ffd7e5"/></g><text x="153" y="183" font-size="11" fill="#b5ffea" text-anchor="middle">Logical pose</text><text x="229" y="145" font-size="11" fill="#ffd7e5" text-anchor="middle">Display</text>
+</g>
+<g class="sync-interpolate">
+  <circle cx="80" cy="87" r="8" fill="#74f9dd"/><circle cx="240" cy="87" r="8" fill="#74f9dd"/><text x="80" y="77" font-size="11" fill="#b5ffea" text-anchor="middle">Earlier</text><text x="240" y="77" font-size="11" fill="#b5ffea" text-anchor="middle">Newest</text>
+  <path d="M80 97V151M240 97V151" stroke="#74f9dd" stroke-opacity=".6" stroke-dasharray="4 4"/><rect x="80" y="151" width="160" height="20" rx="10" fill="#74f9dd15" stroke="#74f9dd" stroke-dasharray="4 4"/>
+  <g class="sync-remote-marker"><path d="M160 150L171 161 160 172 149 161Z" fill="#ff90b4" stroke="#ffd7e5"/></g><text x="160" y="183" font-size="11" fill="#ffd7e5" text-anchor="middle">Between snapshots</text>
+</g>
+<g class="sync-hold">
+  <circle cx="240" cy="87" r="8" fill="#74f9dd"/><text x="240" y="77" font-size="11" fill="#b5ffea" text-anchor="middle">Newest</text>
+  <path d="M240 97V151" stroke="#74f9dd" stroke-dasharray="4 4"/><path d="M240 150L251 161 240 172 229 161Z" fill="#ff90b4" stroke="#ffd7e5"/><path d="M260 151V171" stroke="#ffbc9c" stroke-width="3"/><text x="202" y="183" font-size="11" fill="#ffd7e5" text-anchor="middle">Hold · no extrapolation</text>
+</g>
+</svg>
+</div>
+<h3>Intelligent sync</h3>
+<p>Explore local prediction, correction, display-only smoothing and bounded remote playback in five independent concepts. The local client now reconstructs compact retained baselines, preserving compatible map access and bounded history. The server remains authoritative. Actual game rendering and network acceptance remain pending.</p>
+<div class="switcher" role="group" aria-label="Synchronization concept stage">
+<button type="button" class="control" data-sync="predict" aria-pressed="true">Predict</button>
+<button type="button" class="control" data-sync="reconcile" aria-pressed="false">Reconcile</button>
+<button type="button" class="control" data-sync="smooth" aria-pressed="false">Smooth display</button>
+<button type="button" class="control" data-sync="interpolate" aria-pressed="false">Interpolate</button>
+<button type="button" class="control" data-sync="hold" aria-pressed="false">Hold on gap</button>
+</div>
+<p id="sync-caption" class="demo-caption" aria-live="polite">Prediction: the local presentation estimates movement before the next authoritative state arrives. The example positions and animation are illustrative.</p>
+<a class="sync-roadmap" href="https://github.com/Xivonaut/flaremp/blob/3aa43f31218bbab7634d97a89fb2cccada4a8b65/docs/client-presentation.md">Read local presentation contract (private docs)</a>
+</article>
+<article class="card atlas-target" id="tech-mesh" tabindex="-1">
+<span class="badge planned">Planned live handover</span>
+<div class="viz mesh-demo mesh-cinematic" id="mesh-demo" data-owner="a" data-phase="a">
+<svg viewBox="0 0 320 216" role="img" aria-label="Original planned mesh concept of two city regions, one authority and an interruption gate. The caption describes each stage.">
+<defs>
+  <linearGradient id="mesh-sky" x2="0" y2="1"><stop stop-color="#482c56"/><stop offset=".55" stop-color="#17293d"/><stop offset="1" stop-color="#0a1324"/></linearGradient>
+  <linearGradient id="mesh-city" x2="1" y2="1"><stop stop-color="#74f9dd" stop-opacity=".22"/><stop offset="1" stop-color="#18243a"/></linearGradient>
+</defs>
+<rect x="8" y="8" width="304" height="200" rx="12" fill="url(#mesh-sky)" stroke="#a8bbc742"/>
+<circle cx="160" cy="69" r="43" fill="#ffb29d" opacity=".19"/>
+<path d="M8 116H312M8 136H312M8 159H312M32 208L137 103M288 208L183 103M90 208L150 103M230 208L170 103" fill="none" stroke="#ffb6ca" stroke-opacity=".17"/>
+<text x="160" y="28" font-size="11" font-weight="700" letter-spacing="1" fill="#ffe1ca" text-anchor="middle">PLANNED · ONE WRITER</text>
+<path class="mesh-route" d="M117 113H203" fill="none" stroke="#ffbcab" stroke-width="3" stroke-dasharray="5 6"/>
+<g class="mesh-a">
+  <path d="M16 118L76 86 136 118 76 152Z" fill="#152b3c" stroke="#74f9dd" stroke-width="1.5"/>
+  <path d="M16 118V132L76 166 136 132V118M76 152V166" fill="#17243a" stroke="#74f9dd" stroke-opacity=".65"/>
+  <path d="M29 118L76 94 123 118 76 143ZM52 106L100 130M100 106L52 130" fill="none" stroke="#96eee0" stroke-opacity=".4"/>
+  <path d="M51 110V64L67 57 83 64V110L67 119Z" fill="url(#mesh-city)" stroke="#74f9dd" stroke-width="1.5"/>
+  <path d="M67 57V119M51 64L67 71 83 64M58 80V95M75 80V95" fill="none" stroke="#a9ffe7" stroke-opacity=".6"/>
+  <path d="M86 116V85L100 78 115 85V116L100 125Z" fill="#22394c" stroke="#74f9dd"/><path d="M100 78V125" stroke="#74f9dd" stroke-opacity=".5"/>
+  <text x="76" y="45" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">SHARD A</text>
+</g>
+<g class="mesh-b">
+  <path d="M184 118L244 86 304 118 244 152Z" fill="#152b3c" stroke="#74f9dd" stroke-width="1.5"/>
+  <path d="M184 118V132L244 166 304 132V118M244 152V166" fill="#17243a" stroke="#74f9dd" stroke-opacity=".65"/>
+  <path d="M197 118L244 94 291 118 244 143ZM220 106L268 130M268 106L220 130" fill="none" stroke="#96eee0" stroke-opacity=".4"/>
+  <path d="M217 111V81L232 74 247 81V111L232 120Z" fill="#22394c" stroke="#74f9dd"/><path d="M232 74V120" stroke="#74f9dd" stroke-opacity=".5"/>
+  <path d="M202 121L215 114M248 116V60L265 52 282 60V116L265 126Z" fill="url(#mesh-city)" stroke="#74f9dd" stroke-width="1.5"/><path d="M265 52V126M248 60L265 68 282 60M255 78V100M274 78V100" fill="none" stroke="#a9ffe7" stroke-opacity=".6"/>
+  <text x="244" y="45" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">SHARD B</text>
+</g>
+<g class="mesh-gate" transform="translate(160 113)"><path d="M0 -15L15 0 0 15 -15 0Z" fill="#1a2236" stroke="#ffbc9c" stroke-width="2"/><path d="M-5 0H5" stroke="#ffdfbc" stroke-width="2"/></g>
+<g class="mesh-interrupted" transform="translate(160 113)"><circle r="15" fill="#372239" stroke="#ff9bb0" stroke-width="2"/><path d="M-5 -5L5 5M5 -5L-5 5" stroke="#ffd9e1" stroke-width="3"/></g>
+<g class="mesh-token-a"><rect x="21" y="177" width="111" height="22" rx="5" fill="#173b3b" stroke="#74f9dd"/><text x="76" y="192" font-size="11" font-weight="700" text-anchor="middle" fill="#b5ffea">AUTHORITY</text></g>
+<g class="mesh-token-b"><rect x="189" y="177" width="111" height="22" rx="5" fill="#173b3b" stroke="#74f9dd"/><text x="244" y="192" font-size="11" font-weight="700" text-anchor="middle" fill="#b5ffea">AUTHORITY</text></g>
+<g class="mesh-standby-a"><rect x="21" y="177" width="111" height="22" rx="5" fill="#24283b" stroke="#8191a9"/><text x="76" y="192" font-size="11" font-weight="700" text-anchor="middle" fill="#e7eaf3">STANDBY</text></g>
+<g class="mesh-standby-b"><rect x="189" y="177" width="111" height="22" rx="5" fill="#24283b" stroke="#8191a9"/><text x="244" y="192" font-size="11" font-weight="700" text-anchor="middle" fill="#e7eaf3">STANDBY</text></g>
+</svg>
+</div>
+<h3>Server mesh</h3>
+<p>Imagine a world split into regions that can exchange responsibility as a player moves. The planned design avoids dual authority, including interrupted transitions. Explore four independent illustrative states; a production mesh is not implemented. M12 includes an opt-in sampled local runtime gate with a bounded decision registry and recovery precursors. One canonical-directory claim does not prove distributed live mesh.</p>
+<div class="switcher" role="group" aria-label="Planned shard ownership illustration">
+<button type="button" class="control" data-mesh="a" aria-pressed="true">Before handover</button>
+<button type="button" class="control" data-mesh="prepare" aria-pressed="false">Prepare</button>
+<button type="button" class="control" data-mesh="blocked" aria-pressed="false">Interrupted</button>
+<button type="button" class="control" data-mesh="b" aria-pressed="false">After handover</button>
+</div>
+<p id="mesh-caption" class="demo-caption" aria-live="polite">Planned concept: shard A is the single authority. Shard B is on standby. Cross-world handover is not implemented.</p>
+<a class="mesh-roadmap" href="https://github.com/Xivonaut/flaremp/blob/3aa43f31218bbab7634d97a89fb2cccada4a8b65/ROADMAP.md">Read M12 acceptance gates (private roadmap)</a>
+<a class="mesh-roadmap" href="#progress">Find the sampled local gate evidence in development</a>
+</article>
+</div>
+<section class="diagnostics-story" aria-labelledby="diagnostics-story-title">
+<div class="diagnostics-copy">
+<span class="badge">Local headless diagnostic precursor</span>
+<h3 id="diagnostics-story-title">See the signal.<br><em>Understand the client.</em></h3>
+<p>The local synthetic client aggregates presentation diagnostics. A separate trusted resource/voice fixture provides offline reports, bounded history, a one-slot local channel and a headless panel adapter. A live overlay remains planned.</p>
+<p class="bench-note">Original website concepts, not screenshots of the generated report. Values are from local fixture samples, not real FPS, RTT, wire traffic or gameplay. Actual report browser acceptance is pending.</p>
+<div class="switcher" role="group" aria-label="Client diagnostics concept view">
+<button type="button" class="control" data-diagnostics="local" aria-pressed="true">Local readout</button>
+<button type="button" class="control" data-diagnostics="offline" aria-pressed="false">Offline HTML</button>
+<button type="button" class="control" data-diagnostics="future" aria-pressed="false">Planned overlay</button>
+</div>
+<p id="diagnostics-caption" class="demo-caption" aria-live="polite">Implemented locally: a grouped terminal report and an opt-in single-line schema 1 JSON report. No live graphical client overlay exists.</p>
+<a class="sync-roadmap" href="https://github.com/Xivonaut/flaremp/blob/3aa43f31218bbab7634d97a89fb2cccada4a8b65/docs/voice-routing.md">Read the offline report contract (private docs)</a>
+</div>
+<div class="diagnostics-concept" id="diagnostics-concept" data-view="local" role="img" aria-label="Original animated website concept contrasting local headless readout, a generated offline HTML snapshot, and a planned live graphical client overlay.">
+<div class="diagnostics-horizon" aria-hidden="true"></div><div class="diagnostics-grid" aria-hidden="true"></div>
+<div class="diagnostics-scene diagnostics-local" aria-hidden="true">
+<div class="diagnostics-topline"><span>FLARE // LOCAL CLIENT DIAGNOSTICS</span><strong>SCHEMA 1</strong></div>
+<div class="diagnostics-terminal">
+<div class="diagnostics-trace"><small>VIRTUAL FRAME INTERVAL</small><span><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><b>120 SAMPLE WINDOW</b></div>
+<div class="diagnostics-sample"><small>DOCUMENTED FIXTURE SAMPLE</small><strong>4</strong><span>APPLIED SNAPSHOTS</span></div>
+<div class="diagnostics-sample"><small>CORRECTION</small><strong>1</strong><span>BLENDED · SYNTHETIC</span></div>
+<div class="diagnostics-sample"><small>PLACEHOLDER</small><strong>1</strong><span>VISIBLE · LOCAL</span></div>
+</div>
+<div class="diagnostics-boundary"><span>NO ENGINE</span><span>NO NETWORK</span><span>NO UPLOAD</span></div>
+</div>
+<div class="diagnostics-scene diagnostics-offline" aria-hidden="true">
+<div class="diagnostics-topline"><span>FLARE // OFFLINE SNAPSHOT</span><strong>STATIC HTML</strong></div>
+<div class="offline-document">
+<div class="offline-doc-top"><span>READ-ONLY · LOCAL SYNTHETIC</span><b>6,226 bytes</b><small>Historical 2307872 output, including newline</small></div>
+<div class="offline-doc-meter"><span></span></div>
+<div class="offline-doc-cells"><div><strong>2</strong><span>Ready synthetic slots</span></div><div><strong>32,768</strong><span>Logical resident bytes</span></div><div><strong>1 / 1</strong><span>Admitted / refused</span></div></div>
+<div class="offline-doc-foot">SCRIPT-FREE · NO CONNECTION · 24 KiB CAP</div>
+</div>
+</div>
+<div class="diagnostics-scene diagnostics-future" aria-hidden="true">
+<div class="diagnostics-lock"><i></i><span></span></div>
+<div class="diagnostics-future-copy"><small>GRAPHICAL CLIENT OVERLAY</small><strong>PLANNED</strong><span>Requires native client, renderer and production acceptance.</span></div>
+<div class="diagnostics-orbit"><i></i><i></i><i></i></div>
+</div>
+<span class="diagnostics-label" aria-hidden="true">ORIGINAL CONCEPT · NOT GAMEPLAY · NOT CLIENT UI</span>
+</div>
+</section>
+<section class="authority-story" aria-labelledby="authority-story-title">
+<div class="authority-copy">
+<span class="badge">Server authority · security boundary</span>
+<h3 id="authority-story-title">Trust the world.<br><em>Not the input.</em></h3>
+<p>Players send intent. The authoritative server validates bounded, sequenced input before the synthetic world can change. Client claims about position, ownership, money, inventory or dimensions are never authority.</p>
+<p class="bench-note">This original browser-local illustration mirrors the documented security boundary. It is not an authentication service, external network server or production security proof.</p>
+<div class="switcher" role="group" aria-label="Security boundary illustration">
+<button type="button" class="control" data-authority="intent" aria-pressed="true">Bounded intent</button>
+<button type="button" class="control" data-authority="claim" aria-pressed="false">Authority claim</button>
+</div>
+<p id="authority-caption" class="demo-caption" aria-live="polite">Local fixture path: bounded sequenced movement intent passes validation before the server-owned world applies it.</p>
+</div>
+<div class="authority-stage" id="authority-stage" data-authority="intent" role="img" aria-label="Original animated concept showing client input crossing a validation gate before reaching a server-authoritative synthetic world.">
+<div class="authority-sun" aria-hidden="true"></div><div class="authority-grid" aria-hidden="true"></div>
+<div class="authority-node authority-client" aria-hidden="true"><small>UNTRUSTED INPUT</small><strong>CLIENT INTENT</strong><span class="authority-intent-value">AXES · SEQUENCE</span><span class="authority-claim-value">POSITION · MONEY</span></div>
+<div class="authority-wire authority-wire-in" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="authority-gate" aria-hidden="true"><span class="authority-gate-ring"></span><small>VALIDATE</small><strong class="authority-gate-result">PASS</strong><b>BOUNDS · FRESHNESS · PERMISSION</b></div>
+<div class="authority-wire authority-wire-out" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="authority-node authority-world" aria-hidden="true"><small>SINGLE WRITER</small><strong>SERVER WORLD</strong><span>AUTHORITATIVE STATE</span></div>
+<div class="authority-reject" aria-hidden="true"><i></i><strong>REJECTED</strong><span>BEFORE WORLD MUTATION</span></div>
+<div class="authority-rule" aria-hidden="true"><span>CLIENT</span><b>INTENT ONLY</b><i></i><span>SERVER</span><b>OWNS STATE</b></div>
+<span class="authority-label" aria-hidden="true">ORIGINAL CONCEPT · LOCAL FIXTURE BOUNDARY · NO LIVE NETWORK</span>
+</div>
+</section>
+<section class="reconnect-story" aria-labelledby="reconnect-story-title">
+<div class="reconnect-copy">
+<span class="badge">Local reconnect grace · trusted fixture</span>
+<h3 id="reconnect-story-title">Lose the signal.<br><em>Keep the truth.</em></h3>
+<p>The bounded local fixture can suspend a session, close the old mailbox and resume through a fresh endpoint. During suspension it accepts no movement, sends no replicas and releases dynamic leases.</p>
+<p class="bench-note">Resume starts with a full synthetic snapshot and fresh presentation state. This is not network authentication, a public reconnect protocol or crash recovery.</p>
+<div class="switcher" role="group" aria-label="Local reconnect concept state">
+<button type="button" class="control" data-reconnect="connected" aria-pressed="true">Connected</button>
+<button type="button" class="control" data-reconnect="suspended" aria-pressed="false">Suspended</button>
+<button type="button" class="control" data-reconnect="resumed" aria-pressed="false">Resumed</button>
+</div>
+<p id="reconnect-caption" class="demo-caption" aria-live="polite">Local fixture: one trusted in-process endpoint is active and bound to its synthetic session.</p>
+</div>
+<div class="reconnect-stage" id="reconnect-stage" data-state="connected" role="img" aria-label="Original animated website concept of a bounded trusted local reconnect moving from an active endpoint through fail-closed suspension to a fresh full-snapshot resume.">
+<div class="reconnect-sun" aria-hidden="true"></div><div class="reconnect-grid" aria-hidden="true"></div>
+<div class="reconnect-client" aria-hidden="true"><small>LOCAL CLIENT</small><strong>ENDPOINT</strong><span class="reconnect-epoch">EPOCH 01</span></div>
+<div class="reconnect-link" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
+<div class="reconnect-world" aria-hidden="true"><span class="reconnect-orbit"></span><small>AUTHORITATIVE WORLD</small><strong>SESSION BOUND</strong></div>
+<div class="reconnect-state reconnect-live" aria-hidden="true"><strong>ACTIVE</strong><span>BOUNDED QUEUES</span></div>
+<div class="reconnect-state reconnect-hold" aria-hidden="true"><strong>FAIL CLOSED</strong><span>NO INPUT · NO REPLICAS · LEASES RELEASED</span></div>
+<div class="reconnect-state reconnect-fresh" aria-hidden="true"><strong>FULL SNAPSHOT</strong><span>FRESH ENDPOINT · PRESENTATION RESET</span></div>
+<div class="reconnect-limit" aria-hidden="true"><span>OPTIONAL LOCAL GRACE</span><strong>≤ 300 TICKS</strong><b>NOT AN AUTH TOKEN</b></div>
+<span class="reconnect-label" aria-hidden="true">ORIGINAL CONCEPT · TRUSTED IN-PROCESS FIXTURE · NO LIVE NETWORK</span>
+</div>
+</section>
+<section class="entity-story" aria-labelledby="entity-story-title">
+<div class="entity-copy">
+<span class="badge">Local client inspector · read only</span>
+<h3 id="entity-story-title">See what the client<br><em>already accepted.</em></h3>
+<p>The bounded local inspector borrows one reconstructed synthetic client view. It can filter copied rows by kind and radius, but it cannot query hidden server entities, change the world or retain history.</p>
+<p class="bench-note">The documented fixture shows one synthetic remote player at accepted tick 4. The animated interface is an original website concept, not implemented graphical client UI.</p>
+<div class="switcher" role="group" aria-label="Entity inspector concept filter">
+<button type="button" class="control" data-entity-filter="all" aria-pressed="true">Accepted view</button>
+<button type="button" class="control" data-entity-filter="players" aria-pressed="false">Players</button>
+<button type="button" class="control" data-entity-filter="objects" aria-pressed="false">Objects</button>
+</div>
+<p id="entity-caption" class="demo-caption" aria-live="polite">Local fixture sample: one copied synthetic remote-player row from the accepted tick-4 client view.</p>
+</div>
+<div class="entity-console" id="entity-console" data-filter="all" role="img" aria-label="Original animated website concept of a bounded read-only local entity inspector filtering one accepted synthetic client view.">
+<div class="entity-sunset" aria-hidden="true"></div><div class="entity-scan-grid" aria-hidden="true"></div>
+<div class="entity-radar" aria-hidden="true"><i></i><i></i><i></i><span class="entity-own"></span><span class="entity-remote"></span></div>
+<div class="entity-window" aria-hidden="true">
+<div class="entity-window-head"><span>LOCAL VIEW · TICK 4</span><strong>READ ONLY</strong></div>
+<div class="entity-columns"><span>ID / KIND</span><span>ACCEPTED POSITION</span><span>DISTANCE²</span></div>
+<div class="entity-row entity-player-row"><span><b>002</b> PLAYER</span><span>12.0 / 8.0 / 0.0</span><span>LOCAL COPY</span></div>
+<div class="entity-empty"><strong>0 MATCHING ROWS</strong><span>DOCUMENTED SAMPLE CONTAINS NO REMOTE OBJECT ROW</span></div>
+<div class="entity-page"><span>MAX 64 ROWS / PAGE</span><b>VIEW CAP 512</b></div>
+</div>
+<span class="entity-boundary" aria-hidden="true">NO REMOTE QUERY · NO WRITES · NO HISTORY · ORIGINAL CONCEPT</span>
+</div>
+</section>
+<div class="concept-studio">
+<article class="studio atlas-target" id="tech-world" tabindex="-1">
+<span class="badge">Local dimensions / planned lifecycle</span>
+<h3>One location. Different realities.</h3>
+<p>Dimension-aware visibility is present in the synthetic fixture. Switch between two illustrative city layers, or explore a separate planned instance lifecycle concept. A dedicated instance manager is not implemented.</p>
+<div class="viz dimension-demo dimension-cinematic" id="dimension-demo" data-active="a" role="img" aria-label="Original cinematic concept of two visibility dimensions sharing the same abstract city geometry, and a separate planned lifecycle sketch. The caption describes each state.">
+<div class="dimension-sun" aria-hidden="true"></div><div class="dimension-grid" aria-hidden="true"></div>
+<div class="dimension-world dimension-b" aria-hidden="true"><span class="dimension-skyline"><svg viewBox="0 0 420 200" aria-hidden="true" focusable="false"><defs><g id="dimension-city-geometry" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M12 124 210 35 408 124 210 195Z" fill="#142539"/><path d="M12 124v8l198 66 198-66v-8l-198 71Z" fill="#121724"/><path d="m69 113 210 69M136 85l210 71M204 38 12 124M270 64 79 148M340 94l-191 79" fill="none" stroke-opacity=".35"/><path d="m50 125 160-65 160 65-160 51Z" fill="#314155" stroke-opacity=".55"/><path d="m90 97 38-16 44 17-38 17Zm0 0v29l44 16v-27Zm44 18 38-17v29l-38 15Z" fill="#17283e"/><path d="m148 64 34-15 40 14-34 16Zm0 0v51l40 15V79Zm40 15 34-16v51l-34 16Z" fill="#29314c"/><path d="m257 81 38-16 43 17-38 16Zm0 0v47l43 16V98Zm43 17 38-16v47l-38 15Z" fill="#222f45"/><path d="m190 113 27-11 30 12-27 11Zm0 0v26l30 12v-26Zm30 12 27-11v26l-27 11Z" fill="#24354b"/><path d="m262 138 26-11 30 11-26 11Zm0 0v17l30 11v-17Zm30 11 26-11v17l-26 11Z" fill="#25384c"/><path d="m158 83 21 8m-21 2 21 8m-21 2 21 8m88-12 24 9m-24 2 24 9m-24 2 24 9m-167-3 21 8m-21 2 21 8" fill="none" stroke-opacity=".6"/></g></defs><use href="#dimension-city-geometry"/><g class="dimension-entities dimension-entities-b" fill="#ff8db3" stroke="#fff0f7" stroke-width="1.5"><path d="m171 145 7-7 7 7-7 7Z"/><path d="m346 127 7-7 7 7-7 7Z"/><path d="m214 55 7-7 7 7-7 7Z"/></g></svg></span><b>DIMENSION B</b><small>PRIVATE EVENT LAYER</small></div>
+<div class="dimension-world dimension-a" aria-hidden="true"><span class="dimension-skyline"><svg viewBox="0 0 420 200" aria-hidden="true" focusable="false"><use href="#dimension-city-geometry"/><g class="dimension-entities dimension-entities-a" fill="#74f9dd" stroke="#e8fff9" stroke-width="1.5"><circle cx="68" cy="129" r="6"/><circle cx="239" cy="165" r="6"/><circle cx="314" cy="105" r="6"/></g></svg></span><b>DIMENSION A</b><small>PUBLIC CITY LAYER</small></div>
+<div class="dimension-rings" aria-hidden="true"><i></i><i></i><i></i></div><span class="dimension-player" aria-hidden="true"></span>
+<div class="dimension-readout" aria-hidden="true"><strong>VISIBILITY SLICE</strong><span class="dimension-readout-a">A / ACTIVE</span><span class="dimension-readout-b">B / ACTIVE</span><small>ORIGINAL CONCEPT · NOT A LIVE INSTANCE</small></div>
+<div class="dimension-key" aria-hidden="true"><span class="dimension-key-a"><i></i>A entities</span><span class="dimension-key-b"><i></i>B entities</span><span class="dimension-key-copy">Other layer excluded</span></div>
+<div class="instance-planned" aria-hidden="true">
+  <div class="instance-planned-head"><b>INSTANCE LIFECYCLE</b><span>PLANNED · CONCEPT ONLY</span></div>
+  <div class="instance-phases">
+    <div class="instance-phase"><div class="instance-icon instance-provision"><i></i><i></i><i></i></div><strong>Provision</strong><small>Separate world context</small></div>
+    <div class="instance-phase"><div class="instance-icon instance-member"><i></i><i></i><i></i></div><strong>Membership</strong><small>Scoped visibility</small></div>
+    <div class="instance-phase"><div class="instance-icon instance-retire"><i></i><i></i><i></i></div><strong>Retire</strong><small>Lifecycle cleanup</small></div>
+  </div>
+  <span class="instance-planned-foot">Illustrative future workflow · not a running instance</span>
+</div>
+</div>
+<div class="switcher" role="group" aria-label="Choose local visibility or planned world lifecycle">
+<button type="button" class="control" data-dimension="a" aria-pressed="true">Dimension A</button>
+<button type="button" class="control" data-dimension="b" aria-pressed="false">Dimension B</button>
+<button type="button" class="control" data-dimension="planned" aria-pressed="false">Planned lifecycle</button>
+</div>
+<p id="dimension-caption" aria-live="polite">Local visibility concept: Dimension A highlighted (round markers). Entities in B are excluded from A; separate instance lifecycle remains planned. The shared city geometry is illustrative, not entity or performance data.</p>
+<a class="dimension-roadmap" href="https://github.com/Xivonaut/flaremp/blob/3aa43f31218bbab7634d97a89fb2cccada4a8b65/ROADMAP.md">Read M06 world acceptance gates (private roadmap)</a>
+</article>
+<article class="studio atlas-target" id="tech-sdk" tabindex="-1">
+<span class="badge">Local preflight &amp; fixture lifecycle</span>
+<h3>Build the game mode you imagine.</h3>
+<p>The local planner validates manifests. Internal TypeScript authoring produces bounded data-only records and canonical format-2 metadata; complete typed preflight checks fixed program phase counts and declared quotas. An advisory before/after review compares local selections. A separate read-only evidence check compares an independently retained review digest and a signed candidate lock; staging and revision selection remain separate; an optional local reviewed candidate can be bound to the current signed baseline before explicit selection. Bounded review receipts retain local preparation outcomes, never standalone proof of approval. Authoring never activates a package; public runtime SDK, third-party activation and general-purpose script engine remain planned.</p>
+<div class="viz sdk-demo sdk-cinematic" id="sdk-demo" data-phase="preflight" role="img" aria-label="Original cinematic concept separating the implemented internal data-only authoring and bounded fixture lifecycle from a future public isolated runtime that is not implemented.">
+<div class="sdk-sunset" aria-hidden="true"></div><div class="sdk-grid" aria-hidden="true"></div>
+<div class="sdk-scene sdk-preflight" aria-hidden="true">
+<div class="sdk-code"><small>INTERNAL TYPESCRIPT AUTHORING</small><strong>fixture-world.flp</strong><span>DATA-ONLY · BOUNDED RECORD</span></div>
+<div class="sdk-flow"><i></i><i></i><i></i></div>
+<div class="sdk-gate"><small>VALIDATE</small><strong>EXACT PINS</strong><span>PERMISSIONS · LIMITS</span></div>
+<div class="sdk-output"><small>LOCAL RESULT</small><strong>METADATA PLAN</strong><span>NO EXECUTION</span></div>
+</div>
+<div class="sdk-scene sdk-lifecycle" aria-hidden="true">
+<div class="sdk-orbit"><i></i><i></i><i></i></div>
+<div class="sdk-phase"><span>01</span><strong>START</strong></div><div class="sdk-phase"><span>02</span><strong>TICK</strong></div><div class="sdk-phase"><span>03</span><strong>STOP</strong></div>
+<div class="sdk-commit"><small>LOCAL FIXED OPERATIONS</small><strong>COMMIT ONLY ON SUCCESS</strong></div>
+</div>
+<div class="sdk-scene sdk-runtime" aria-hidden="true">
+<div class="sdk-lock"><i></i><span></span></div><div class="sdk-runtime-copy"><small>FUTURE ACTIVATION GATE</small><strong>ISOLATED PUBLIC RUNTIME</strong><span>NOT IMPLEMENTED</span></div>
+</div>
+<div class="sdk-authority" aria-hidden="true"><span>SERVER AUTHORITY</span><strong>NEVER MOVES</strong><small>ORIGINAL CONCEPT · NOT A LIVE SDK</small></div>
+</div>
+<div class="switcher" role="group" aria-label="Resource planner concept stage">
+<button type="button" class="control" data-sdk="preflight" aria-pressed="true">Local preflight</button>
+<button type="button" class="control" data-sdk="lifecycle" aria-pressed="false">Fixture lifecycle</button>
+<button type="button" class="control" data-sdk="runtime" aria-pressed="false">Planned runtime</button>
+</div>
+<p id="sdk-caption" aria-live="polite">Implemented locally: internal TypeScript authoring can generate bounded data-only records; metadata, exact pins and permissions are checked before a plan is returned. Nothing is executed or activated.</p>
+</article>
+</div>
+<article class="version-story" id="version-demo" data-choice="match">
+<div class="version-copy"><span class="badge">Local metadata format 2 · concept</span><h3>Every resource.<br><em>Exactly the right version.</em></h3><p>FLAREMP's local planner now checks that selected package versions and dependency requirements match the operator's exact pins. See what happens when they agree, conflict, or describe a future release.</p><div class="switcher" role="group" aria-label="Illustrative package version scenario"><button type="button" class="control" data-version="match" aria-pressed="true">Matching pins</button><button type="button" class="control" data-version="conflict" aria-pressed="false">Version conflict</button><button type="button" class="control" data-version="future" aria-pressed="false">Future release</button></div><p id="version-caption" class="demo-caption" aria-live="polite">Matching metadata: all three version declarations agree at 1.0.0. The built-in catalogue supports that version; this illustration executes nothing.</p></div>
+<div class="version-visual" aria-label="Original illustrative version selection graph">
+<div class="version-label">RESOURCE PREFLIGHT <span>ILLUSTRATIVE</span></div>
+<div class="version-nodes">
+<div class="version-node"><small>OPERATOR PIN</small><strong>fixture-world</strong><span class="version-value version-main">1.0.0</span></div>
+<div class="version-node"><small>RESOURCE MANIFEST</small><strong>fixture-world</strong><span class="version-value version-main">1.0.0</span></div>
+<div class="version-node dependency-node"><small>DEPENDENCY</small><strong>fixture-ui requires</strong><span class="version-value version-dependency">1.0.0</span></div>
+</div>
+<div class="version-cables" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="version-gate"><span class="version-result" id="version-result">MATCH · METADATA PLAN</span><small id="version-gate-detail">Built-in fixture catalogue: version 1.0.0 only</small></div>
+<div class="version-foot">Exact version selection ≠ signed artifact or verified content.</div>
+</div>
+</article>
+<article class="version-story" aria-label="Local client placeholder lifecycle">
+<div class="version-copy"><span class="badge">Local synthetic fixture</span><h3>Only the world<br><em>you need.</em></h3><p>The asynchronous client placeholder scheduler separates desired visibility from preparation and activation. Outdated work is discarded before it becomes visible.</p><p class="bench-note">This is an original local presentation fixture, not asset downloading, engine integration or an FPS measurement.</p></div>
+<div class="version-visual"><div class="version-label">CLIENT PLACEHOLDER LIFECYCLE <span>CONCEPT</span></div><div class="version-nodes"><div class="version-node"><small>DESIRED</small><strong>Relevant entity</strong><span class="version-value">Queued</span></div><div class="version-node"><small>PREPARE</small><strong>Local worker</strong><span class="version-value">Bounded</span></div><div class="version-node"><small>ACTIVATE</small><strong>Current view</strong><span class="version-value">Visible</span></div></div><div class="version-cables" aria-hidden="true"><i></i><i></i><i></i></div><div class="version-gate"><span class="version-result">ONLY CURRENT WORK ACTIVATES</span><small>Stale completions are discarded</small></div><p class="version-foot">Actual asset files and renderer are not involved.</p></div>
+</article>
+<article class="asset-story" aria-labelledby="asset-story-title">
+<div class="asset-copy"><span class="badge">Local Node fixture · original bytes</span><h3 id="asset-story-title">Move the bytes.<br><em>Verify the truth.</em></h3><p>The internal development fixture splits selected synthetic files into bounded chunks, verifies content, manages a dedicated cache and can optionally verify an exactly pinned signed catalog. Cooperative cancellation separates unwanted delivery from committed shared content.</p><p class="bench-note">The standalone cache opens no socket and downloads nothing. A separate finite native Linux fixture handoff passed locally; continuous client/cache coupling, renderer and game assets remain outside this implementation.</p><div class="switcher" role="group" aria-label="Local asset fixture concept stage"><button type="button" class="control" data-asset-stage="transfer" aria-pressed="true">Bounded transfer</button><button type="button" class="control" data-asset-stage="verify" aria-pressed="false">Verify content</button><button type="button" class="control" data-asset-stage="cache" aria-pressed="false">Warm cache</button><button type="button" class="control" data-asset-stage="audit" aria-pressed="false">Catalog audit</button><button type="button" class="control" data-asset-stage="signature" aria-pressed="false">Signed catalog</button><button type="button" class="control" data-asset-stage="cancel-before" aria-pressed="false">Cancel before commit</button><button type="button" class="control" data-asset-stage="cancel-after" aria-pressed="false">Cancel after commit</button></div><p id="asset-caption" class="demo-caption" aria-live="polite">Local fixture: aligned 16 KiB chunks may arrive out of order; bounded reservations and explicit cancellation prevent an unbounded transfer queue.</p></div>
+<div class="asset-stage" id="asset-stage" data-stage="transfer" role="img" aria-label="Original animated website concept of a local bounded asset fixture, covering verification, cache, signed catalog and cooperative cancellation before or after publication. It is not a real download or game asset loader.">
+<div class="asset-sun" aria-hidden="true"></div><div class="asset-grid" aria-hidden="true"></div>
+<div class="asset-source" aria-hidden="true"><small>TRUSTED LOCAL SOURCE</small><strong>ORIGINAL BYTES</strong><span>EXPLICIT FILE</span></div>
+<div class="asset-chunks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><b>16 KiB</b></div>
+<div class="asset-verify" aria-hidden="true"><span class="asset-shield"></span><small>EXPECTED PIN</small><strong>SHA-256</strong><b>VERIFY EXACT LENGTH</b></div>
+<div class="asset-cache" aria-hidden="true"><i></i><i></i><i></i><small>DEDICATED CACHE</small><strong>VERIFIED ENTRY</strong><b>REHASH ON READ</b></div>
+<div class="asset-result asset-transfer-result" aria-hidden="true"><strong>BOUNDED CHUNKS</strong><span>OUT-OF-ORDER · DUPLICATE SAFE · CANCELLABLE</span></div>
+<div class="asset-result asset-verify-result" aria-hidden="true"><strong>CONTENT MATCH</strong><span>INTEGRITY PIN · NOT A SIGNATURE</span></div>
+<div class="asset-result asset-cache-result" aria-hidden="true"><strong>24 / 24 WARM HITS</strong><span>DOCUMENTED 4 MiB LOCAL PROFILE · NO SOURCE</span></div>
+<div class="asset-result asset-audit-result" aria-hidden="true"><strong>8 / 8 VERIFIED</strong><span>0 MISSING · 0 UNUSABLE · FRESH READ STILL REQUIRED</span></div>
+<div class="asset-result asset-signature-result" aria-hidden="true"><strong>CATALOG SIGNATURE VALID</strong><span>EXACT ID + REVISION PIN · CONTENT REHASH STILL REQUIRED</span></div>
+<div class="asset-result asset-cancel-before-result" aria-hidden="true"><strong>PUBLICATION STOPPED</strong><span>RESERVATION RELEASED · NO AUTOMATIC RETRY</span></div>
+<div class="asset-result asset-cancel-after-result" aria-hidden="true"><strong>DELIVERY SUPPRESSED</strong><span>VERIFIED SHARED CACHE RETAINED</span></div>
+<span class="asset-label" aria-hidden="true">ORIGINAL CONCEPT · NO SOCKET · NO DOWNLOAD · NO GAME ASSETS</span>
+</div>
+</article>
+<article class="job-story" id="job-concept" aria-labelledby="job-title">
+<div class="job-copy"><span class="badge">Local Node fixture · bounded queue</span><h3 id="job-title">Stay in control.<br><em>Even under pressure.</em></h3><p>One active job. A finite FIFO queue. The local job owner reserves expected content bytes before admission, rejecting duplicates or excess work instead of growing without bounds.</p><p class="bench-note">Explore independent illustrative states based on the documented eight-asset batch and cancellation rules. No live queue, downloads or native client integration.</p>
+<div class="switcher" role="group" aria-label="Asset job queue concept"><button class="control" type="button" data-job-state="batch" aria-pressed="true">Batch admission</button><button class="control" type="button" data-job-state="queued" aria-pressed="false">Cancel queued</button><button class="control" type="button" data-job-state="active" aria-pressed="false">Cancel active</button><button class="control" type="button" data-job-state="closed" aria-pressed="false">Close &amp; drain</button></div>
+<p id="job-caption" class="demo-caption" aria-live="polite">Documented local batch: one active and seven queued jobs reserve 4 MiB of expected content. The queue is bounded to 16 outstanding jobs and 8 MiB, not process memory.</p></div>
+<div class="job-stage" id="job-stage" data-state="batch" role="img" aria-label="Original conceptual illustration of eight local asset jobs and a bounded FIFO, including independent queued cancellation, active cancellation and draining close states.">
+<div class="job-scanner" aria-hidden="true"></div><div class="job-visual" aria-hidden="true"><div class="job-header"><span>FLARE / LOCAL JOB OWNER</span><b>CONCEPT</b></div>
+<div class="job-worker"><span class="job-orb"></span><div><small>EXCLUSIVE WORKER</small><strong id="job-worker-label">ACTIVE · JOB 01</strong></div></div>
+<div class="job-lanes"><span>FIFO WAITING SLOTS</span><div class="job-slots"><i>02</i><i>03</i><i>04</i><i>05</i><i>06</i><i>07</i><i>08</i></div></div>
+<div class="job-budget"><span>EXPECTED CONTENT RESERVED</span><strong id="job-reserved">4 MiB / 8 MiB</strong><div class="job-meter"><i></i></div><small id="job-count">1 active · 7 queued · 8 / 16 outstanding</small></div>
+<p class="job-footer" id="job-result">BATCH ADMITTED · BOUNDED FIFO</p></div></div>
+</article>
+<article class="job-story demand-story" id="demand-concept" aria-labelledby="demand-title">
+<div class="job-copy"><span class="badge">Local Node fixture · shared demand</span><h3 id="demand-title">Many requests.<br><em>One shared job.</em></h3><p>Matching trusted asset digests share a local job, including aliases. Each consumer receives its own verified copy, rather than a mutable buffer shared with others.</p><p class="bench-note">Four illustrative synthetic consumers of one content group. Not a live client, native entity activation or cross-client deduplication.</p><div class="switcher" role="group" aria-label="Shared asset demand concept"><button type="button" class="control" data-demand-state="shared" aria-pressed="true">Shared demand</button><button type="button" class="control" data-demand-state="one" aria-pressed="false">One leaves</button><button type="button" class="control" data-demand-state="last" aria-pressed="false">Last leaves</button><button type="button" class="control" data-demand-state="settled" aria-pressed="false">Settled</button></div><p id="demand-caption" class="demo-caption" aria-live="polite">Illustration: four consumers with the same trusted digest share a physical job. Each receives an independent verified copy; delivery reservations are separate from job reservations.</p></div>
+<div class="demand-stage" id="demand-stage" data-state="shared" role="img" aria-label="Original illustration of one local content group with four synthetic consumers, individual cancellation and draining cleanup.">
+<div class="demand-visual" aria-hidden="true"><div class="job-header"><span>FLARE / DEMAND GROUP</span><b>CONCEPT</b></div><div class="demand-consumers"><div><i></i><span>SLOT A</span></div><div><i></i><span>SLOT B</span></div><div><i></i><span>SLOT C</span></div><div><i></i><span>SLOT D</span></div></div><div class="demand-links"><i></i><i></i><i></i><i></i></div><div class="demand-hub"><span>TRUSTED CONTENT GROUP</span><strong id="demand-group">ONE SHARED JOB</strong><small id="demand-count">4 pending consumers</small></div><div class="demand-status"><span id="demand-delivery">Independent verified copies</span><strong id="demand-result">GROUP OPEN</strong></div><div class="demand-foot">LOCAL FIXTURE · NO LIVE NETWORK OR ENGINE</div></div></div>
+</article>
+<article class="job-story residency-story" id="residency-concept" aria-labelledby="residency-title">
+<div class="job-copy"><span class="badge">Local Node fixture · presentation residency</span><h3 id="residency-title">One content.<br><em>Many references.</em></h3><p>A synthetic scene keeps one private verified backing copy per referenced digest. Additional ready references reuse it; the last release drops the in-memory copy without deleting the verified disk cache.</p><p class="bench-note">Illustration of the documented local profile, not actual game objects, GPU memory or a native renderer.</p><div class="switcher" role="group" aria-label="Presentation residency concept"><button type="button" class="control" data-residency-state="initial" aria-pressed="true">Initial load</button><button type="button" class="control" data-residency-state="reuse" aria-pressed="false">Reuse content</button><button type="button" class="control" data-residency-state="partial" aria-pressed="false">Release half</button><button type="button" class="control" data-residency-state="released" aria-pressed="false">Release all</button></div><p id="residency-caption" class="demo-caption" aria-live="polite">Documented local fixture: 16 ready synthetic slots reference four verified contents. The private backing payload totals 2 MiB.</p></div>
+<div class="residency-stage" id="residency-stage" data-state="initial" role="img" aria-label="Four original abstract content towers shared by two groups of synthetic presentation slots. The caption describes each selected state."><div class="residency-visual" aria-hidden="true"><div class="job-header"><span>FLARE / SCENE OWNER</span><b>CONCEPT</b></div><div class="residency-grid"><div class="residency-bank first"><span>16 SLOT REFERENCES</span><i></i><i></i><i></i><i></i></div><div class="residency-vault"><i></i><i></i><i></i><i></i><span>4 PINNED CONTENTS</span></div><div class="residency-bank second"><span>16 MORE REFERENCES</span><i></i><i></i><i></i><i></i></div></div><div class="residency-readout"><div><small>READY SYNTHETIC SLOTS</small><strong id="residency-count">16 / 64</strong></div><div><small>PRIVATE LOGICAL PAYLOAD</small><strong id="residency-bytes">2 MiB / 8 MiB</strong></div></div><p class="demand-foot">LOCAL FIXTURE · NO GPU OR LIVE WORLD</p></div></div>
+</article>
+<article class="job-story visibility-story" id="visibility-concept" aria-labelledby="visibility-title">
+<div class="job-copy"><span class="badge">Local Node fixture · desired visibility</span><h3 id="visibility-title">Move the view.<br><em>Keep what matters.</em></h3><p>Complete validated views replace older synthetic resource membership. Overlapping slots retain their state, obsolete slots retire immediately, and new work advances in bounded explicit steps.</p><p class="bench-note">An original illustrated sequence based on the recorded four-view local profile. Each block represents 16 synthetic slots, not a physical district or gameplay.</p><div class="switcher" role="group" aria-label="Desired resource visibility concept"><button type="button" class="control" data-visibility-state="one" aria-pressed="true">View 1</button><button type="button" class="control" data-visibility-state="two" aria-pressed="false">View 2</button><button type="button" class="control" data-visibility-state="three" aria-pressed="false">View 3</button><button type="button" class="control" data-visibility-state="four" aria-pressed="false">View 4</button><button type="button" class="control" data-visibility-state="empty" aria-pressed="false">Empty view</button></div><p id="visibility-caption" class="demo-caption" aria-live="polite">View 1: 32 desired slots. The local fixture admits work in explicit steps, verifies content and accepts only current membership.</p></div>
+<div class="visibility-stage" id="visibility-stage" data-state="one" role="img" aria-label="An original sliding window highlights two of five synthetic slot groups; controls describe each complete view and final release."><div class="visibility-visual" aria-hidden="true"><div class="job-header"><span>FLARE / DESIRED VIEW</span><b>CONCEPT</b></div><div class="visibility-map"><div class="visibility-sweep"></div><div class="visibility-districts"><div><i></i><i></i><i></i><span>A</span></div><div><i></i><i></i><i></i><span>B</span></div><div><i></i><i></i><i></i><span>C</span></div><div><i></i><i></i><i></i><span>D</span></div><div><i></i><i></i><i></i><span>E</span></div></div><div class="visibility-window"><i></i></div></div><div class="visibility-key"><span><i></i> Desired membership</span><span><i></i> Outside current view</span></div><div class="residency-readout"><div><small>DESIRED SYNTHETIC SLOTS</small><strong id="visibility-count">32 / 64</strong></div><div><small>SEQUENCE STATE</small><strong id="visibility-revision">VIEW 1 / 4</strong></div></div><p class="demand-foot">LOCAL FIXTURE · NO SOCKET OR RENDERER</p></div></div>
+</article>
+<article class="inspector-story" id="inspector-concept" data-inspector-view="local" aria-labelledby="inspector-title">
+<div class="inspector-copy"><span class="badge">Local Studio precursor</span><h3 id="inspector-title">See every resource.<br><em>Know its pulse.</em></h3><p>An opt-in local fixture can report one bounded sample per selected resource: elapsed time, logical bytes, completed work and inert outputs.</p><div class="switcher" role="group" aria-label="Resource inspector concept view"><button type="button" class="control" data-inspector="local" aria-pressed="true">Local inspector</button><button type="button" class="control" data-inspector="future" aria-pressed="false">Planned profiler</button></div><p id="inspector-caption" class="demo-caption" aria-live="polite">Implemented local precursor: bounded per-resource fixture samples. No history, remote administration or live CPU/RAM/network profiler.</p></div>
+<div class="inspector-console" aria-hidden="true">
+<div class="inspector-top"><span>FLARE / RESOURCE PULSE</span><i></i><small>LOCAL FIXTURE</small></div>
+<div class="inspector-scan"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="inspector-resources"><div class="inspector-row"><span>fixture-world</span><b></b><small>elapsed · logical</small></div><div class="inspector-row"><span>fixture-ui</span><b></b><small>work · output</small></div><div class="inspector-row"><span>synthetic-demo</span><b></b><small>generation · state</small></div></div>
+<div class="inspector-future"><strong>PRODUCTION PROFILER</strong><span>CPU</span><span>RAM</span><span>NETWORK</span><small>PLANNED · NOT CONNECTED</small></div>
+<div class="inspector-foot">ORIGINAL MONITORING CONCEPT · NOT LIVE TELEMETRY</div>
+</div>
+</article>
+<article class="replay-story" aria-labelledby="replay-story-title">
+<div class="replay-copy"><span class="badge">Local deterministic replay precursor</span><h3 id="replay-story-title">Rewind the fixture.<br><em>Recover the truth.</em></h3><p>The bounded local ReplayTape records typed synthetic movement outcomes, player state, one observer frame and explicit delivery choices, then verifies the trace in a fresh generated world.</p><p class="bench-note">Local regression evidence only. No live capture, packet injection, external replay import, persistent file, personal data, game footage or timeline debugger.</p><div class="switcher" role="group" aria-label="Local replay delivery pattern"><button type="button" class="control" data-replay-mode="immediate" aria-pressed="true">Immediate delivery</button><button type="button" class="control" data-replay-mode="outage" aria-pressed="false">Outage + resync</button></div><p id="replay-caption" class="demo-caption" aria-live="polite">Baseline fixture: each accepted observer snapshot is applied and acknowledged immediately before fresh-world verification.</p></div>
+<div class="replay-stage" id="replay-stage" data-mode="immediate" role="img" aria-label="Original animated concept comparing a bounded synthetic recorded trace with its fresh-world replay, including a selectable local delivery-outage pattern. It is not live network tooling.">
+<div class="replay-sun" aria-hidden="true"></div><div class="replay-grid" aria-hidden="true"></div>
+<div class="replay-head"><span>FLARE / REPLAY TRACE</span><strong>LOCAL FIXTURE</strong><small>120 TICKS MAX</small></div>
+<div class="replay-tracks" aria-hidden="true">
+<div class="replay-track"><span>RECORDED</span><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="replay-track"><span>FRESH WORLD</span><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+</div>
+<div class="replay-cursor" aria-hidden="true"><i></i><span>TICK COMPARE</span></div>
+<div class="replay-outage-note" aria-hidden="true"><span>6 SNAPSHOTS OMITTED</span><span>34 ACKS HELD</span><strong>FULL RESYNC · TICK 90</strong></div>
+<div class="replay-result"><small>FIRST DIVERGENCE</small><strong id="replay-result-text">NONE IN DOCUMENTED BASELINE</strong><span id="replay-result-detail">IMMEDIATE ACK · LOCAL FIXTURE</span></div>
+</div>
+</article>
+<article class="soak-story" id="soak-concept" data-layout="distributed" aria-labelledby="soak-title">
+<div class="soak-copy"><span class="badge">Current local paced precursor</span><h3 id="soak-title">Hold the line.<br><em>Not the history.</em></h3><p>The fixed-memory summary keeps bounded histograms and aggregate counters instead of retaining every tick and arrival. That makes longer original synthetic runs possible without presenting a 600-tick sample as a completed soak.</p><p class="bench-note">Local 128-player / 10,000-entity fixture only. No socket, game engine, checkpoint worker, memory-trend proof or production acceptance.</p><div class="switcher" role="group" aria-label="Fixed-memory paced summary layout"><button type="button" class="control" data-soak-layout="distributed" aria-pressed="true">Distributed</button><button type="button" class="control" data-soak-layout="clustered" aria-pressed="false">Clustered</button></div><p id="soak-caption" class="demo-caption" aria-live="polite">Distributed local sample: 600 paced ticks, tick-work P99 upper bound 9.5 ms and zero deadline overruns. The 72-hour gate remains open.</p></div>
+<div class="soak-stage" id="soak-stage" data-layout="distributed" role="img" aria-label="Original animated concept of a fixed-memory local paced summary. It compares distributed and clustered synthetic layouts and keeps the unverified 72-hour soak gate visibly locked.">
+<div class="soak-sun" aria-hidden="true"></div><div class="soak-grid" aria-hidden="true"></div>
+<div class="soak-head"><span>FLARE / SUSTAINED PULSE</span><strong>FIXED MEMORY</strong><small>600 TICKS · LOCAL</small></div>
+<div class="soak-orbit" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
+<div class="soak-trace" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="soak-readout"><div><small>TICK WORK · P99 ≤</small><strong id="soak-p99">9.5 ms</strong></div><div><small>MAX WORK</small><strong id="soak-max">23.891 ms</strong></div><div><small>DEADLINE OVERRUNS</small><strong id="soak-overruns">0</strong></div></div>
+<div class="soak-gate"><span>72 HOUR SOAK</span><strong>NOT VERIFIED</strong><small>DEDICATED HARDWARE · MEMORY TREND · REAL TRANSPORT PENDING</small></div>
+<span class="soak-label" aria-hidden="true">ORIGINAL CONCEPT · SYNTHETIC FIXTURE · NOT LIVE TELEMETRY</span>
+</div>
+</article>
+<article class="persistence-story">
+<div class="persistence-copy">
+<span class="badge">Local fixture · file recovery</span>
+<h3>Keep the world moving.</h3>
+<p>A bounded snapshot of committed world state can be copied at a tick boundary while encoding and disk work run on a background worker. One outstanding capture is allowed; busy intervals are skipped, not queued.</p>
+<p class="bench-note">Local opt-in file checkpoints, not database persistence or a live migration feature. Player economy and account data are not captured.</p>
+</div>
+<div class="persistence-flow">
+<svg viewBox="0 0 540 226" role="img" aria-label="The simulation copies committed world state. A separate worker encodes and writes a local checkpoint without running disk work on the simulation path.">
+<defs>
+<linearGradient id="checkpoint-glow">
+<stop stop-color="#74f9dd"/>
+<stop offset="1" stop-color="#ff638b"/>
+</linearGradient>
+</defs>
+<path d="M40 94H500" stroke="#74f9dd" stroke-width="3" opacity=".3"/>
+<path class="sdk-path" d="M40 94H500" stroke="#74f9dd" stroke-width="3"/>
+<g fill="#16283a" stroke="#74f9dd">
+<rect x="24" y="58" width="126" height="70"/>
+<rect x="207" y="58" width="126" height="70"/>
+<rect x="390" y="58" width="126" height="70"/>
+</g>
+<g fill="#fff" font-size="17" text-anchor="middle">
+<text x="87" y="87">World</text>
+<text x="87" y="108">simulation</text>
+<text x="270" y="87">Immutable</text>
+<text x="270" y="108">copy</text>
+<text x="453" y="87">Next</text>
+<text x="453" y="108">world tick</text>
+</g>
+<path d="M270 128V169H453" fill="none" stroke="url(#checkpoint-glow)" class="sdk-path" stroke-width="3"/>
+<rect x="390" y="147" width="126" height="60" fill="#351a32" stroke="#ff638b"/>
+<text x="453" y="171" font-size="16" fill="#fff" text-anchor="middle">Worker</text>
+<text x="453" y="191" font-size="14" fill="#ffc0d2" text-anchor="middle">Local file</text>
+<text x="87" y="31" fill="#74f9dd" font-size="15" text-anchor="middle">World writer</text>
+<text x="270" y="193" fill="#ffb2c8" font-size="14" text-anchor="middle">Background path</text>
+</svg>
+</div>
+</article>
+</section>
+<section class="section" id="creators">
+<div class="chapter-portal chapter-build">
+<div class="chapter-scenery" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><span></span></div>
+<div class="chapter-copy"><span class="chapter-index">03 / THE CREATORS</span><strong>Build your<br><em>own world.</em></strong><p>Gamemodes and plugins are part of the planned creator platform.</p></div>
+<span class="chapter-label" aria-hidden="true">FLARE // CREATOR VISION</span>
+</div>
+<div class="kicker">For builders</div>
+<h2>Your world. Your rules.</h2>
+<p class="intro">A planned modular SDK, resource manifests, developer tooling and configurable gamemodes. The official Reallife experience is planned after the infrastructure passes its acceptance gates.</p>
+<article class="creator-platform platform-destination" id="platform-creator" tabindex="-1" aria-labelledby="creator-platform-title">
+<div class="creator-platform-head"><div><span class="badge planned">Mandatory platform roadmap · planned</span><h3 id="creator-platform-title">Create. Extend.<br><em>Make it yours.</em></h3></div><div class="creator-language"><span class="ts-symbol" aria-hidden="true">TS</span><div><strong>TypeScript first</strong><p>JavaScript compatibility planned. No Rust expertise required for creator packages.</p></div></div></div>
+<div class="creator-targets">
+<article class="creator-target"><div class="creator-graphic game-graphic" aria-hidden="true"><span class="creator-hub">WORLD</span><span class="creator-satellite">01</span><span class="creator-satellite">02</span><span class="creator-satellite">03</span></div><span class="badge planned">Planned runtime</span><h4>Gamemodes</h4><p>Design the entire experience: rules, jobs, economy and progression. Server operators choose one gamemode and compose it from reusable plugins.</p><span class="creator-chip">TypeScript</span></article>
+<article class="creator-target"><div class="creator-graphic server-graphic" aria-hidden="true"><i></i><i></i><i></i><span class="creator-hub">SERVER</span></div><span class="badge planned">Planned runtime</span><h4>Server plugins</h4><p>Extend authoritative server features with independently enabled modules, such as inventory, housing, jobs or moderation tools.</p><span class="creator-chip">TypeScript</span></article>
+<article class="creator-target"><div class="creator-graphic client-graphic" aria-hidden="true"><div class="creator-screen"><i></i><i></i><i></i><span>UI</span></div></div><span class="badge planned">Planned runtime</span><h4>Client plugins</h4><p>Customize presentation, user interfaces and approved client capabilities. The server always retains authority over world state.</p><span class="creator-chip">TypeScript</span><span class="creator-chip">HTML / CSS</span></article>
+</div>
+<section class="language-map" aria-labelledby="language-map-title">
+  <div class="language-map-head"><div><span class="kicker">Creator language roadmap · M09</span><h4 id="language-map-title">Choose your language. Know your boundaries.</h4></div><a href="https://github.com/Xivonaut/flaremp/blob/3aa43f31218bbab7634d97a89fb2cccada4a8b65/ROADMAP.md">Reviewed roadmap at 3aa43f3</a></div>
+  <p class="language-map-intro">The planned creator ecosystem is TypeScript-first. Language support in a local authoring tool is not permission to run scripts on a server or client.</p>
+  <ul class="language-map-list">
+    <li data-language="typescript"><span class="language-mark" aria-hidden="true">TS</span><div><strong>TypeScript</strong><span class="language-status local">Local data authoring only</span><span class="language-status planned">Public runtime planned</span></div><p>Primary planned language for gamemodes, server plugins and client plugins. The internal helper already generates bounded local data-only fixtures, not executable mods.</p></li>
+    <li data-language="javascript"><span class="language-mark" aria-hidden="true">JS</span><div><strong>JavaScript</strong><span class="language-status planned">Compatibility planned</span></div><p>Authoring through the same future documented API is planned. Execution requires the vetted isolated runtime and compatibility tests; not supported today.</p></li>
+    <li data-language="web"><span class="language-mark" aria-hidden="true">&lt;/&gt;</span><div><strong>HTML / CSS</strong><span class="language-status planned">Client UI planned</span></div><p>For the planned presentation layer alongside TypeScript. Client UI cannot change authoritative game state; native client integration remains a prerequisite.</p></li>
+    <li data-language="rust"><span class="language-mark" aria-hidden="true">RS</span><div><strong>Rust</strong><span class="language-status core">Core implementation</span></div><p>The infrastructure uses Rust. Creator packages are not expected to require Rust expertise; arbitrary native plugins are not supported.</p></li>
+    <li data-language="other"><span class="language-mark" aria-hidden="true">+</span><div><strong>C# / Lua</strong><span class="language-status candidate">Optional future candidates</span></div><p>Neither language is currently supported or required for first platform acceptance. No runtime or delivery commitment is confirmed.</p></li>
+  </ul>
+  <p class="language-map-note">No public creator SDK, third-party script execution or game interface is available. Shared typed contracts, explicit permissions, isolation and reviewed releases remain acceptance gates.</p>
+</section>
+<div class="creator-contract"><div><strong>One ecosystem. Separate permissions.</strong><p>Shared typed contracts, versioned packages, explicit grants, isolation and reviewed releases are planned acceptance requirements.</p></div><div><strong>Current foundation</strong><p>Internal TypeScript authoring generates local data-only fixtures. No public SDK or third-party runtime is available yet.</p><a href="#progress">Follow development evidence</a></div></div>
+<div class="platform-next"><a href="#creator-blueprint">Explore the planned creator blueprint</a><a href="#tech-sdk">Explore local SDK concept</a><a href="#platform-overview">Platform overview</a></div>
+</article>
+<article class="blueprint" id="creator-blueprint" tabindex="-1" data-mode="reallife" data-inventory="on" data-jobs="off" data-hud="on" aria-labelledby="blueprint-title">
+<div class="blueprint-head"><div><span class="badge planned">Interactive vision · planned platform</span><h3 id="blueprint-title">Build your own<br><em>multiplayer universe.</em></h3><p>Imagine composing a world from one gamemode, reusable server plugins and a separate client UI. This browser-only concept does not load or execute resources.</p></div><span class="blueprint-stamp">FLARE / CREATOR BLUEPRINT<br><small>Illustration, not configuration syntax</small></span></div>
+<div class="blueprint-layout">
+<div class="blueprint-controls">
+<div class="blueprint-control-group"><strong>01 · Choose one gamemode</strong><div class="switcher" role="group" aria-label="Illustrative gamemode"><button class="control" type="button" data-blueprint-mode="reallife" aria-pressed="true">Reallife vision</button><button class="control" type="button" data-blueprint-mode="sandbox" aria-pressed="false">Custom sandbox</button></div><p>Exactly one selected gamemode is a planned platform rule.</p></div>
+<div class="blueprint-control-group"><strong>02 · Extend the server</strong><div class="switcher" role="group" aria-label="Illustrative server plugins"><button class="control" type="button" data-blueprint-plugin="inventory" aria-pressed="true">Inventory</button><button class="control" type="button" data-blueprint-plugin="jobs" aria-pressed="false">Jobs</button></div><p>Independent reusable modules; permissions and compatibility must be verified.</p></div>
+<div class="blueprint-control-group"><strong>03 · Customize the client</strong><div class="switcher" role="group" aria-label="Illustrative client plugins"><button class="control" type="button" data-blueprint-plugin="hud" aria-pressed="true">Custom HUD</button></div><p>TypeScript and HTML/CSS presentation; never authoritative world state.</p></div>
+</div>
+<div class="blueprint-stage" aria-hidden="true">
+<div class="blueprint-grid"></div><div class="blueprint-orbit a"></div><div class="blueprint-orbit b"></div>
+<div class="blueprint-stack">
+<div class="blueprint-layer blueprint-client"><div class="blueprint-layer-label"><span>CLIENT</span><small>Presentation only</small></div><div class="blueprint-node blueprint-hud"><b>HUD</b><span>UI</span></div></div>
+<div class="blueprint-connection"><i></i><span>Typed event contract</span></div>
+<div class="blueprint-layer blueprint-server"><div class="blueprint-layer-label"><span>SERVER</span><small>Authoritative modules</small></div><div class="blueprint-node blueprint-inventory"><b>Inventory</b><span>TS</span></div><div class="blueprint-node blueprint-jobs"><b>Jobs</b><span>TS</span></div></div>
+<div class="blueprint-connection"><i></i><span>Explicit grants</span></div>
+<div class="blueprint-layer blueprint-mode"><div class="blueprint-layer-label"><span>GAMEMODE</span><small>One selected mode</small></div><div class="blueprint-node blueprint-main"><b id="blueprint-mode-name">Reallife</b><span>TS</span></div></div>
+</div><span class="blueprint-stage-label">ORIGINAL ARCHITECTURE CONCEPT · NOT A LIVE SDK</span>
+</div>
+</div>
+<div class="blueprint-summary"><span class="blueprint-summary-label">Concept selection</span><p id="blueprint-summary-text" aria-live="polite">Reallife vision · server: Inventory · client: Custom HUD. Planned example only.</p></div>
+</article>
+<article class="reallife-vision">
+<div class="vision-header">
+<span class="badge planned">Planned after infrastructure acceptance</span>
+<h3>A world with a life of its own.</h3>
+<p>Reallife is the proposed official modular gamemode. The concepts below are roadmap goals, not available gameplay or rendered game footage.</p>
+</div>
+<section class="life-story" id="reallife-story" data-life="work" aria-labelledby="life-story-title">
+<div class="life-story-head"><div><span class="badge planned">M13 · planned concept only</span><h4 id="life-story-title">A day in the city.</h4></div><p>Three independent, imagined scenes. Select a route to explore which future modules could shape everyday life.</p></div>
+<div class="life-city" role="img" aria-label="Original illustrative sunset city map with homes, shops, a civic building and a weather scene. A selected route highlights each planned everyday-life scenario. The caption below explains the selection.">
+<svg viewBox="0 0 600 330" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
+<defs><linearGradient id="life-sky" x2="0" y2="1"><stop stop-color="#35244d"/><stop offset="1" stop-color="#101c30"/></linearGradient><linearGradient id="life-land" x2="0" y2="1"><stop stop-color="#273852"/><stop offset="1" stop-color="#152031"/></linearGradient><linearGradient id="life-sun" x2="0" y2="1"><stop stop-color="#ffd4a4"/><stop offset="1" stop-color="#ff709e"/></linearGradient></defs>
+<rect width="600" height="330" fill="url(#life-sky)"/><circle cx="480" cy="78" r="62" fill="url(#life-sun)" opacity=".85"/><path d="M0 111H600M0 128H600" stroke="#e99fc0" opacity=".28"/><path d="M0 122 600 122 600 330 0 330Z" fill="#131c33"/><path d="M40 188 288 65 565 177 316 311Z" fill="url(#life-land)" stroke="#ad89c8" stroke-width="2"/><path d="M40 188v11l276 123 249-134v-11L316 311Z" fill="#0d172a" stroke="#ad89c8" stroke-opacity=".5"/><g fill="none" stroke="#0d172a" stroke-width="18" stroke-linejoin="round"><path d="M80 189 290 92 522 181 316 282Z"/><path d="M185 140 429 240M175 234 410 133"/></g><g fill="none" stroke="#b1b1d0" stroke-width="1.2" stroke-dasharray="6 7" opacity=".5"><path d="M80 189 290 92 522 181 316 282Z"/><path d="M185 140 429 240M175 234 410 133"/></g>
+<g class="life-building life-home" stroke="#74f9dd" stroke-linejoin="round"><path d="M93 166 130 140 174 158 136 183Z" fill="#31585e"/><path d="M93 166v31l43 20v-34Zm43 17 38-25v31l-38 28Z" fill="#17333e"/><path d="M109 176v14l12 6v-14Zm39 12v12l12-8v-12Z" fill="#a9ffe7" stroke="none"/><path d="M151 130 176 112 207 125 180 144Zm0 0v18l29 13v-17Zm29 14 27-19v19l-27 17Z" fill="#253f50"/></g>
+<g class="life-building life-work" stroke="#ff9bb8" stroke-linejoin="round"><path d="M353 136 395 114 448 136 405 158Z" fill="#65415f"/><path d="M353 136v39l52 22v-39Zm52 22 43-22v39l-43 22Z" fill="#362a43"/><path d="M360 153 397 169M360 162 397 178M414 164 441 150M414 174 441 160" stroke="#ffc4d6" stroke-width="2"/><path d="M422 104 453 88 490 103 459 120Zm0 0v26l37 15v-25Zm37 16 31-17v27l-31 15Z" fill="#412f4d"/></g>
+<g class="life-building life-civic" stroke="#ffcb9c" stroke-linejoin="round"><path d="M260 209 301 181 344 199 304 229Z" fill="#72524e"/><path d="M260 209v30l44 18v-28Zm44 20 40-30v31l-40 27Z" fill="#41343f"/><path d="M272 221v19m13-13v19m14-13v18m16-15 0 14m13-24v15" stroke="#ffdaa9" stroke-width="3"/><path d="m260 208 40-37 45 28-41 30Z" fill="#b07770"/></g>
+<g class="life-weather" stroke="#c9e7ff" fill="#37415d" stroke-width="1.5"><path d="M24 62h83q13 0 13-12t-13-12q-8-22-27-11-20-12-30 8-22-6-26 27Z"/><path d="m45 70-5 10m24-10-5 10m24-10-5 10" stroke="#9cdbe9" stroke-width="3" stroke-linecap="round"/></g>
+<g fill="none" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path class="life-route life-route-work" d="M137 218 175 234 410 133 449 149" stroke="#ff9bb8"/><path class="life-route life-route-civic" d="M137 218 175 234 286 185 311 200" stroke="#ffcb9c"/><path class="life-route life-route-home" d="M449 149 410 133 175 234 137 218" stroke="#74f9dd"/></g>
+<g fill="#eafffb" stroke="#17263b" stroke-width="2"><circle cx="137" cy="218" r="7"/><circle cx="449" cy="149" r="7"/><circle cx="311" cy="200" r="7"/></g>
+</svg>
+<div class="life-city-label" aria-hidden="true"><span>FLARE / REALLIFE VISION</span><strong>CONCEPT · NO LIVE WORLD</strong></div>
+<div class="life-city-key" aria-hidden="true"><span><i class="life-key-home"></i>Housing</span><span><i class="life-key-work"></i>Commerce</span><span><i class="life-key-civic"></i>Civic life</span></div>
+</div>
+<div class="switcher life-controls" role="group" aria-label="Choose an imagined Reallife scenario"><button type="button" class="control" data-life="work" aria-pressed="true">Work &amp; trade</button><button type="button" class="control" data-life="civic" aria-pressed="false">Civic life</button><button type="button" class="control" data-life="home" aria-pressed="false">Home &amp; weather</button></div>
+<p id="life-caption" class="demo-caption" aria-live="polite">Planned concept: an imagined character moves between housing and commerce. Jobs, qualifications, companies and trade are proposed modules, not implemented gameplay.</p>
+<a class="dimension-roadmap" href="https://github.com/Xivonaut/flaremp/blob/3aa43f31218bbab7634d97a89fb2cccada4a8b65/ROADMAP.md">Read the M13 Reallife acceptance gates (private roadmap)</a>
+</section>
+<div class="vision-grid">
+<article class="vision-feature">
+<svg viewBox="0 0 200 100" role="img" aria-label="Original conceptual housing and civic buildings">
+<path d="M14 80H186" stroke="#74f9dd" opacity=".6"/>
+<path d="M27 50L58 24L89 50V80H27Z" fill="#183e43" stroke="#74f9dd"/>
+<rect x="49" y="56" width="18" height="24" fill="#0a1425" stroke="#74f9dd"/>
+<path d="M114 42L145 23L176 42Z" fill="#50304c" stroke="#ff638b"/>
+<rect x="118" y="42" width="54" height="38" fill="#251b34" stroke="#ff638b"/>
+<path d="M129 47V74M145 47V74M161 47V74" stroke="#ffc0d2" stroke-width="3"/>
+</svg>
+<h4>Home &amp; government</h4>
+<p>Planned real estate, elections, laws, treasury, taxation and community organizations.</p>
+</article>
+<article class="vision-feature">
+<svg viewBox="0 0 200 100" role="img" aria-label="Original conceptual shop and trade graph">
+<rect x="23" y="33" width="67" height="47" fill="#302139" stroke="#ff638b"/>
+<path d="M18 33H95L83 20H30Z" fill="#ff638b" opacity=".8"/>
+<path d="M120 77L139 57L154 65L180 26" fill="none" stroke="#74f9dd" stroke-width="3"/>
+<circle cx="120" cy="77" r="4" fill="#74f9dd"/>
+<circle cx="139" cy="57" r="4" fill="#74f9dd"/>
+<circle cx="154" cy="65" r="4" fill="#74f9dd"/>
+<circle cx="180" cy="26" r="4" fill="#74f9dd"/>
+<path d="M112 84H188" stroke="#74f9dd" opacity=".6"/>
+</svg>
+<h4>Jobs &amp; economy</h4>
+<p>Planned qualifications, companies, trade, banking and a persistent player-driven economy.</p>
+</article>
+<article class="vision-feature">
+<svg viewBox="0 0 200 100" role="img" aria-label="Original conceptual weather and city life">
+<circle cx="67" cy="35" r="20" fill="#ff987d" opacity=".9"/>
+<path d="M27 60H117Q130 60 130 47Q130 35 117 35Q111 17 91 29Q78 24 71 41Q51 31 43 49Z" fill="#29334c" stroke="#74f9dd"/>
+<g stroke="#74f9dd" opacity=".7">
+<path d="M56 67L51 80M80 67L75 80M104 67L99 80"/>
+</g>
+<g fill="#35233b" stroke="#ff638b">
+<rect x="140" y="48" width="20" height="32"/>
+<rect x="166" y="24" width="20" height="56"/>
+</g>
+</svg>
+<h4>Living environment</h4>
+<p>Planned dynamic weather, characters, vehicles and long-term world simulation.</p>
+</article>
+</div>
+</article>
+<section class="release-gates" id="access" tabindex="-1" aria-labelledby="release-gates-title">
+<div class="release-head"><div><span class="badge planned">Future platform surface · unavailable</span><h3 id="release-gates-title">When the gates<br><em>open.</em></h3></div><p>Downloads and discovery will appear only after their acceptance gates are backed by verified releases and live platform services. Until then, this remains an original interface concept.</p></div>
+<div class="release-grid">
+<article class="release-card download-gate">
+<div class="release-visual" role="img" aria-label="Original concept of a locked release gate. No downloadable client or server release is available.">
+<div class="release-orbits" aria-hidden="true"><i></i><i></i><i></i></div><div class="release-lock" aria-hidden="true"><i></i><span></span></div>
+<div class="release-screen" aria-hidden="true"><small>RELEASE CHANNEL</small><strong>RELEASE NOT APPROVED</strong><span>NO PUBLIC DOWNLOAD</span></div>
+</div>
+<span class="release-kicker">CLIENT &amp; SERVER</span><h4>Downloads</h4><p>Windows and Linux links stay disabled until a verified release exists. There is no installer, launcher or production server package today.</p>
+<div class="access-console" aria-label="Planned download targets">
+<div class="access-console-head"><strong>Release channels</strong><span>UNAVAILABLE</span></div>
+<div class="access-package"><span class="access-package-icon" aria-hidden="true">C</span><div><strong>Windows client</strong><span>Primary client / launcher target · planned</span></div><span class="access-package-state">NOT AVAILABLE</span></div>
+<div class="access-package"><span class="access-package-icon" aria-hidden="true">S</span><div><strong>Linux server</strong><span>Dedicated server target · planned release</span></div><span class="access-package-state">NOT AVAILABLE</span></div>
+<p class="access-console-note">No release version, checksum, package size or file link is available. Private CI fixtures are not release packages.</p>
+</div>
+<button type="button" class="release-disabled" disabled>Downloads unavailable</button>
+</article>
+<article class="release-card browser-gate">
+<div class="release-visual browser-radar" role="img" aria-label="Original empty server discovery radar. No registry, live servers or player counts are connected.">
+<div class="radar-rings" aria-hidden="true"><i></i><i></i><i></i><b></b></div><div class="radar-readout" aria-hidden="true"><small>DISCOVERY SIGNAL</small><strong>REGISTRY PLANNED</strong><span>NO LIVE DATA</span></div>
+</div>
+<span class="release-kicker">PLATFORM · M11</span><h4>Server browser</h4><p>A future registry can make compatible communities discoverable. No listings, locations, ping values or player counts are connected yet.</p>
+<section class="access-console discovery-console" aria-labelledby="discovery-console-title">
+<div class="access-console-head"><strong id="discovery-console-title">Discovery preview</strong><span>CONCEPT ONLY</span></div>
+<p class="access-console-note" id="discovery-unavailable">Inactive preview of a possible future interface. No registry or query is connected; filters are illustrative and disabled.</p>
+<div class="discovery-filters" aria-describedby="discovery-unavailable">
+<label>Search communities<input type="search" disabled placeholder="Search unavailable"></label>
+<label>Region<select disabled><option>Unavailable</option></select></label>
+<label>Gamemode<select disabled><option>Unavailable</option></select></label>
+</div>
+<div class="discovery-table-wrap">
+<table class="discovery-table" aria-label="Planned server list, no data available">
+<thead><tr><th scope="col">Server</th><th scope="col">Mode</th><th scope="col">Players</th><th scope="col">Ping</th></tr></thead>
+<tbody><tr><td colspan="4"><span class="discovery-empty-icon" aria-hidden="true"></span><strong>No listings available</strong><span>Registry planned · no live data</span></td></tr></tbody>
+</table>
+</div>
+</section>
+<button type="button" class="release-disabled" disabled>Server browser planned</button>
+</article>
+</div>
+<section class="release-evidence" aria-labelledby="release-evidence-title">
+<div class="release-evidence-head"><div><span class="release-kicker">Release readiness</span><h4 id="release-evidence-title">What needs to happen first?</h4></div><a href="#progress" class="release-evidence-link">Explore development evidence</a></div>
+<div class="release-evidence-grid" id="release-evidence" aria-live="polite">
+<article><span>Exact-commit verification</span><strong>Not confirmed</strong><p>A successful native and Node workflow is required before a release can be considered.</p></article>
+<article><span>Native packages</span><strong>Unavailable</strong><p>Verified artifacts and an explicitly approved distribution are required.</p></article>
+<article><span>Discovery platform</span><strong>Planned</strong><p>Registry and server-browser acceptance remain future milestones.</p></article>
+</div><p class="release-evidence-note">Even a green CI run or a private test artifact does not unlock public downloads or game integration. This is a private concept only.</p>
+</section>
+<section class="access-path" aria-labelledby="access-path-title">
+<div class="access-path-head"><div><span class="release-kicker">Three perspectives · one release boundary</span><h4 id="access-path-title">Your path to access.</h4></div><p>Choose a perspective to see what exists locally, what evidence is missing and what remains unavailable. This is a read-only roadmap illustration.</p></div>
+<div id="access-path-readout"><p class="notice">No current path can be confirmed until the saved development snapshot is loaded. Downloads, discovery and public creator access remain unavailable.</p></div>
+</section>
+<p class="release-foot">Original browser-local concepts · no game integration · no live service · no public deployment</p>
+</section>
+</section>
+
+</main>
+<footer>
+<strong class="brand">FLARE<span>MP</span>
+</strong>
+<p>Independent development project. No affiliation with Rockstar Games or Take-Two Interactive. Original visual design and synthetic demonstrations.</p>
+</footer>
+<script src="./site.js" defer></script>
+</body>
+</html>
+
