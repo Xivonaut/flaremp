@@ -20,7 +20,7 @@ Server configuration:
 |---|---|
 | `format` | Exactly 2 |
 | `name` | Nonempty display name, max 80 UTF-8 bytes |
-| `max_players` | 1–128; applied to admission by the configured fixture host; preflight mode admits nobody |
+| `max_players` | 1–256; explicit values above 128 opt into the original local ADR-153 capacity stage. Applied to the same immutable capacity in the configured fixture host and world; preflight mode admits nobody. Not a production capacity guarantee. |
 | `tick_hz` | Exactly 30 |
 | `gamemode` | Exactly one ID |
 | `resources` | Explicit enabled resource IDs, excluding gamemode; max 63 |

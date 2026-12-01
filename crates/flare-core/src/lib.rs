@@ -8,16 +8,44 @@ pub use checkpoint::{
     MAX_CORRECTION_ENTITIES,
 };
 pub use population::{
-    CharacterRecord, PopulationCapture, PopulationCheckpoint, PopulationError, MAX_POPULATION_BYTES,
+    population_byte_limit, CharacterRecord, PopulationCapture, PopulationCheckpoint,
+    PopulationError, MAX_POPULATION_BYTES,
 };
 
 pub const TICK_HZ: u32 = 30;
 pub const MAX_PLAYERS: usize = 128;
+/// Explicit opt-in ceiling for the next original single-world fixture stage.
+/// MAX_PLAYERS remains the default and legacy fixture contract.
+pub const MAX_EXPERIMENTAL_PLAYERS: usize = 256;
 pub const MAX_ENTITIES: usize = 10_000;
 pub const MAX_SPEED: f32 = 6.0;
 pub const WORLD_LIMIT: f32 = 20_000.0;
 pub const MAX_OWNERSHIP_TICKS: u64 = 300;
 pub const OWNERSHIP_RADIUS: f32 = 180.0;
+
+/// Trusted, immutable per-world admission limit. Never selected by a client.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerCapacity(usize);
+
+impl PlayerCapacity {
+    pub fn new(players: usize) -> Result<Self, WorldError> {
+        if (1..=MAX_EXPERIMENTAL_PLAYERS).contains(&players) {
+            Ok(Self(players))
+        } else {
+            Err(WorldError::Capacity)
+        }
+    }
+
+    pub const fn get(self) -> usize {
+        self.0
+    }
+}
+
+impl Default for PlayerCapacity {
+    fn default() -> Self {
+        Self(MAX_PLAYERS)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Vec3 {
@@ -180,6 +208,7 @@ impl LeaseState {
 
 #[derive(Default)]
 pub struct World {
+    capacity: PlayerCapacity,
     tick: u64,
     next_id: u64,
     entities: BTreeMap<EntityId, Entity>,
@@ -188,6 +217,21 @@ pub struct World {
 }
 
 impl World {
+    pub fn with_player_capacity(capacity: PlayerCapacity) -> Self {
+        Self {
+            capacity,
+            ..Self::default()
+        }
+    }
+
+    pub fn player_capacity(&self) -> PlayerCapacity {
+        self.capacity
+    }
+
+    pub fn session_count(&self) -> usize {
+        self.sessions.len()
+    }
+
     fn allocate(&mut self) -> Result<u64, WorldError> {
         self.next_id = self.next_id.checked_add(1).ok_or(WorldError::IdExhausted)?;
         Ok(self.next_id)
@@ -213,7 +257,7 @@ impl World {
         dimension: u32,
         position: Vec3,
     ) -> Result<SessionId, WorldError> {
-        if self.sessions.len() >= MAX_PLAYERS {
+        if self.sessions.len() >= self.capacity.get() {
             return Err(WorldError::Capacity);
         }
         if self

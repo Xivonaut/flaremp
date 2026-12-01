@@ -4,8 +4,8 @@ use flare_client::{
     OwnedPredictor, PresentationTime, SmoothedPredictor, SmoothingPolicy,
 };
 use flare_core::{
-    AccountId, CharacterId, ConnectionId, EntityId, EntityKind, Input, Vec3, MAX_ENTITIES,
-    MAX_PLAYERS, TICK_HZ,
+    AccountId, CharacterId, ConnectionId, EntityId, EntityKind, Input, PlayerCapacity, Vec3,
+    MAX_ENTITIES, MAX_EXPERIMENTAL_PLAYERS, MAX_PLAYERS, TICK_HZ,
 };
 use flare_protocol::{
     decode_lease_pose_view, decode_lease_view, decode_snapshot, encode_client, encode_owned_input,
@@ -333,6 +333,22 @@ pub struct OwnedImpairmentReport {
     pub max_initial_view_ticks: u64,
     /// Bounded per-cycle evidence for retained runs (empty for one cycle).
     pub retained_cycles: Vec<OwnedCycleReport>,
+    /// Only populated by the explicit larger-world fixture.
+    pub visibility: Option<OwnedVisibilityReport>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OwnedVisibilityReport {
+    pub active_sessions: usize,
+    pub authoritative_entities: usize,
+    pub accepted_at_view_cap: u64,
+    pub max_view_entities: usize,
+    pub settled_views: usize,
+    pub min_settled_visible_players: Option<usize>,
+    pub max_settled_visible_players: usize,
+    pub settled_all_players_visible: usize,
+    pub max_settled_view_age_ticks: u64,
+    pub max_accepted_gap_ticks: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -749,6 +765,7 @@ pub fn profile_owned_scale(
 ) -> OwnedScaleReport {
     use std::{sync::mpsc::sync_channel, time::Instant};
     assert!((1..=MAX_SCALE_WORLDS).contains(&worlds));
+    assert!((1..=MAX_PLAYERS).contains(&scenario.players));
     assert!((1..=MAX_FIXED_RETAINED_CYCLES).contains(&cycles));
     let (ready_tx, ready_rx) = sync_channel(worlds);
     let (obs_tx, obs_rx) = sync_channel(worlds);
@@ -842,7 +859,7 @@ fn run_owned_inner(
     let fixed = !matches!(&mode, TimingMode::Exact);
     assert!((1..=if fixed { MAX_FIXED_RETAINED_CYCLES } else { 12 }).contains(&cycles));
     assert!(cycles == 1 || recovery && budget.is_some());
-    assert!((1..=MAX_PLAYERS).contains(&scenario.players));
+    assert!((1..=MAX_EXPERIMENTAL_PLAYERS).contains(&scenario.players));
     assert!((2 * scenario.players..=MAX_ENTITIES).contains(&scenario.entities));
     assert!((20..=220).contains(&scenario.movement_ticks));
     assert!((60..=200).contains(&scenario.settle_ticks));
@@ -852,9 +869,11 @@ fn run_owned_inner(
     let settle_end = scenario.movement_ticks + scenario.settle_ticks;
     let expiry = settle_end + 1;
     assert!(expiry <= flare_core::MAX_OWNERSHIP_TICKS);
-    let mut host = scenario
-        .policy
-        .map_or_else(Host::default, Host::with_replication_policy);
+    let capacity = PlayerCapacity::new(scenario.players.max(MAX_PLAYERS)).unwrap();
+    let mut host = scenario.policy.map_or_else(
+        || Host::with_player_capacity(capacity),
+        |policy| Host::with_replication_policy_and_capacity(policy, capacity),
+    );
     if recovery {
         host = host.with_reconnect_grace(12).unwrap();
     }
@@ -929,6 +948,15 @@ fn run_owned_inner(
         host.spawn_fixture_object(0, at).unwrap();
     }
     let mut report = OwnedImpairmentReport::default();
+    assert_eq!(host.world().session_count(), scenario.players);
+    assert_eq!(host.world().entities().len(), scenario.entities);
+    if scenario.players > MAX_PLAYERS {
+        report.visibility = Some(OwnedVisibilityReport {
+            active_sessions: host.world().session_count(),
+            authoritative_entities: host.world().entities().len(),
+            ..OwnedVisibilityReport::default()
+        });
+    }
     let mut latency = VirtualLatencyHistogram::default();
     let mut timings = ElapsedSamples::new(fixed);
     let gate = match mode {
@@ -1055,7 +1083,7 @@ fn run_owned_inner(
             for (i, peer) in peers.iter_mut().enumerate() {
                 let id = i as u64 + 1;
                 let session = peer.endpoint.session();
-                let connection = ConnectionId(id + MAX_PLAYERS as u64 * (cycle_index + 1));
+                let connection = ConnectionId(id + capacity.get() as u64 * (cycle_index + 1));
                 let (player, player_pose, owned_pose) = peer.suspended_state.take().unwrap();
                 let suspended = host.world().session(session).unwrap();
                 assert!(!suspended.connected && suspended.entity == player);
@@ -1254,6 +1282,23 @@ fn run_owned_inner(
                 }
                 match peer.view.apply_status(&snapshot) {
                     ApplyStatus::Applied => {
+                        if let Some(visibility) = &mut report.visibility {
+                            let nodes = peer.view.entities_sorted().unwrap();
+                            visibility.max_view_entities =
+                                visibility.max_view_entities.max(nodes.len());
+                            visibility.accepted_at_view_cap +=
+                                u64::from(nodes.len() == flare_sync::MAX_VISIBLE);
+                            if let Some(last) = peer.latest_accepted {
+                                visibility.max_accepted_gap_ticks =
+                                    visibility.max_accepted_gap_ticks.max(snapshot.tick - last);
+                            }
+                            let player = host
+                                .world()
+                                .session(peer.endpoint.session())
+                                .unwrap()
+                                .entity;
+                            assert!(peer.view.entity(player).is_some());
+                        }
                         if peer.latest_accepted.is_none() {
                             assert!(snapshot.baseline.is_none());
                             report.max_initial_view_ticks = report.max_initial_view_ticks.max(tick);
@@ -1322,6 +1367,31 @@ fn run_owned_inner(
         cycle_report.aggregate_deferrals += tr.budget_deferred as u64;
         cycle_report.keyframe_deferrals += tr.keyframe_deferred as u64;
         if cycle_tick == settle_end {
+            if let Some(visibility) = &mut report.visibility {
+                assert_eq!(host.world().session_count(), scenario.players);
+                for peer in &peers {
+                    let visible = peer
+                        .view
+                        .entities_sorted()
+                        .unwrap()
+                        .iter()
+                        .filter(|e| e.kind == EntityKind::Player)
+                        .count();
+                    visibility.settled_views += 1;
+                    visibility.min_settled_visible_players = Some(
+                        visibility
+                            .min_settled_visible_players
+                            .map_or(visible, |old| old.min(visible)),
+                    );
+                    visibility.max_settled_visible_players =
+                        visibility.max_settled_visible_players.max(visible);
+                    visibility.settled_all_players_visible +=
+                        usize::from(visible == scenario.players);
+                    visibility.max_settled_view_age_ticks = visibility
+                        .max_settled_view_age_ticks
+                        .max(tick - peer.latest_accepted.unwrap());
+                }
+            }
             cycle_report.converged_clients = peers
                 .iter()
                 .filter(|p| {

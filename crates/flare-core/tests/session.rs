@@ -1,6 +1,40 @@
 use flare_core::*;
 
 #[test]
+fn immutable_capacity_counts_suspended_sessions_and_rejects_without_allocating() {
+    for mut world in [
+        World::default(),
+        World::with_player_capacity(PlayerCapacity::new(256).unwrap()),
+    ] {
+        let capacity = world.player_capacity().get();
+        let join = |w: &mut World, id| {
+            w.join(
+                AccountId(id),
+                ConnectionId(id),
+                CharacterId(id),
+                0,
+                Vec3::default(),
+            )
+        };
+        let sessions: Vec<_> = (1..=capacity as u64)
+            .map(|id| join(&mut world, id).unwrap())
+            .collect();
+        world.suspend_session(sessions[0]).unwrap();
+        assert_eq!(world.session_count(), capacity);
+        assert_eq!(
+            join(&mut world, capacity as u64 + 1),
+            Err(WorldError::Capacity)
+        );
+        world.leave(sessions[0]).unwrap();
+        assert_eq!(
+            join(&mut world, capacity as u64 + 1).unwrap(),
+            SessionId(2 * capacity as u64 + 1)
+        );
+        assert_eq!(world.session_count(), capacity);
+    }
+}
+
+#[test]
 fn suspension_revokes_pending_movement_and_disallows_dynamic_authority() {
     let mut world = World::default();
     let session = world

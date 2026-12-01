@@ -31,9 +31,15 @@ fn main() {
     let recovery = mode.is_some();
     let paced = mode.as_deref() == Some("--paced-budgeted-recovery");
     let budgeted = paced || mode.as_deref() == Some("--budgeted-recovery");
+    // Explicit proportional stage budget; legacy workload remains byte-for-byte unchanged.
+    let scale = if players > flare_core::MAX_PLAYERS {
+        2
+    } else {
+        1
+    };
     let budget = OwnedRecoveryBudget {
-        aggregate_bytes: 150_000,
-        keyframe_bytes: 8 * flare_sync::MAX_FULL_FRAME_BYTES,
+        aggregate_bytes: scale * 150_000,
+        keyframe_bytes: scale * 8 * flare_sync::MAX_FULL_FRAME_BYTES,
     };
     let mut layouts: &[bool] = &[false, true];
     let mut repeat = None;
@@ -160,6 +166,18 @@ fn main() {
                 assert_eq!(p.worst_deadline.is_some(), p.deadline_overruns > 0);
             }
             let client_cycles = players * retained_cycles as usize;
+            if players > flare_core::MAX_PLAYERS {
+                let visibility = report.visibility.as_ref().expect("larger world evidence");
+                assert_eq!(visibility.active_sessions, players);
+                assert_eq!(visibility.authoritative_entities, entities);
+                assert_eq!(visibility.settled_views, client_cycles);
+                assert!(visibility.max_view_entities <= flare_sync::MAX_VISIBLE);
+                assert!(visibility.min_settled_visible_players.unwrap() >= 1);
+                if clustered && players == 256 && entities == 10_000 && budgeted {
+                    assert_eq!(visibility.settled_all_players_visible, client_cycles);
+                    assert_eq!(visibility.max_view_entities, flare_sync::MAX_VISIBLE);
+                }
+            }
             assert_eq!(report.converged_clients, client_cycles);
             assert_eq!(report.expired_clients, client_cycles);
             if recovery {

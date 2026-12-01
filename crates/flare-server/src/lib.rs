@@ -8,7 +8,7 @@ pub mod resources;
 pub mod soak;
 use flare_core::{
     AccountId, CharacterId, ConnectionId, EntityId, EntityKind, OwnedInput, OwnershipGeneration,
-    OwnershipLease, SessionId, Vec3, World, WorldError, MAX_PLAYERS, TICK_HZ,
+    OwnershipLease, PlayerCapacity, SessionId, Vec3, World, WorldError, MAX_PLAYERS, TICK_HZ,
 };
 pub use flare_protocol::ClientMessage as Command;
 use flare_protocol::{
@@ -351,20 +351,45 @@ pub struct Host {
 }
 
 impl Host {
+    pub fn with_player_capacity(capacity: PlayerCapacity) -> Self {
+        Self {
+            world: World::with_player_capacity(capacity),
+            ..Self::default()
+        }
+    }
+
     /// Restore before admission. All original local endpoint and replica state starts fresh.
     pub fn from_checkpoint(bytes: &[u8]) -> Result<Self, flare_core::CheckpointError> {
+        Self::from_checkpoint_with_capacity(bytes, PlayerCapacity::default())
+    }
+
+    pub fn from_checkpoint_with_capacity(
+        bytes: &[u8],
+        capacity: PlayerCapacity,
+    ) -> Result<Self, flare_core::CheckpointError> {
         Ok(Self {
-            world: World::restore_checkpoint(bytes)?,
+            world: World::restore_checkpoint_with_capacity(bytes, capacity)?,
             ..Self::default()
         })
     }
 
     /// Explicitly opt into adaptive replication for this local fixture host.
     pub fn with_replication_policy(policy: ReplicationPolicy) -> Self {
+        Self::with_replication_policy_and_capacity(policy, PlayerCapacity::default())
+    }
+
+    pub fn with_replication_policy_and_capacity(
+        policy: ReplicationPolicy,
+        capacity: PlayerCapacity,
+    ) -> Self {
         Self {
             policy: Some(policy),
-            ..Self::default()
+            ..Self::with_player_capacity(capacity)
         }
+    }
+
+    pub fn player_capacity(&self) -> PlayerCapacity {
+        self.world.player_capacity()
     }
 
     /// Trusted local configuration only, before any endpoint is admitted.
@@ -373,7 +398,8 @@ impl Host {
         if self.stopped
             || !self.peers.is_empty()
             || !self.suspended.is_empty()
-            || !(MAX_DELTA_FRAME_BYTES..=MAX_OUTPUT_BUDGET).contains(&bytes)
+            || !(MAX_DELTA_FRAME_BYTES..=self.player_capacity().get() * MAX_DELTA_FRAME_BYTES)
+                .contains(&bytes)
         {
             return Err(HostError::InvalidOutputBudget);
         }
@@ -387,7 +413,8 @@ impl Host {
         if self.stopped
             || !self.peers.is_empty()
             || !self.suspended.is_empty()
-            || !(MAX_FULL_FRAME_BYTES..=MAX_KEYFRAME_BUDGET).contains(&bytes)
+            || !(MAX_FULL_FRAME_BYTES..=self.player_capacity().get() * MAX_FULL_FRAME_BYTES)
+                .contains(&bytes)
         {
             return Err(HostError::InvalidKeyframeBudget);
         }
@@ -506,7 +533,7 @@ impl Host {
         }
         let reserved = self.unclaimed_character_count();
         if self.world.entities().len() + reserved >= flare_core::MAX_ENTITIES
-            || self.peers.len() + self.suspended.len() + reserved >= MAX_PLAYERS
+            || self.world.session_count() + reserved >= self.player_capacity().get()
         {
             return Err(WorldError::Capacity.into());
         }
@@ -704,8 +731,10 @@ impl Host {
         let mut query = index.query();
         let mut remaining = self
             .output_budget
-            .unwrap_or(MAX_PLAYERS * MAX_LEASE_POSE_DELIVERY_BYTES);
-        let mut remaining_keyframes = self.keyframe_budget.unwrap_or(MAX_KEYFRAME_BUDGET);
+            .unwrap_or(self.player_capacity().get() * MAX_LEASE_POSE_DELIVERY_BYTES);
+        let mut remaining_keyframes = self
+            .keyframe_budget
+            .unwrap_or(self.player_capacity().get() * MAX_FULL_FRAME_BYTES);
         let limited = self.output_budget.is_some();
         let mut first_deferred = None;
         let mut replica = ReplicaPhases::default();

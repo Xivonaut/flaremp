@@ -118,6 +118,18 @@ fn config_limit_and_authoritative_tick_are_shared_with_resources() {
 }
 
 #[test]
+fn explicit_resource_capacity_256_is_the_authoritative_world_limit() {
+    let plan = example(&CONFIG.replace("max_players=128", "max_players=256"), MODE);
+    let (mut host, _) = FixtureHost::start_builtin(&plan).unwrap();
+    let clients: Vec<_> = (1..=256).map(|id| admit(&mut host, id).unwrap()).collect();
+    assert_eq!(host.world().player_capacity().get(), 256);
+    assert_eq!(host.world().session_count(), 256);
+    assert!(matches!(admit(&mut host, 257), Err(Error::Capacity)));
+    assert_eq!(host.tick_once().unwrap().host.sent, 256);
+    assert!(clients.iter().all(|c| c.try_receive().unwrap().tick == 1));
+}
+
+#[test]
 fn unknown_builtin_and_failed_start_cannot_open_host() {
     let unknown = example(
         &CONFIG.replace("synthetic-demo", "unknown-mode"),

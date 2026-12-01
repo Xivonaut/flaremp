@@ -23,6 +23,26 @@ fn admit(host: &mut Host, id: u64) -> LocalClient {
 }
 
 #[test]
+fn explicit_capacity_scales_independent_budget_ceiling_without_changing_default() {
+    use flare_core::PlayerCapacity;
+    use flare_server::MAX_KEYFRAME_BUDGET;
+    let c = PlayerCapacity::new(256).unwrap();
+    assert_eq!(Host::default().player_capacity().get(), 128);
+    assert!(Host::with_player_capacity(c)
+        .with_output_budget(2 * MAX_OUTPUT_BUDGET)
+        .is_ok());
+    assert!(Host::with_player_capacity(c)
+        .with_output_budget(2 * MAX_OUTPUT_BUDGET + 1)
+        .is_err());
+    assert!(Host::with_player_capacity(c)
+        .with_keyframe_budget(2 * MAX_KEYFRAME_BUDGET)
+        .is_ok());
+    assert!(Host::with_player_capacity(c)
+        .with_keyframe_budget(2 * MAX_KEYFRAME_BUDGET + 1)
+        .is_err());
+}
+
+#[test]
 fn aggregate_budget_bounds_all_frames_and_rotates_first_service() {
     for policy in [None, Some(ReplicationPolicy::default())] {
         let mut host = policy
