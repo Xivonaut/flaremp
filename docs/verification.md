@@ -339,6 +339,57 @@ ADR-148 exact-head acceptance: `96a28ef13ed222f3185f3e2c5fa0113f4b693ed3` passed
 
 ADR-149 follow-up begins with nested replication attribution and worst-tick workload counters. Local format, 351 Rust tests (0 failed/skipped), Clippy, all-target check and release example build passed. Initial one-cycle-per-layout sequential isolated 128/10,000 observations (same original scenario, 257 ticks): host P99 4.081/15.066 ms, loop P99 4.938/21.408 ms, 0/1 overruns. Dense cycle tick 24 had 41.228 ms excess, 50.195 ms host and 46.849 ms inclusive replication; relevance/staging/selection/frame/enqueue/residual 10.206/18.915/3.875/5.992/5.310/2.550 ms. 56 deliveries, 72 aggregate deferrals, 0 keyframe deferrals; aggregate/keyframe payload 109,124/51,348 bytes within caps. Both reports preserve all deterministic ADR-147 outcomes. This initial observation does not identify a causal CPU bottleneck or establish sustained performance. Matched longer repetitions, actual outlier investigation and any evidence-backed optimization remain to be completed before this submilestone can be accepted.
 
+### ADR-149 repeated full-capacity replication-tail evidence (2026-12-01)
+
+Measured the exact working source at `b6d4dbf215e48ead1cdc7d6680abe7a017f890a3` (prior draft head) in an original local fixture: Rust 1.85.1 release, shared Linux x86_64, 9 logical processors available, CPU model unavailable. Two sequential isolated processes, 12 fresh-world cycles per layout, 257 paced ticks per cycle, 3,084 ticks/layout (6,168 total). Command: `owned_impairment_profile 128 10000 180 1024 --paced-budgeted-recovery --layout distributed|clustered --repeat 12 --memory`; replace the layout with one literal per invocation. Both exit successfully with exact repeated report parity, including a separate unpaced full-capacity reference per layout. All cycles recover all 128 clients, reconnect, converge and expire; all budget, fairness and conservation assertions pass. Timing is wall-clock including profiling, not CPU-time or physical-wire latency.
+
+| Layout/cycle | Host P50/P95/P99/max ms | Loop P50/P95/P99/max ms | Replication subphase P99 ms (rel/stage/select/frame/enqueue/residual) | Misses |
+|---|---:|---:|---:|---:|
+| Distributed 1 | 1.025/1.385/2.691/3.313 | 1.379/1.820/3.479/3.939 | 0.306/0.175/0.067/0.073/0.152/0.148 | 0 |
+| Distributed 2 | 0.997/1.261/3.892/5.034 | 1.320/1.698/8.650/16.640 | 0.423/0.148/0.104/0.054/0.190/0.115 | 0 |
+| Distributed 3 | 0.917/1.277/2.375/6.171 | 1.215/1.770/4.651/8.854 | 0.347/0.122/0.068/0.100/0.224/0.142 | 0 |
+| Distributed 4 | 0.991/1.419/2.320/5.451 | 1.348/2.004/3.650/9.265 | 0.379/0.134/0.091/0.098/0.449/0.134 | 0 |
+| Distributed 5 | 0.975/1.308/3.250/5.791 | 1.319/1.905/4.396/14.484 | 0.418/0.211/0.060/0.091/0.197/0.124 | 0 |
+| Distributed 6 | 0.966/1.605/3.021/4.095 | 1.336/2.140/6.359/7.738 | 0.502/0.254/0.098/0.072/0.336/0.184 | 0 |
+| Distributed 7 | 1.003/1.313/3.407/8.199 | 1.369/1.903/6.120/12.682 | 0.372/0.113/0.085/0.096/0.326/0.160 | 0 |
+| Distributed 8 | 0.953/1.285/3.244/4.161 | 1.314/1.852/6.530/8.999 | 0.302/0.104/0.086/0.104/0.222/0.192 | 0 |
+| Distributed 9 | 1.038/1.302/1.524/1.576 | 1.407/1.795/2.213/2.302 | 0.378/0.133/0.066/0.048/0.191/0.112 | 0 |
+| Distributed 10 | 0.987/1.316/1.533/2.960 | 1.342/1.816/2.115/6.721 | 0.349/0.126/0.112/0.063/0.266/0.123 | 0 |
+| Distributed 11 | 0.936/1.255/1.375/1.550 | 1.318/1.689/1.797/2.198 | 0.255/0.102/0.088/0.042/0.177/0.119 | 0 |
+| Distributed 12 | 0.997/1.487/3.690/4.393 | 1.367/2.048/6.706/9.340 | 0.512/0.136/0.083/0.086/0.200/0.224 | 0 |
+| Coincident 1 | 4.497/8.493/10.690/11.626 | 5.280/12.471/14.808/15.017 | 2.311/4.725/1.778/0.628/1.729/0.155 | 0 |
+| Coincident 2 | 4.359/7.009/9.647/18.332 | 5.072/9.228/14.395/23.611 | 2.451/3.736/1.925/0.585/1.448/0.179 | 0 |
+| Coincident 3 | 4.437/7.040/9.103/15.687 | 5.102/9.046/12.583/20.816 | 2.360/2.677/1.734/0.560/1.575/0.125 | 0 |
+| Coincident 4 | 4.164/6.974/10.596/19.858 | 4.774/8.369/13.871/23.063 | 2.174/3.301/1.967/0.830/2.576/0.125 | 0 |
+| Coincident 5 | 4.035/6.980/14.209/34.438 | 4.696/8.968/17.840/43.619 | 2.542/4.979/2.491/0.934/1.668/0.696 | 2 |
+| Coincident 6 | 4.126/7.179/10.015/21.328 | 4.776/8.979/12.967/28.661 | 2.083/3.447/1.970/0.751/1.553/0.170 | 0 |
+| Coincident 7 | 4.352/6.771/13.080/20.017 | 4.953/8.783/19.106/30.814 | 2.218/3.822/2.639/0.833/1.407/0.122 | 0 |
+| Coincident 8 | 4.126/6.488/7.390/15.726 | 4.702/7.771/10.519/21.860 | 2.089/2.897/1.742/0.535/1.565/0.203 | 0 |
+| Coincident 9 | 4.080/6.464/12.089/18.446 | 4.689/9.284/18.287/29.008 | 2.044/3.759/1.760/0.566/1.454/0.261 | 0 |
+| Coincident 10 | 3.993/6.621/8.986/25.762 | 4.581/8.134/13.456/28.002 | 2.229/3.176/1.645/0.527/1.495/0.116 | 0 |
+| Coincident 11 | 3.919/7.342/13.608/45.087 | 4.631/10.277/16.914/66.423 | 2.627/3.636/1.734/0.547/2.188/0.137 | 1 |
+| Coincident 12 | 4.087/7.027/10.972/22.264 | 4.820/8.760/14.925/30.985 | 2.096/3.882/2.229/0.750/1.634/0.138 | 0 |
+
+No P99 values exceed 25 ms in this series; the dense host nevertheless reaches 45.087 ms maximum and the loop 66.423 ms. Three dense misses occurred (two in cycle 5, one in cycle 11), all attributed to the largest top-level host elapsed contribution. Exactly one worst sample per missed cycle is retained; the second miss in cycle 5 is counted but its individual detail is not retained. All earlier missed samples remain valid, including the initial ADR-149 dense tick 24 above.
+
+| Worst cycle/tick | Excess ms | Lag/pre/host/post ms | Commands/sim/index/replication ms | Replication rel/stage/select/frame/enqueue/residual ms | Sent/aggregate-deferred/keyframe-deferred | Aggregate/keyframe bytes |
+|---|---:|---:|---:|---:|---:|---:|
+| Coincident 5 / 62 | 11.100 | 0.813/7.232/33.786/2.601 | 17.665/0.160/5.088/10.776 | 1.074/4.979/1.400/1.172/1.028/1.120 | 34/94/0 | 108,486/77,022 |
+| Coincident 11 / 184 | 33.225 | 0.135/1.779/45.087/19.556 | 1.204/0.023/2.087/41.100 | 6.778/14.701/3.766/6.108/5.986/3.759 | 89/39/0 | 109,106/12,837 |
+
+Cycle 5's worst tick falls shortly after baseline loss at cycle tick 60; commands exceed inclusive replication. Cycle 11's worst tick is in settling after the movement interval; replication dominates and staging is its largest subdivision. Both retain logical caps; no consistent single cause or causal CPU attribution follows from these wall-clock samples. Dense staging has the highest independent replication-subphase P99 in most cycles, but this alone does not justify changing authoritative scheduling or baseline behavior. No candidate optimization was made or claimed.
+
+| RSS layout | Successful/unavailable samples | First/last sample KiB | Overall min/max KiB | First window min/max | Last closed window min/max | Partial final window min/max |
+|---|---:|---:|---:|---:|---:|---:|
+| Distributed | 103/0 | 1,836/6,588 | 1,836/6,664 | 1,836/6,540 | 6,040/6,588 | 6,184/6,588 |
+| Coincident | 103/0 | 1,832/77,548 | 1,832/83,588 | 1,832/81,292 | 34,656/83,488 | 34,656/77,548 |
+
+Each process was observed for ~102 seconds; window 0 and last closed window 9 have ten samples each, final partial window 10 three samples. Includes setup/recreation and allocator retention; not proof of no growth in a retained world. Windows RSS remains explicitly unsupported.
+
+Every report preserves the prior 150,000-byte aggregate and 102,696-byte keyframe caps; observed aggregate/keyframe maxima 50,562/38,786 bytes distributed and 121,096/102,696 bytes dense. Dense host offered 18,383 complete triplets per cycle, 11,765 aggregate / 2,364 keyframe deferrals; longest deferral streak 15, every client received 141–175 host enqueues, maximum initial/base recovery/reconnect durations 23/33/25 ticks. Distributed 32,512 host enqueues, zero deferrals, 254 enqueues/client; corresponding durations 5/11/7 ticks. No host backpressure or link overflow. Logical downstream offered bytes per cycle 5,428,561 / 22,459,097 and virtual accepted-view P99 133.333 / 266.666 ms (includes polling delay; not wire RTT). This is finite diagnostic acceptance only: dedicated-hardware, continuous-world, sustained 30 Hz, physical transport and 72-hour evidence remain open.
+
+Final local verification: format, 351 Rust tests (0 failed/skipped), warning-denied Clippy, all-target check, release workspace build, 215 strict Node tests (0 failed/skipped), 54 native smoke commands and 25 Node smoke commands passed. The previous exact source head `b6d4dbf215e48ead1cdc7d6680abe7a017f890a3` has eight green native/Node Linux/Windows jobs ([PR 46574697843](https://github.com/Xivonaut/flaremp/actions/runs/46574697843), [push 46574691894](https://github.com/Xivonaut/flaremp/actions/runs/46574691894)) and six valid native artifacts per run. Final documentation head still requires its own CI.
+
 ## CI diagnosis and acceptance
 
 On 2026-12-01, exact head `6cd2e5540616fca890bd692adeee7c38f7ee000d` (push 46542444540 / PR 46542453716) reached actual runner steps on both platforms. Both independent Node fixture jobs passed. The Linux and Windows native jobs reached the warning-denied Clippy step after their workspace tests and failed on the same `clippy::assertions_on_constants` diagnostic (Rust stable 1.100.1, `crates/flare-server/src/soak.rs:904`). Replace the runtime constant platform assertion in the existing sampler test with compile-time platform selection: Linux must start and finish the sampler; other platforms must return unsupported. No lint suppression, CI weakening or platform feature change. Recheck the new exact head and artifacts before merge.

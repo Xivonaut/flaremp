@@ -1743,3 +1743,14 @@ Append `--repeat 6 --memory` to each layout command and run one fresh process pe
 
 Two dense misses occurred at cycle 3 tick 246 and cycle 6 tick 185. Largest observed elapsed contribution: host (29.601/32.355 ms); largest host subphase: replication (18.373/19.127 ms). Excess 7.924/17.592 ms. Pre-host was also substantial (7.420/16.012 ms). Phase timing is wall-clock attribution, not proof of CPU cost or root cause. Full-loop maxima 40.419/50.772 ms for the missed cycles. All cycle host P99 values meet the numerical target locally, but prior samples exceeded it and dense deadline misses persist. No stable 30 Hz, leak-free, 72-hour, external transport or physical bandwidth claim. RSS sampled once per second in a bounded worker and includes allocator/fixture lifecycle; Windows RSS unsupported. Full table and window observations in [verification](verification.md).
 
+### ADR-149 longer isolated repeats and replication tails (2026-12-01)
+
+Same original fixture, now 12 cycles in each isolated process (6,168 total paced ticks), with exact full-capacity unpaced reference equality, unchanged logical caps and no overflow or backpressure. Shared Linux x86_64, Rust 1.85.1 release, 9 logical processors available; timings include profiling. Ranges are extrema of individual cycle percentiles, not pooled percentiles.
+
+| Layout | Host P99 range ms | Loop P99 range ms | Misses / ticks | Sampled RSS maximum KiB | Logical downstream bytes / cycle | Virtual accepted-view P99 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Distributed | 1.375–3.892 | 1.797–8.650 | 0 / 3,084 | 6,664 | 5,428,561 | 133.333 |
+| Coincident | 7.390–14.209 | 10.519–19.106 | 3 / 3,084 | 83,588 | 22,459,097 | 266.666 |
+
+Dense cycle P99 ranges for relevance/staging/selection/frame/enqueue/residual: 2.044–2.627 / 2.677–4.979 / 1.645–2.639 / 0.527–0.934 / 1.407–2.576 / 0.116–0.696 ms. Independent percentiles are not additive. Worst observed deadline excess 33.225 ms (cycle 11 tick 184, host 45.087 ms, replication 41.100 ms). Cycle 5 tick 62 instead has commands 17.665 ms versus replication 10.776 ms. No single causal hotspot or benefit of a candidate optimization has been established. Keep actual misses in the record and proceed toward bounded retained-world measurements rather than asserting stable P99 or 30 Hz. RSS windows and full per-cycle P50/P95/P99/max evidence in [verification](verification.md).
+
