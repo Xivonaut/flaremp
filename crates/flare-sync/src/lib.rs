@@ -81,6 +81,12 @@ pub struct ReplicaWork {
     pub abandoned_staged_records: u64,
     /// Peak retained capacity of one replica, including its confirmed baseline.
     pub peak_history_capacity_records: u64,
+    /// Stage buffers acquired at their exact requested capacity without allocation.
+    pub reused_stage_buffers: u64,
+    pub fresh_stage_buffers: u64,
+    /// Complete small views identical to latest advertised state, no staging copy.
+    pub noop_stage_frames: u64,
+    pub noop_stage_records: u64,
 }
 
 impl ReplicaWork {
@@ -102,7 +108,11 @@ impl ReplicaWork {
             history_duplicate_states,
             history_duplicate_records,
             history_new_records,
-            abandoned_staged_records
+            abandoned_staged_records,
+            reused_stage_buffers,
+            fresh_stage_buffers,
+            noop_stage_frames,
+            noop_stage_records
         );
         self.peak_history_capacity_records = self
             .peak_history_capacity_records
@@ -394,9 +404,20 @@ struct QueryScratch<'index, 'world> {
     // Temporary relevant-state storage, reused only between observers of
     // this immutable tick. It never contains an advertised baseline.
     relevant: State,
+    // At most one empty, bounded buffer for the next observer's staging.
+    // Never aliases a retained history entry.
+    staged: State,
 }
 
 impl QueryScratch<'_, '_> {
+    fn recycle_stage(&mut self, mut state: State) {
+        let capacity = state.0.capacity();
+        if capacity <= MAX_VISIBLE && capacity >= self.staged.0.capacity() {
+            state.0.clear();
+            self.staged = state;
+        }
+    }
+
     fn recycle_relevant(&mut self, mut state: State) {
         let capacity = state.0.capacity();
         if capacity <= MAX_VISIBLE && capacity >= self.relevant.0.capacity() {
@@ -962,8 +983,18 @@ impl ClientReplica {
                     .saturating_add(current.0.len() as u64);
             }
         }
-        self.sent
-            .push_back((tick, duplicate.unwrap_or_else(|| Arc::new(current))));
+        let retained = match duplicate {
+            Some(prior) => {
+                if current.0.capacity() <= 64 {
+                    query.scratch.recycle_relevant(current);
+                } else {
+                    query.scratch.recycle_stage(current);
+                }
+                prior
+            }
+            None => Arc::new(current),
+        };
+        self.sent.push_back((tick, retained));
         if PROFILE {
             phases.work.emitted_upserts = phases
                 .work
@@ -1053,6 +1084,52 @@ impl ClientReplica {
         // Keep changes already advertised in newer, unconfirmed snapshots. Omitting them
         // from a later delta against the older confirmed baseline would roll back the view.
         let unconfirmed = self.sent.back().filter(|(last, _)| last > base_tick);
+        // Small stationary views frequently have no changes at all. The
+        // authoritative relevant view already contains the exact state that
+        // independent staging would produce. Still check the confirmed-base
+        // delta budget: an unconfirmed state may carry mandatory changes.
+        if current.0.len() <= 64
+            && unconfirmed
+                .map_or(base, |(_, state)| state)
+                .bit_identical(&current)
+            && (unconfirmed.is_none() || delta_size(base, &current) <= policy.delta_bytes)
+        {
+            scratch.clear();
+            if PROFILE {
+                if unconfirmed.is_some() {
+                    phases.work.adaptive_carried = phases.work.adaptive_carried.saturating_add(1);
+                } else {
+                    phases.work.adaptive_confirmed =
+                        phases.work.adaptive_confirmed.saturating_add(1);
+                }
+                phases.work.noop_stage_frames = phases.work.noop_stage_frames.saturating_add(1);
+                phases.work.noop_stage_records = phases
+                    .work
+                    .noop_stage_records
+                    .saturating_add(current.0.len() as u64);
+            }
+            phase_mark::<PROFILE>(&mut start, &mut phases.staging);
+            self.selected_at.retain_relevant(&current);
+            self.selected_at.mark(observer.id, tick);
+            phase_mark::<PROFILE>(&mut start, &mut phases.selection);
+            return Ok((current, false, Some(true)));
+        }
+        let requested = unconfirmed.map_or(current.0.len(), |(_, state)| state.0.len());
+        let reused = requested > 64 && query_scratch.staged.0.capacity() == requested;
+        let buffer = if reused {
+            std::mem::take(&mut query_scratch.staged).0
+        } else {
+            Vec::with_capacity(requested)
+        };
+        debug_assert!(buffer.is_empty());
+        if PROFILE {
+            if reused {
+                phases.work.reused_stage_buffers =
+                    phases.work.reused_stage_buffers.saturating_add(1);
+            } else {
+                phases.work.fresh_stage_buffers = phases.work.fresh_stage_buffers.saturating_add(1);
+            }
+        }
         let (mut staged, bytes, unchanged_before_selection) = if let Some((_, state)) = unconfirmed
         {
             if PROFILE {
@@ -1062,7 +1139,8 @@ impl ClientReplica {
                     .carried_clone_records
                     .saturating_add(state.0.len() as u64);
             }
-            let mut staged = (**state).clone();
+            let mut staged = State(buffer);
+            staged.0.extend_from_slice(&state.0);
             let mut relevant = current.keys().peekable();
             staged.retain(|id, _| {
                 while relevant.peek().is_some_and(|key| *key < id) {
@@ -1098,6 +1176,7 @@ impl ClientReplica {
                 tick,
                 &self.selected_at,
                 scratch,
+                buffer,
             );
             // Confirmed staging preserves previous bits on value-equal own
             // positions, and charges every other membership/own change.
@@ -1120,6 +1199,7 @@ impl ClientReplica {
             // Mandatory removals or carried state cannot fit. A full current keyframe clears
             // stale entries and remains within the independently bounded full-frame cap.
             scratch.clear();
+            query_scratch.recycle_stage(staged);
             if full_size(&current) > keyframe_bytes {
                 query_scratch.recycle_relevant(current);
                 phase_mark::<PROFILE>(&mut start, &mut phases.staging);
@@ -1225,8 +1305,9 @@ fn stage_confirmed_candidates(
     tick: u64,
     selected_at: &SelectionAges,
     candidates: &mut Vec<Candidate>,
+    mut staged: Vec<Entity>,
 ) -> (State, usize) {
-    let mut staged = Vec::with_capacity(current.0.len());
+    debug_assert!(staged.is_empty() && staged.capacity() >= current.0.len());
     let mut bytes = SNAPSHOT_FRAME_OVERHEAD;
     let mut old = base.0.as_slice();
     let mut ages = selected_at.0.as_slice();
@@ -1763,14 +1844,27 @@ mod adaptive_selection_tests {
         assert!(query.scratch.relevant.0.is_empty());
         let ptr = query.scratch.relevant.0.as_ptr();
         assert_ne!(replicas[0].sent.back().unwrap().1 .0.as_ptr(), ptr);
+        assert_eq!(query.scratch.staged.0.capacity(), MAX_VISIBLE);
+        assert!(query.scratch.staged.0.is_empty());
+        let stage_ptr = query.scratch.staged.0.as_ptr();
+        let mut phases = ReplicaPhases::default();
         let second = replicas[1]
-            .snapshot_with_query_budget(&mut query, sessions[1], MAX_FULL_FRAME_BYTES)
+            .snapshot_with_query_budget_profiled(
+                &mut query,
+                sessions[1],
+                MAX_FULL_FRAME_BYTES,
+                &mut phases,
+            )
             .unwrap()
             .unwrap();
         assert!(second.baseline.is_some());
         assert_eq!(query.scratch.relevant.0.as_ptr(), ptr);
         assert!(query.scratch.relevant.0.is_empty());
         assert_ne!(replicas[1].sent.back().unwrap().1 .0.as_ptr(), ptr);
+        assert_eq!(phases.work.reused_stage_buffers, 1);
+        assert_eq!(phases.work.fresh_stage_buffers, 0);
+        assert_eq!(query.scratch.staged.0.as_ptr(), stage_ptr);
+        assert_ne!(replicas[1].sent.back().unwrap().1 .0.as_ptr(), stage_ptr);
         // Eager full publication does not consume the adaptive scratch.
         let mut eager = ClientReplica::default();
         let frame = eager
@@ -2457,6 +2551,7 @@ mod adaptive_selection_tests {
                     tick,
                     &fused_ages,
                     &mut scratch,
+                    Vec::with_capacity(current_state.0.len()),
                 );
                 assert_eq!(fused, staged);
                 assert_eq!(fused_used, used);
@@ -2496,8 +2591,15 @@ mod adaptive_selection_tests {
             .collect();
         let ages = SelectionAges(vec![(EntityId(1), 9), (EntityId(2), 9), (EntityId(3), 9)]);
         let mut scratch = Vec::new();
-        let (staged, used) =
-            stage_confirmed_candidates(&old, &current, &observer, 10, &ages, &mut scratch);
+        let (staged, used) = stage_confirmed_candidates(
+            &old,
+            &current,
+            &observer,
+            10,
+            &ages,
+            &mut scratch,
+            Vec::with_capacity(current.0.len()),
+        );
         assert_eq!(used, SNAPSHOT_FRAME_OVERHEAD + REMOVE_BYTES);
         assert_eq!(staged.0.len(), 2);
         assert_eq!(staged.0[0].position.x.to_bits(), (-0.0f32).to_bits());
@@ -2506,8 +2608,15 @@ mod adaptive_selection_tests {
         assert_eq!(scratch[0].entity(&current).id, EntityId(4));
         // A second collection on another relevant state never retains the
         // preceding observer's state or candidate offsets.
-        let (staged, used) =
-            stage_confirmed_candidates(&old, &old, &old.0[0], 11, &ages, &mut scratch);
+        let (staged, used) = stage_confirmed_candidates(
+            &old,
+            &old,
+            &old.0[0],
+            11,
+            &ages,
+            &mut scratch,
+            Vec::with_capacity(old.0.len()),
+        );
         assert_eq!(staged, old);
         assert_eq!(used, SNAPSHOT_FRAME_OVERHEAD);
         assert!(scratch.is_empty());
@@ -3180,6 +3289,43 @@ mod spatial_tests {
     }
 
     #[test]
+    fn small_noop_retains_mandatory_unconfirmed_upserts_against_old_ack() {
+        let mut world = World::default();
+        let session = join(&mut world, 1, 0, Vec3::default());
+        let mut replica = ClientReplica::with_policy(ReplicationPolicy::new(62).unwrap());
+        let first = replica
+            .snapshot(&SpatialIndex::build(&world), session)
+            .unwrap();
+        assert!(replica.acknowledge(first.tick));
+        let object = world.spawn_object(0, Vec3::new(1.0, 0.0, 0.0)).unwrap();
+        world.step();
+        let changed = replica
+            .snapshot(&SpatialIndex::build(&world), session)
+            .unwrap();
+        assert_eq!(changed.upserts.len(), 1);
+        assert_eq!(changed.upserts[0].id, object);
+        world.step();
+        let index = SpatialIndex::build(&world);
+        let mut phases = ReplicaPhases::default();
+        let carried = replica
+            .snapshot_with_query_budget_profiled(&mut index.query(), session, 0, &mut phases)
+            .unwrap()
+            .unwrap();
+        assert_eq!(carried.baseline, Some(first.tick));
+        assert_eq!(carried.upserts, changed.upserts);
+        assert_eq!(carried.encoded_bytes(), 62);
+        assert_eq!(phases.work.noop_stage_frames, 1);
+        assert_eq!(phases.work.carried_clone_records, 0);
+        assert!(replica.acknowledge(carried.tick));
+        world.step();
+        let confirmed = replica
+            .snapshot(&SpatialIndex::build(&world), session)
+            .unwrap();
+        assert_eq!(confirmed.baseline, Some(carried.tick));
+        assert!(confirmed.upserts.is_empty());
+    }
+
+    #[test]
     fn profiled_work_counts_confirmed_carried_and_full_without_changing_frames() {
         let mut world = World::default();
         let session = join(&mut world, 1, 0, Vec3::default());
@@ -3215,7 +3361,8 @@ mod spatial_tests {
                     _ => (0, 0, 1),
                 }
             );
-            assert_eq!(w.carried_clone_records, if tick == 3 { 2 } else { 0 });
+            assert_eq!(w.carried_clone_records, 0);
+            assert_eq!(w.noop_stage_frames, if tick == 1 { 0 } else { 1 });
             assert_eq!(w.emitted_upserts, snapshot.upserts.len() as u64);
             assert_eq!(w.emitted_removes, snapshot.removes.len() as u64);
             assert!(w.admitted_candidates <= w.candidate_records);
@@ -3234,8 +3381,10 @@ mod spatial_tests {
                 total.carried_clone_records,
                 total.staged_records
             ),
-            (1, 1, 1, 6, 2, 4)
+            (1, 1, 1, 6, 0, 0)
         );
+        assert_eq!(total.noop_stage_records, 4);
+        assert_eq!(total.fresh_stage_buffers, 0);
         assert_eq!(total.history_committed_records, 6);
         assert_eq!(total.history_duplicate_states, 2);
         assert_eq!(total.history_duplicate_records, 4);

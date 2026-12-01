@@ -1175,3 +1175,30 @@ and 181 passing website tests, including portable showcase/archive builds,
 status rendering and evidence links. Core binaries were not rerun by Web.
 This increment has automated DOM and source checks only. The latest visual
 browser review remains the earlier harbor desktop/mobile review above.
+
+## Replica history observation · 2026-12-01, 13:28 CET
+
+The current snapshot pins draft PR #14 at `0f73e30`, roadmap blob
+`79461777bc7c8fe3efb30e09018ccb8f5f447c8c` and verification blob
+`1e0bc3af22a7ae705dba5f24287f9f2d7b39d41c`. PR workflow 46645086537
+and its four native/Node Linux/Windows jobs were observed successful.
+This documentation revision plans immutable replica-history measurements.
+
+PR #13 merged ADR-154 at `b1c1d7b`. Its exact final source `26a6110`
+has successful PR workflow 46643452089 and four observed green jobs.
+Recorded dense profiled/control elapsed results still exceed 25 ms.
+The archive now includes a direct verification-report link for observations
+with a pinned report blob. Earlier detailed measurements retain their dates.
+The update was reapplied cleanly onto concurrent web commit `cd59e48`.
+All supporting files used for validation match that exact revision. Its
+hero, metadata and original asset changes remain intact.
+
+JavaScript syntax and all 181 local website tests passed, including both
+portable previews and current report-link/status rendering. This update
+uses automated DOM/source checks; no new browser visual review was performed.
+
+Before this update, public `release.json` identified served commit `091fd2f`
+and website tree `58266bfe6d1f74d5faf532620771910583663a9b`. The timer was
+active/waiting and the last deployment service exited successfully. The
+automatic service checks new website trees before activation. A Git commit
+alone is insufficient to confirm its public activation.

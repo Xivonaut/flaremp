@@ -44,7 +44,7 @@ test('navigation targets exist and motion fallback is present',()=>{
   assert.match(html,/<link rel="stylesheet" href="\.\/evidence\.css">/);
   assert.match(html,/<link rel="stylesheet" href="\.\/technology\.css">/);
   assert.match(html,/<script src="\.\/site\.js" defer><\/script>/);
-  assert.match(html,/No affiliation with Rockstar Games/);
+  assert.match(html,/No third-party game content or game integration is included/);
   assert.doesNotMatch(html,/<(?:script|img)[^>]+(?:src)="https?:\/\//i);
 });
 
@@ -72,12 +72,12 @@ test('decorative motion pauses offscreen for static and late-rendered sections w
 });
 
 test('cinematic title and client/server simulations stay explicitly conceptual',()=>{
-  assert.match(html, /<svg class="harbor-mark"[^>]+aria-hidden="true"[^>]+focusable="false">/);
+  assert.match(html, /<img src="\.\/flaremp-logo\.webp"[^>]+alt="FLAREMP"/);
   assert.match(html, /class="harbor-view" aria-hidden="true"/);
-  assert.match(html,/<h1>FLARE<span>MP<\/span><\/h1>/);
+  assert.match(html,/<h1 class="brand-wordmark"><img src="\.\/flaremp-logo\.webp"[^>]+alt="FLAREMP"/);
   assert.match(html,/CLIENT PRESENTATION \/ CONCEPT/);
   assert.match(html,/AUTHORITATIVE LOOP \/ CONCEPT/);
-  assert.match(html,/GTA VI integration conditional on an authorized interface/);
+  assert.match(html,/any future game integration conditional on a supported, authorized interface/);
   assert.match(html,/no game integration yet/);
   assert.match(css,/\.scan-wave\{[^}]*animation:/);
   assert.match(css,/\.server-wire span::before\{[^}]*animation:/);
@@ -165,11 +165,12 @@ test('status render, evidence links and dimension toggle work on a synthetic DOM
   assert.ok(currentLinks[1].href.endsWith('/' + snapshot.latestCoreObservation.runId));
   assert.ok(currentLinks[2].href.endsWith('/' + snapshot.latestCoreObservation.previousMerge));
   assert.ok(currentLinks[3].href.endsWith('/' + snapshot.latestCoreObservation.mergedFixture.runId));
+  assert.ok(currentLinks[4].href.endsWith('/' + snapshot.latestCoreObservation.sourceCommit + '/docs/verification.md'));
   const cards = current.children.find(child => child.className === 'core-observation-grid').children;
   assert.deepEqual(cards.map(card => card.dataset.state), ['verified', 'fixture', 'planned']);
   assert.match(cards[1].children[1].textContent, /256 synthetic clients and 10,000 entities/);
-  assert.match(cards[1].children[1].textContent, /missed 17\/29 deadlines/);
-  assert.match(cards[2].children[1].textContent, /No optimization is implemented/);
+  assert.match(cards[1].children[1].textContent, /6\/7 missed deadlines/);
+  assert.match(cards[2].children[1].textContent, /No code change is reported/);
   assert.match(archiveCss, /\.core-observation-grid\s*\{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, 15rem\), 1fr\)\)/);
   assert.ok(archiveLinks.some(x=>x.href?.endsWith(snapshot.coreCommit)));
   if(snapshot.coreCi?.runId)assert.ok(archiveLinks.some(x=>x.href?.endsWith(snapshot.coreCi.runId)));
@@ -1423,6 +1424,58 @@ test('hero camera follows native scroll, coalesces frames, clamps and resets on 
   assert.match(css,/\.hero-foreground/);assert.match(css,/\.hero-stage.*position:sticky/);assert.match(css,/prefers-reduced-motion:reduce/);
 });
 
+test('licensed hero video defers loading and seeks real frames while honoring pause and data saving',()=>{
+  const code=script.slice(script.indexOf('// Licensed real footage'),script.indexOf('// Chapter films:'));
+  const frames=[],events={},videoEvents={},classes=new Set();let paused=false,loads=0;
+  const video={dataset:{src:'./harbor-arrival.mp4'},load(){loads++},addEventListener:(name,fn)=>videoEvents[name]=fn,classList:{add:name=>classes.add(name),remove:name=>classes.delete(name)},readyState:0,duration:9.48,currentTime:0,seeking:false};
+  const hero={offsetHeight:800,getBoundingClientRect:()=>({top:0,bottom:800})};
+  const window={scrollY:0,innerHeight:800,navigator:{connection:{saveData:false}},requestAnimationFrame:fn=>frames.push(fn),addEventListener:(name,fn)=>events[name]=fn};
+  const reduceMotion={matches:false,addEventListener:(name,fn)=>events[name]=fn};
+  const motionControls=[{addEventListener:(name,fn)=>events[name]=fn}];
+  const document={querySelector:selector=>selector==='#harbor-video'?video:hero,documentElement:{classList:{contains:()=>paused}}};
+  runInNewContext(code,{window,document,reduceMotion,motionControls});
+  events.scroll();frames.shift()();assert.equal(loads,0);
+  window.scrollY=200;events.scroll();frames.shift()();assert.equal(loads,1);assert.equal(video.src,'./harbor-arrival.mp4');assert.equal(video.muted,true);
+  video.readyState=2;videoEvents.loadedmetadata();videoEvents.loadeddata();frames.shift()();assert.ok(video.currentTime>4&&video.currentTime<4.4);assert.ok(classes.has('is-ready'));
+  const before=video.currentTime;video.seeking=true;window.scrollY=300;events.scroll();frames.shift()();assert.equal(video.currentTime,before);
+  video.seeking=false;videoEvents.seeked();frames.shift()();assert.ok(video.currentTime>6);const latest=video.currentTime;
+  paused=true;window.scrollY=400;events.click();frames.shift()();assert.equal(video.currentTime,latest);
+  paused=false;window.navigator.connection.saveData=true;events.scroll();frames.shift()();assert.equal(video.currentTime,latest);
+  videoEvents.error();assert.ok(!classes.has('is-ready'));
+  assert.match(showcaseHtml,/<video id="harbor-video"[^>]+data-src="\.\/harbor-arrival\.mp4"[^>]+muted playsinline preload="none"/);
+  assert.doesNotMatch(code,/\.play\(/);
+});
+
+test('chapter films load only in view and pause on exit, user pause, reduced motion and hidden tabs',async()=>{
+  const code=script.slice(script.indexOf('// Chapter films:'),script.indexOf('const dimension='));
+  let callback,paused=false;const events={},mediaEvents={},buttonEvents={};
+  const film=()=>{const listeners={},classes=new Set();return {listeners,classes,dataset:{src:'./fixture.mp4'},paused:true,ended:false,currentTime:0,loads:0,plays:0,load(){this.loads++},play(){this.plays++;this.paused=false;return Promise.resolve()},pause(){this.paused=true},addEventListener:(name,fn)=>listeners[name]=fn,classList:{add:name=>classes.add(name),remove:name=>classes.delete(name)}}};
+  const a=film(),b=film(),films=[a,b],observed=[];
+  class Observer{constructor(fn,options){callback=fn;assert.deepEqual([...options.threshold],[0,.18])}observe(video){observed.push(video)}}
+  const window={IntersectionObserver:Observer,navigator:{connection:{saveData:false}}};
+  const document={hidden:false,querySelectorAll:()=>films,documentElement:{classList:{contains:()=>paused}},addEventListener:(name,fn)=>events[name]=fn};
+  const reduceMotion={matches:false,addEventListener:(name,fn)=>mediaEvents[name]=fn};
+  runInNewContext(code,{window,document,reduceMotion,motionControls:[{addEventListener:(name,fn)=>buttonEvents[name]=fn}],Promise});
+  const enter=target=>callback([{target,isIntersecting:true,intersectionRatio:.5}]);
+  const leave=target=>callback([{target,isIntersecting:false,intersectionRatio:0}]);
+  assert.deepEqual(observed,films);assert.equal(a.src,undefined);assert.equal(b.src,undefined);
+  paused=true;enter(a);assert.equal(a.loads,0);
+  paused=false;buttonEvents.click();await Promise.resolve();assert.equal(a.loads,1);assert.equal(a.plays,1);assert.equal(a.muted,true);assert.equal(b.loads,0);
+  a.listeners.loadeddata();assert.ok(a.classes.has('is-ready'));
+  leave(a);assert.ok(a.paused);enter(a);leave(a);await Promise.resolve();assert.ok(a.paused,'pending play must not revive an offscreen video');
+  enter(a);await Promise.resolve();document.hidden=true;events.visibilitychange();assert.ok(a.paused);
+  document.hidden=false;events.visibilitychange();await Promise.resolve();assert.ok(!a.paused);
+  reduceMotion.matches=true;mediaEvents.change();assert.ok(a.paused);enter(b);assert.equal(b.loads,0);
+  reduceMotion.matches=false;window.navigator.connection.saveData=true;mediaEvents.change();assert.equal(b.loads,0);
+  window.navigator.connection.saveData=false;mediaEvents.change();await Promise.resolve();assert.equal(b.loads,1);
+  paused=true;buttonEvents.click();assert.ok(a.paused&&b.paused);
+  paused=false;b.ended=true;b.currentTime=9;buttonEvents.click();await Promise.resolve();assert.equal(b.currentTime,0);
+  b.listeners.error();assert.ok(!b.classes.has('is-ready'));assert.ok(b.paused);const plays=b.plays;leave(b);enter(b);assert.equal(b.plays,plays);
+  assert.doesNotThrow(()=>runInNewContext(code,{window:{},document:{querySelectorAll(){throw Error('must not query without observer')}}}));
+  assert.equal((showcaseHtml.match(/<video data-scene-video/g)||[]).length,2);
+  assert.doesNotMatch(showcaseHtml,/<video data-scene-video[^>]+(?:\ssrc=|\sautoplay|\sloop)/);
+});
+
 test('cinematic chapter transitions progressively enhance native scroll and honor motion controls',()=>{
   assert.match(html,/chapter-portal chapter-network/);assert.match(html,/chapter-portal chapter-build/);
   assert.match(css,/@supports\(animation-timeline:view\(\)\)/);
@@ -1479,16 +1532,19 @@ test('cinematic reader controls select a static chapter stack independently',()=
   assert.doesNotMatch(block,/scrollTo|scrollIntoView|preventDefault|fetch\(/);
 });
 
-test('harbor artwork is shared by both views and embedded exactly once offline',()=>{
+test('original harbor assets preserve exact image bytes and stay self-contained offline',()=>{
   const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));
+  const allowed=[harbor,...['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp','harbor-poster.webp','waterfront-poster.webp','evening-poster.webp'].map(name=>readFileSync(new URL('./'+name,import.meta.url)))];
   assert.equal(harbor.toString('ascii', 8, 12), 'WEBP');
   for (const page of [html, showcaseHtml]) {
     const preview = makePreview({html:page, css:{'site.css':css,'technology.css':technologyCss,'evidence.css':evidenceCss,'archive.css':archiveCss}, script, snapshot});
     const images = [...preview.matchAll(/data:image\/webp;base64,([A-Za-z0-9+/=]+)/g)];
-    assert.equal(images.length, 1);
-    assert.deepEqual(Buffer.from(images[0][1], 'base64'), harbor);
+    assert.equal(images.filter(image=>Buffer.from(image[1],'base64').equals(harbor)).length,1);
+    for(const image of images)assert.ok(allowed.some(asset=>Buffer.from(image[1],'base64').equals(asset)),'Unknown offline raster asset');
+    assert.ok(!preview.includes('./harbor-clear.webp'));
+    assert.ok(!preview.includes('./ferry-cutout.webp'));
     assert.ok(!preview.includes('./flare-bay-harbor.webp'));
-    assert.ok(page.includes('Flare Bay · Concept artwork'));
+    assert.ok(page.includes('Flare Bay · Concept artwork')||page.includes('Footage: Mahmoud Bennett / Pexels'));
   }
   assert.ok(css.includes('.pause-motion .harbor-view { transform: none; }'));
 });
@@ -1569,4 +1625,5 @@ test('earlier Rust profiles remain historical after dense refinement',async()=>{
     const panel=ids['#status'].children.find(x=>x.className==='benchmark '+name+'-panel');assert.ok(panel);assert.match(panel.children[0].textContent,/Historical/);assert.match(panel.children[2].textContent,/not rerun/);
   }
 });
+
 

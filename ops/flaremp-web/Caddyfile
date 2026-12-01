@@ -14,13 +14,16 @@ flaremp.net {
         Referrer-Policy strict-origin-when-cross-origin
         X-Frame-Options DENY
         Permissions-Policy "camera=(), microphone=(), geolocation=()"
-        X-Robots-Tag "noindex, nofollow"
         Cache-Control "no-cache"
     }
     @internal path /.* /README.md /check.mjs /make-preview.mjs
     respond @internal 404
     @mutable path /status.json /release.json
     header @mutable Cache-Control "no-store"
+    @nonpublic path /development.html /status.json /release.json
+    header @nonpublic X-Robots-Tag "noindex, nofollow"
+    @indexalias path /index.html
+    redir @indexalias / permanent
     file_server
 }
 

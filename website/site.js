@@ -32,23 +32,91 @@ observeMotionRegions(document,motionRegions);
 // Natural-scroll, frame-coalesced cinematic camera. No scroll interception.
 const stage=document.querySelector('#hero-stage'),hero=document.querySelector('#cinematic-hero');
 if(stage&&hero&&typeof window.requestAnimationFrame==='function'){
+  const viewportHero=stage.dataset?.layout==='viewport';
   let pending=false,previous=-1;
   const updateHero=()=>{
     pending=false;
-    const rect=stage.getBoundingClientRect(),distance=Math.max(stage.offsetHeight-hero.offsetHeight,hero.offsetHeight*.72,1);
+    const rect=stage.getBoundingClientRect(),distance=viewportHero?Math.max(hero.offsetHeight,1):Math.max(stage.offsetHeight-hero.offsetHeight,hero.offsetHeight*.72,1);
     const paused=reduceMotion.matches||document.documentElement.classList.contains('pause-motion');
     const progress=paused?0:Math.max(0,Math.min(1,-rect.top/distance));
     if(Math.abs(progress-previous)<.001)return;previous=progress;
     const ease=progress*progress*(3-2*progress);
     hero.style.setProperty('--camera-progress',ease.toFixed(4));
+    if(viewportHero)hero.style.setProperty('--ferry-departure',(1-(1-progress)*(1-progress)).toFixed(4));
     hero.style.setProperty('--camera-zoom',(1+ease*.48).toFixed(4));
     hero.style.setProperty('--foreground-zoom',(1+ease*.7).toFixed(4));
-    hero.style.setProperty('--title-alpha',(1-ease*.64).toFixed(4));
-    hero.style.setProperty('--chapter-alpha',Math.max(0,(ease-.35)/.65).toFixed(4));
+    hero.style.setProperty('--title-alpha',(viewportHero?1:1-ease*.64).toFixed(4));
+    hero.style.setProperty('--chapter-alpha',(viewportHero?0:Math.max(0,(ease-.35)/.65)).toFixed(4));
   };
   const scheduleHero=()=>{if(!pending){pending=true;window.requestAnimationFrame(updateHero)}};
-  window.addEventListener('scroll',scheduleHero,{passive:true});window.addEventListener('resize',scheduleHero,{passive:true});
-  for(const button of motionControls)button.addEventListener('click',scheduleHero);reduceMotion.addEventListener('change',scheduleHero);scheduleHero();
+  const resizeHero=()=>{
+    if(viewportHero){
+      const header=['#page-top','.motion-dock'].reduce((height,selector)=>height+(document.querySelector(selector)?.getBoundingClientRect().height||0),0);
+      hero.style.setProperty('--flare-header-height',Math.ceil(header)+'px');
+    }
+    scheduleHero();
+  };
+  window.addEventListener('scroll',scheduleHero,{passive:true});window.addEventListener('resize',resizeHero,{passive:true});
+  for(const button of motionControls)button.addEventListener('click',scheduleHero);reduceMotion.addEventListener('change',resizeHero);resizeHero();
+}
+// Licensed real footage: scroll selects actual video frames, never a translated cutout.
+const harborVideo=document.querySelector('#harbor-video');
+if(harborVideo&&typeof harborVideo.load==='function'){
+  let videoFrame=false,videoRequested=false;
+  const heroElement=document.querySelector('#cinematic-hero');
+  const videoPaused=()=>reduceMotion.matches||document.documentElement.classList.contains('pause-motion');
+  const seekHeroVideo=()=>{
+    videoFrame=false;
+    if(videoPaused()||window.navigator?.connection?.saveData)return;
+    const rect=heroElement.getBoundingClientRect();
+    if(rect.bottom<=0||rect.top>=window.innerHeight)return;
+    const progress=Math.max(0,Math.min(1,window.scrollY/Math.max(heroElement.offsetHeight*.55,1)));
+    if(progress<=0&&!videoRequested)return;
+    if(!videoRequested){videoRequested=true;harborVideo.muted=true;harborVideo.preload='auto';harborVideo.src=harborVideo.dataset.src;harborVideo.load();}
+    if(harborVideo.readyState<1||!Number.isFinite(harborVideo.duration)||harborVideo.seeking)return;
+    const target=Math.min(Math.max(0,harborVideo.duration-.05),progress*harborVideo.duration);
+    if(Math.abs(harborVideo.currentTime-target)>1/30)harborVideo.currentTime=target;
+  };
+  const scheduleHeroVideo=()=>{if(!videoFrame){videoFrame=true;window.requestAnimationFrame(seekHeroVideo)}};
+  harborVideo.muted=true;
+  harborVideo.addEventListener('loadedmetadata',scheduleHeroVideo);
+  harborVideo.addEventListener('loadeddata',()=>{harborVideo.classList.add('is-ready');scheduleHeroVideo()});
+  harborVideo.addEventListener('seeked',scheduleHeroVideo);
+  harborVideo.addEventListener('error',()=>{harborVideo.classList.remove('is-ready')});
+  window.addEventListener('scroll',scheduleHeroVideo,{passive:true});
+  window.addEventListener('resize',scheduleHeroVideo,{passive:true});
+  for(const button of motionControls)button.addEventListener('click',scheduleHeroVideo);
+  reduceMotion.addEventListener('change',scheduleHeroVideo);
+}
+// Chapter films: self-hosted footage plays once per visit, only while visible.
+if(typeof window.IntersectionObserver==='function'){
+  const films=[...document.querySelectorAll('[data-scene-video]')];
+  const visibleFilms=new Set(),requestedFilms=new WeakSet(),pendingFilms=new WeakSet(),failedFilms=new WeakSet();
+  const mayPlay=video=>visibleFilms.has(video)&&!document.hidden&&!reduceMotion.matches&&!document.documentElement.classList.contains('pause-motion')&&!window.navigator?.connection?.saveData&&!failedFilms.has(video);
+  const updateFilm=video=>{
+    if(!mayPlay(video)){video.pause();return;}
+    if(!requestedFilms.has(video)){requestedFilms.add(video);video.muted=true;video.preload='auto';video.src=video.dataset.src;video.load();}
+    if(pendingFilms.has(video)||!video.paused&&!video.ended)return;
+    pendingFilms.add(video);
+    if(video.ended)video.currentTime=0;
+    const finish=()=>{pendingFilms.delete(video);if(!mayPlay(video))video.pause()};
+    const rejected=()=>{pendingFilms.delete(video);video.classList.remove('is-ready')};
+    try{Promise.resolve(video.play()).then(finish,rejected)}catch{rejected()}
+  };
+  const refreshFilms=()=>{for(const video of films)updateFilm(video)};
+  const filmObserver=new window.IntersectionObserver(entries=>{
+    for(const entry of entries){if(entry.isIntersecting&&entry.intersectionRatio>=.18)visibleFilms.add(entry.target);else visibleFilms.delete(entry.target);updateFilm(entry.target)}
+  },{threshold:[0,.18]});
+  for(const video of films){
+    video.muted=true;
+    video.addEventListener('loadeddata',()=>{if(!failedFilms.has(video))video.classList.add('is-ready')});
+    video.addEventListener('error',()=>{failedFilms.add(video);video.classList.remove('is-ready');video.pause()});
+    filmObserver.observe(video);
+  }
+  for(const button of motionControls)button.addEventListener('click',refreshFilms);
+  reduceMotion.addEventListener('change',refreshFilms);
+  document.addEventListener('visibilitychange',refreshFilms);
+  window.navigator?.connection?.addEventListener?.('change',refreshFilms);
 }
 const dimension=document.querySelector('#dimension-demo');
 // Browser-local architecture walkthrough; it sends no input and reads no server state.
@@ -1903,8 +1971,14 @@ function appendCoreObservation(target, observation) {
     mergedRun.href = 'https://github.com/Xivonaut/flaremp/actions/runs/' + merged.runId;
     links.append(mergedCommit, mergedRun);
   }
+  if (/^[a-f0-9]{40}$/.test(observation.verificationBlob || '')) {
+    const report = el('a', 'Verification report at ' + observation.sourceCommit.slice(0, 7));
+    report.href = 'https://github.com/Xivonaut/flaremp/blob/' + observation.sourceCommit + '/docs/verification.md';
+    links.append(report);
+  }
   section.append(links);
   target.append(section);
 }
 loadStatusSnapshot().then(data=>{renderShowcaseStatus(data);if(!status)return;renderReleaseEvidence(data);status.replaceChildren();appendCoreObservation(status,data.latestCoreObservation);status.append(el('p','Detailed archive snapshot: '+data.updated+' · '+data.source,'stamp'));const evidence=el('div',undefined,'evidence');const base='https://github.com/Xivonaut/flaremp/';if(/^[a-f0-9]{40}$/.test(data.coreCommit||'')){const link=el('a','Core revision '+data.coreCommit.slice(0,7));link.href=base+'commit/'+data.coreCommit;evidence.append(link);const road=el('a','Roadmap at revision');road.href=base+'blob/'+data.coreCommit+'/ROADMAP.md';evidence.append(road)}if(data.coreCi&&/^\d+$/.test(data.coreCi.runId||'')){const ci=el('a','CI: '+(data.coreCi.conclusion||data.coreCi.status),data.coreCi.conclusion==='failure'?'ci-fail':'stamp');ci.href=base+'actions/runs/'+data.coreCi.runId;evidence.append(ci)}else if(data.coreCi?.status==='not_observed')evidence.append(el('span','CI: no exact-commit run observed','stamp'));status.append(evidence,evidenceJourney(data));const g=el('div',undefined,'status-grid');const rustLabel=data.localTestsContext==='historical prior revision'?'Historical Rust tests reported':'Local Rust tests reported';const metrics=[['Milestones with code',data.milestones.filter(x=>x.status==='code').length],['Verified milestones',data.milestones.filter(x=>x.status==='verified').length],[rustLabel,data.localTests]];if(data.currentNodeTests&&Number.isInteger(data.currentNodeTests.passed)&&Number.isInteger(data.currentNodeTests.total))metrics.push([(data.currentNodeTests.sourceCommit!==data.coreCommit?'Prior merged Node tests passed':'Current Node tests passed'),data.currentNodeTests.passed+' / '+data.currentNodeTests.total]);for(const [label,value] of metrics){const m=el('div',undefined,'metric');m.append(el('strong',value),el('span',label));g.append(m)}status.append(g,el('p',data.verification,'notice'));const panels=[['section-resources','Resource planning',resourcePanel(data)],['section-assets','Asset fixture',assetPanel(data)],['section-inspector','Resource inspector',resourceInspectorPanel(data)],['section-replay','Replay precursor',replayPanel(data)],['section-voice','Voice recipient model',voicePanel(data)],['section-diagnostics','Client diagnostics',diagnosticsPanel(data)],['section-reconnect','Local reconnect',reconnectPanel(data)],['section-entity-inspector','Entity inspector',entityInspectorPanel(data)],['section-security','Authority boundary',securityPanel(data)],['section-lifecycle','Fixture lifecycle',lifecyclePanel(data)],['section-transport','Transport',transportPanel(data)],['section-soak','Fixed-memory paced sample',soakPanel(data)],['section-paced','Paced tests',pacedPanel(data)],['section-cyclic-windows','Cyclic workload windows',cyclicWindowPanel(data)],['section-confirmed-staging','Confirmed staging',confirmedStagingPanel(data)],['section-complete-frame','Complete-frame cap',completeFramePanel(data)],['section-independent-input','Independent input clock',independentInputPanel(data)],['section-paced-output','Paced output telemetry',pacedOutputPanel(data)],['section-aggregate-budget','Aggregate output budget',aggregateBudgetPanel(data)],['section-pressure-recovery','Pressure recovery',pressureRecoveryPanel(data)],['section-membership','Latest advertised membership',membershipPanel(data)],['section-replica','Replica storage',replicaStoragePanel(data)],["section-native-pipe","Independent native process pipe fixture",nativePipePanel(data)],["section-indexed-candidates","Historical compact adaptive candidate selection",indexedCandidatePanel(data)],["section-scratch-reuse","Historical tick-local relevance scratch reuse",scratchReusePanel(data)],["section-canonical-order","Historical canonical selected-reference ordering",canonicalOrderPanel(data)],["section-deadline-tail","Historical completion deadline tails",deadlineTailPanel(data)],['section-baseline-expiry','Baseline expiry recovery',baselineExpiryPanel(data)],['section-latency-correlation','Bounded local timing coverage',latencyCorrelationPanel(data)],['section-client-baseline','Client baseline reconstruction',clientBaselinePanel(data)],['section-adaptive-history','Adaptive ages and presentation',adaptiveHistoryPanel(data)],['section-dense-refinement','Dense-cell refinement',denseRefinementPanel(data)],['section-spatial','Spatial indexing',spatialIndexPanel(data)],['section-adaptive','Adaptive selection',adaptiveSelectionPanel(data)],['section-streaming','Streaming tests',benchmarkPanel(data)],['section-runtime-gate','Sampled local runtime gate',runtimeGatePanel(data)],['section-decision-registry','Local decision registry',decisionRegistryPanel(data)],['section-signed-recovery','Signed local recovery',signedRecoveryPanel(data)],['section-parked-handover','Parked local recovery',parkedHandoverPanel(data)],['section-authority-handover','Cold local authority handover',authorityHandoverPanel(data)],['section-world-transfer','Offline world transfer',worldTransferPanel(data)],['section-reviewed-history-file','Reviewed history artifact',reviewedHistoryFilePanel(data)],['section-history-approval','Independent history approval',historyApprovalPanel(data)],['section-correction-history','Ordered correction history',correctionHistoryPanel(data)],['section-correction-bundle','Replay-verifiable correction evidence',correctionBundlePanel(data)],['section-spatial-correction','Selected spatial correction',spatialCorrectionPanel(data)],['section-saved-revision','Saved revision comparison',savedRevisionPanel(data)],['section-recovery-catalog','Offline recovery catalog',recoveryCatalogPanel(data)],['section-checkpoints','Checkpoint tests',checkpointPanel(data)],['section-docs','Documentation',documentationPanel(data)]].filter(([, ,panel])=>panel);const roadmap=roadmapPanel(data),jump=evidenceDirectory(panels,roadmap[0]);for(const [, ,panel] of panels)panel.append(directoryReturn());status.append(jump,...panels.map(x=>x[2]),...roadmap,directoryReturn());renderBuildBrief(data,panels);observeMotionRegions(status,evidenceMotionRegions)}).catch(()=>{status?.replaceChildren(el('p','Development snapshot unavailable. No current status can be confirmed.','notice'))});
+
 
