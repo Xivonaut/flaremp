@@ -1,4 +1,17 @@
 {
+  "latestCoreObservation": {
+    "observedAt": "2026-12-01T09:34:32Z",
+    "pr": 11,
+    "branch": "foundation/owned-sync-scale-1024",
+    "sourceCommit": "db463d17246a5a4df43fbceed4610cb52ab236c6",
+    "roadmapBlob": "82bf3fefe4236852a3eacd297824892abfff1bc9",
+    "previousMerge": "13523bce2a862a23f3560c26a115b5777e6d5023",
+    "runId": "46612184832",
+    "conclusion": "success",
+    "verified": "PR #10 merged the fixed-memory recovery measurement submilestone. Foundation M01 is verified.",
+    "fixture": "Draft PR #11 reports 1,024 synthetic clients across eight isolated local worlds with 128 clients each. Both tested layouts recorded missed deadlines.",
+    "pending": "Single-world scale, sustained operation, physical network transport and mesh remain open."
+  },
   "updated": "2026-12-01T08:37:38Z",
   "webBranchCheck": {
     "observedAt": "2026-12-01T09:32:08Z",

@@ -157,9 +157,15 @@ test('planned Reallife city scenario remains separate from gameplay, with one ac
 test('status render, evidence links and dimension toggle work on a synthetic DOM',async()=>{
   const {ids,buttons,classes}=simulate();await flush();
   assert.equal(ids['#status'].children.find(x=>x.className==='roadmap').children.length,15);
-  assert.ok(ids['#status'].children[1].children.some(x=>x.href?.endsWith(snapshot.coreCommit)));
-  if(snapshot.coreCi?.runId)assert.ok(ids['#status'].children[1].children.some(x=>x.href?.endsWith(snapshot.coreCi.runId)));
-  else if(snapshot.coreCi?.status==='not_observed')assert.ok(ids['#status'].children[1].children.some(x=>x.textContent==='CI: no exact-commit run observed'));
+  const archiveLinks = ids['#status'].children.find(child => child.className === 'evidence').children;
+  const current = ids['#status'].children[0];
+  const currentLinks = current.children.at(-1).children;
+  assert.equal(current.children[0].textContent, 'Current core observation');
+  assert.ok(currentLinks[0].href.endsWith(snapshot.latestCoreObservation.sourceCommit + '/ROADMAP.md'));
+  assert.ok(currentLinks[1].href.endsWith('/' + snapshot.latestCoreObservation.runId));
+  assert.ok(archiveLinks.some(x=>x.href?.endsWith(snapshot.coreCommit)));
+  if(snapshot.coreCi?.runId)assert.ok(archiveLinks.some(x=>x.href?.endsWith(snapshot.coreCi.runId)));
+  else if(snapshot.coreCi?.status==='not_observed')assert.ok(archiveLinks.some(x=>x.textContent==='CI: no exact-commit run observed'));
   buttons[1].events.click();
   assert.equal(ids['#dimension-demo'].dataset.active,'b');
   assert.equal(buttons[1].attrs['aria-pressed'],'true');

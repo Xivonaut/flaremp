@@ -1125,3 +1125,5 @@ Verified the sign and ferry in desktop Chrome, including the terminal with motio
 The visitor page and development archive use an original AI-generated concept image of the fictional ferry harbor, art-directed with Astra. A water-level view shows the ferry and quayside in natural evening light. The shared 1600 × 800 WebP is 220,208 bytes. The local preview generator embeds it once per standalone page.
 
 Local review covered both standalone previews in the 180-test web suite and a Chromium visual check of the visitor hero at desktop and 375 px mobile widths. The archived Rust foundation workflow refers to the previous web commit and is independent of visual review.
+
+The archive opens with the 1 December core observation for draft PR #11 at `db463d1`. Its pinned roadmap records the ADR-151 submilestone as merged and ADR-152 as a finite local fixture. Exact-revision PR workflow 46612184832 completed successfully. The detailed PR #10 archive underneath retains its original observation date and measurements.
