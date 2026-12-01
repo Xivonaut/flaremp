@@ -35,6 +35,12 @@ fn paced_owned_recovery_preserves_virtual_results_and_records_full_loop() {
     if let Some(sample) = p.worst_deadline {
         assert!((1..=137).contains(&sample.tick));
         assert_eq!(sample.excess_us, p.max_deadline_excess_us);
+        assert!(
+            sample.deliveries + sample.aggregate_deferrals + sample.keyframe_deferrals
+                <= scenario.players
+        );
+        assert!(sample.payload_bytes <= budget.aggregate_bytes);
+        assert!(sample.keyframe_bytes <= budget.keyframe_bytes);
     }
 }
 

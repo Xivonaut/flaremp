@@ -322,6 +322,9 @@ pub struct OwnedPacingTiming {
     pub phase_p99_us: [u64; 4],
     /// Ordered: commands, simulation, spatial index, replication (inclusive).
     pub host_phase_p99_us: [u64; 4],
+    /// Ordered: relevance, staging, selection, frame, enqueue, residual.
+    /// These are subdivisions of the inclusive replication phase.
+    pub replication_phase_p99_us: [u64; 6],
     pub worst_deadline: Option<OwnedDeadlineSample>,
 }
 
@@ -331,11 +334,29 @@ pub struct OwnedDeadlineSample {
     pub excess_us: u64,
     pub phase_us: [u64; 4],
     pub host_phase_us: [u64; 4],
+    pub replication_phase_us: [u64; 6],
+    pub deliveries: usize,
+    pub aggregate_deferrals: usize,
+    pub keyframe_deferrals: usize,
+    pub payload_bytes: usize,
+    pub keyframe_bytes: usize,
 }
 
 fn dominant_phase(phases: [Duration; 4]) -> usize {
     // Stable tie-break: earliest phase wins. Attribution is not causation.
     (1..phases.len()).fold(0, |best, i| if phases[i] > phases[best] { i } else { best })
+}
+
+fn replication_phase_us(phases: flare_server::TickPhases) -> [u64; 6] {
+    [
+        phases.replica.relevance,
+        phases.replica.staging,
+        phases.replica.selection,
+        phases.replica.frame,
+        phases.enqueue,
+        phases.replication_other(),
+    ]
+    .map(|d| d.as_micros() as u64)
 }
 
 struct OwnedPeer {
@@ -509,6 +530,7 @@ fn run_owned_inner(
     let mut loop_samples = Vec::new();
     let mut phase_samples: [Vec<u64>; 4] = Default::default();
     let mut host_phase_samples: [Vec<u64>; 4] = Default::default();
+    let mut replication_phase_samples: [Vec<u64>; 6] = Default::default();
     let mut pacing = OwnedPacingTiming::default();
     for tick in 1..=expiry + 16 {
         let loop_start = origin.map(|origin| {
@@ -671,15 +693,7 @@ fn run_owned_inner(
         let start = timed.then(std::time::Instant::now);
         let (tr, host_phases) = if paced {
             let (tr, phases) = host.tick_once_profiled().unwrap();
-            (
-                tr,
-                Some([
-                    phases.commands,
-                    phases.simulation,
-                    phases.spatial_index,
-                    phases.replication,
-                ]),
-            )
+            (tr, Some(phases))
         } else {
             (host.tick_once().unwrap(), None)
         };
@@ -854,10 +868,24 @@ fn run_owned_inner(
                 completed.saturating_sub(host_completed),
             ];
             let phase_us = phases.map(|d| d.as_micros() as u64);
-            let host_phase_us = host_phases.unwrap().map(|d| d.as_micros() as u64);
+            let host_phases = host_phases.unwrap();
+            let host_phase_us = [
+                host_phases.commands,
+                host_phases.simulation,
+                host_phases.spatial_index,
+                host_phases.replication,
+            ]
+            .map(|d| d.as_micros() as u64);
+            let replication_phase_us = replication_phase_us(host_phases);
             for i in 0..4 {
                 phase_samples[i].push(phase_us[i]);
                 host_phase_samples[i].push(host_phase_us[i]);
+            }
+            for (samples, value) in replication_phase_samples
+                .iter_mut()
+                .zip(replication_phase_us)
+            {
+                samples.push(value);
             }
             let (_, excess) = schedule.complete(completed);
             pacing.deadline_overruns += u64::from(!excess.is_zero());
@@ -870,6 +898,12 @@ fn run_owned_inner(
                         excess_us,
                         phase_us,
                         host_phase_us,
+                        replication_phase_us,
+                        deliveries: tr.sent,
+                        aggregate_deferrals: tr.budget_deferred,
+                        keyframe_deferrals: tr.keyframe_deferred,
+                        payload_bytes,
+                        keyframe_bytes: tr.keyframe_bytes,
                     });
                 }
             }
@@ -908,6 +942,14 @@ fn run_owned_inner(
         host_phase_samples[i].sort_unstable();
         pacing.phase_p99_us[i] = percentile(&phase_samples[i], 99);
         pacing.host_phase_p99_us[i] = percentile(&host_phase_samples[i], 99);
+    }
+    for (p99, samples) in pacing
+        .replication_phase_p99_us
+        .iter_mut()
+        .zip(&mut replication_phase_samples)
+    {
+        samples.sort_unstable();
+        *p99 = percentile(samples, 99);
     }
     let timing = OwnedTickTiming {
         p50_us: percentile(&timings, 50),
@@ -1199,5 +1241,21 @@ mod pacing_tests {
             assert_eq!(dominant_phase(phases), expected);
         }
         assert_eq!(dominant_phase([Duration::from_micros(1); 4]), 0);
+    }
+
+    #[test]
+    fn replication_attribution_preserves_phase_order_and_residual() {
+        let phases = flare_server::TickPhases {
+            replication: Duration::from_micros(21),
+            replica: flare_sync::ReplicaPhases {
+                relevance: Duration::from_micros(1),
+                staging: Duration::from_micros(2),
+                selection: Duration::from_micros(3),
+                frame: Duration::from_micros(4),
+            },
+            enqueue: Duration::from_micros(5),
+            ..Default::default()
+        };
+        assert_eq!(replication_phase_us(phases), [1, 2, 3, 4, 5, 6]);
     }
 }
