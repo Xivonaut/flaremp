@@ -257,6 +257,10 @@ jobs:
         run: cargo +stable run --locked --release -p flare-sim --example owned_impairment_profile -- 256 10000 180 1024 --budgeted-recovery --layout distributed --retained 1 --fixed-timing
       - name: Explicit single-world 256-client clustered recovery smoke
         run: cargo +stable run --locked --release -p flare-sim --example owned_impairment_profile -- 256 10000 180 1024 --budgeted-recovery --layout clustered --retained 1 --fixed-timing
+      - name: Single-world 256-client profiled dense timing smoke
+        run: cargo +stable run --locked --release -p flare-sim --example owned_impairment_profile -- 256 10000 180 1024 --paced-budgeted-recovery --layout clustered --retained 1 --fixed-timing
+      - name: Single-world 256-client unprofiled dense timing control
+        run: cargo +stable run --locked --release -p flare-sim --example owned_impairment_profile -- 256 10000 180 1024 --paced-budgeted-recovery --layout clustered --retained 1 --fixed-timing --unprofiled-host
       - name: Prediction, render smoothing and interpolation smoke test
         run: cargo +stable run --locked --release -p flare-sim --example prediction_profile -- 2 100 128
       - name: Fixed-delay interpolation reference smoke test

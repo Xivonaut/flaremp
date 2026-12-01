@@ -49,6 +49,43 @@ pub struct ReplicaPhases {
     pub staging: Duration,
     pub selection: Duration,
     pub frame: Duration,
+    pub work: ReplicaWork,
+}
+
+/// Fixed-size logical work counts, not allocation or CPU measurements.
+/// Only accumulated on the explicit profiled snapshot path.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReplicaWork {
+    pub adaptive_no_baseline: u64,
+    pub adaptive_confirmed: u64,
+    pub adaptive_carried: u64,
+    pub relevant_records: u64,
+    pub carried_clone_records: u64,
+    pub staged_records: u64,
+    pub fallback_keyframes: u64,
+    pub candidate_records: u64,
+    pub admitted_candidates: u64,
+    pub emitted_upserts: u64,
+    pub emitted_removes: u64,
+}
+
+impl ReplicaWork {
+    pub fn merge(&mut self, other: Self) {
+        macro_rules! sum { ($($f:ident),*) => { $(self.$f = self.$f.saturating_add(other.$f);)* } }
+        sum!(
+            adaptive_no_baseline,
+            adaptive_confirmed,
+            adaptive_carried,
+            relevant_records,
+            carried_clone_records,
+            staged_records,
+            fallback_keyframes,
+            candidate_records,
+            admitted_candidates,
+            emitted_upserts,
+            emitted_removes
+        );
+    }
 }
 
 fn phase_mark<const PROFILE: bool>(start: &mut Option<Instant>, total: &mut Duration) {
@@ -816,6 +853,12 @@ impl ClientReplica {
             self.policy.is_some() && self.usable_baseline(tick).is_some(),
         );
         phase_mark::<PROFILE>(&mut start, &mut phases.relevance);
+        if PROFILE {
+            phases.work.relevant_records = phases
+                .work
+                .relevant_records
+                .saturating_add(current.0.len() as u64);
+        }
         let (current, force_full) = if let Some(policy) = self.policy {
             self.schedule_state::<PROFILE>(
                 current,
@@ -847,6 +890,16 @@ impl ClientReplica {
                 (None, current.values().copied().collect(), Vec::new())
             };
         self.sent.push_back((tick, current));
+        if PROFILE {
+            phases.work.emitted_upserts = phases
+                .work
+                .emitted_upserts
+                .saturating_add(upserts.len() as u64);
+            phases.work.emitted_removes = phases
+                .work
+                .emitted_removes
+                .saturating_add(removes.len() as u64);
+        }
         self.session = Some(session);
         self.last_sent = Some(tick);
         while self.sent.len() > HISTORY {
@@ -895,6 +948,10 @@ impl ClientReplica {
             .as_ref()
             .filter(|(base_tick, _)| tick.saturating_sub(*base_tick) < HISTORY as u64)
         else {
+            if PROFILE {
+                phases.work.adaptive_no_baseline =
+                    phases.work.adaptive_no_baseline.saturating_add(1);
+            }
             if full_size(&current) > keyframe_bytes {
                 query_scratch.recycle_relevant(current);
                 phase_mark::<PROFILE>(&mut start, &mut phases.staging);
@@ -908,6 +965,13 @@ impl ClientReplica {
         // from a later delta against the older confirmed baseline would roll back the view.
         let unconfirmed = self.sent.back().filter(|(last, _)| last > base_tick);
         let (mut staged, bytes) = if let Some((_, state)) = unconfirmed {
+            if PROFILE {
+                phases.work.adaptive_carried = phases.work.adaptive_carried.saturating_add(1);
+                phases.work.carried_clone_records = phases
+                    .work
+                    .carried_clone_records
+                    .saturating_add(state.0.len() as u64);
+            }
             let mut staged = state.clone();
             let mut relevant = current.keys().peekable();
             staged.retain(|id, _| {
@@ -920,9 +984,21 @@ impl ClientReplica {
             let bytes = delta_size(base, &staged);
             (staged, bytes)
         } else {
+            if PROFILE {
+                phases.work.adaptive_confirmed = phases.work.adaptive_confirmed.saturating_add(1);
+            }
             stage_confirmed_candidates(base, &current, observer, tick, &self.selected_at, scratch)
         };
+        if PROFILE {
+            phases.work.staged_records = phases
+                .work
+                .staged_records
+                .saturating_add(staged.0.len() as u64);
+        }
         if bytes > policy.delta_bytes {
+            if PROFILE {
+                phases.work.fallback_keyframes = phases.work.fallback_keyframes.saturating_add(1);
+            }
             // Mandatory removals or carried state cannot fit. A full current keyframe clears
             // stale entries and remains within the independently bounded full-frame cap.
             scratch.clear();
@@ -948,7 +1024,7 @@ impl ClientReplica {
                 limit: policy.delta_bytes,
             },
         };
-        if unconfirmed.is_some() {
+        let (candidates, admitted) = if unconfirmed.is_some() {
             schedule_candidates(
                 &mut staged,
                 &current,
@@ -956,10 +1032,11 @@ impl ClientReplica {
                 &mut self.selected_at,
                 request,
                 scratch,
-            );
+            )
         } else {
             let positive = scratch.len() * UPSERT_BYTES;
-            admit_candidates(
+            let candidates = scratch.len();
+            let admitted = admit_candidates(
                 &mut staged,
                 &current,
                 &mut self.selected_at,
@@ -967,6 +1044,17 @@ impl ClientReplica {
                 scratch,
                 positive,
             );
+            (candidates, admitted)
+        };
+        if PROFILE {
+            phases.work.candidate_records = phases
+                .work
+                .candidate_records
+                .saturating_add(candidates as u64);
+            phases.work.admitted_candidates = phases
+                .work
+                .admitted_candidates
+                .saturating_add(admitted as u64);
         }
         query_scratch.recycle_relevant(current);
         phase_mark::<PROFILE>(&mut start, &mut phases.selection);
@@ -1213,7 +1301,7 @@ fn schedule_candidates(
     selected_at: &mut SelectionAges,
     request: SelectionRequest<'_>,
     candidates: &mut Vec<Candidate>,
-) {
+) -> (usize, usize) {
     let SelectionRequest {
         observer,
         tick,
@@ -1224,6 +1312,14 @@ fn schedule_candidates(
     // Both the diff and ages are ordered by ID. Advance the age cursor only
     // for changed, non-own records; missing age still means maximum priority.
     let mut ages = selected_at.0.iter().peekable();
+    // Eligible changed records arrive in increasing ID order. Keep the
+    // corresponding confirmed-state cursor monotonic instead of repeatedly
+    // searching the same prefix; byte adjustments still use the same record.
+    // Small views have little repeated lookup work; keep the original binary
+    // lookup there. This is a fixed local work threshold, not a view policy.
+    let mut baseline_cursor = base
+        .filter(|state| state.0.len() > 64)
+        .map(|state| state.0.as_slice());
     for_diff_indexed(
         staged,
         current,
@@ -1242,7 +1338,14 @@ fn schedule_candidates(
                     return;
                 }
                 let cost = if let Some(base) = base {
-                    let old = base.get(&entity.id);
+                    let old = if let Some(remaining) = &mut baseline_cursor {
+                        while remaining.first().is_some_and(|old| old.id < entity.id) {
+                            *remaining = &remaining[1..];
+                        }
+                        remaining.first().filter(|old| old.id == entity.id)
+                    } else {
+                        base.get(&entity.id)
+                    };
                     let before = match (prior, old) {
                         (Some(a), Some(b)) if a == b => 0,
                         (Some(_), _) => UPSERT_BYTES,
@@ -1266,7 +1369,8 @@ fn schedule_candidates(
             }
         },
     );
-    admit_candidates(
+    let considered = candidates.len();
+    let admitted = admit_candidates(
         staged,
         current,
         selected_at,
@@ -1278,6 +1382,7 @@ fn schedule_candidates(
         candidates,
         positive,
     );
+    (considered, admitted)
 }
 
 fn admit_candidates(
@@ -1287,7 +1392,7 @@ fn admit_candidates(
     request: SelectionRequest<'_>,
     candidates: &mut Vec<Candidate>,
     positive: usize,
-) {
+) -> usize {
     let SelectionRequest { tick, budget, .. } = request;
     let mut bytes = budget.used;
     let remaining = budget.limit - bytes;
@@ -1324,8 +1429,10 @@ fn admit_candidates(
         }
     });
     apply_selected(staged, selected_at, candidates, current, tick);
+    let admitted = candidates.len();
     // No offsets survive their corresponding current state.
     candidates.clear();
+    admitted
 }
 
 fn delta_size(base: &State, state: &State) -> usize {
@@ -2054,6 +2161,30 @@ mod adaptive_selection_tests {
             .0,
             current
         );
+    }
+
+    #[test]
+    fn carried_candidate_cost_lookup_matches_map_at_cursor_boundary() {
+        let observer = entity(1, 0.0);
+        for count in [64, 65, MAX_VISIBLE - 2] {
+            let base: State = std::iter::once(observer)
+                .chain((1..count as u64).map(|id| entity(id * 17, 0.0)))
+                .map(|e| (e.id, e))
+                .collect();
+            let mut staged = base.clone();
+            let mut current = base.clone();
+            // Sparse late changes, absent baseline IDs and a refund all
+            // encounter the same exact records in the two lookup modes.
+            let late = (count as u64 - 1) * 17;
+            staged.insert(EntityId(late), entity(late, 2.0));
+            current.insert(EntityId(late - 1), entity(late - 1, 3.0));
+            current.insert(EntityId(late + 1), entity(late + 1, 4.0));
+            let ages = base.keys().map(|id| (*id, 1)).collect();
+            let used = delta_size(&base, &staged);
+            for spare in [0, 1, 25, 50, 100] {
+                parity(&staged, &current, &base, &ages, &observer, 10, used + spare);
+            }
+        }
     }
 
     #[test]
@@ -2854,6 +2985,65 @@ mod spatial_tests {
             }
             warm = Some(current);
         }
+    }
+
+    #[test]
+    fn profiled_work_counts_confirmed_carried_and_full_without_changing_frames() {
+        let mut world = World::default();
+        let session = join(&mut world, 1, 0, Vec3::default());
+        world.spawn_object(0, Vec3::new(1.0, 0.0, 0.0)).unwrap();
+        let mut profiled = ClientReplica::with_policy(ReplicationPolicy::default());
+        let mut plain = ClientReplica::with_policy(ReplicationPolicy::default());
+        let mut total = ReplicaWork::default();
+        for tick in 1..=3 {
+            world.step();
+            let index = SpatialIndex::build(&world);
+            let mut phases = ReplicaPhases::default();
+            let snapshot = profiled
+                .snapshot_with_query_budget_profiled(
+                    &mut index.query(),
+                    session,
+                    MAX_FULL_FRAME_BYTES,
+                    &mut phases,
+                )
+                .unwrap()
+                .unwrap();
+            assert_eq!(snapshot, plain.snapshot(&index, session).unwrap());
+            let w = phases.work;
+            assert_eq!(w.relevant_records, 2);
+            assert_eq!(
+                (
+                    w.adaptive_no_baseline,
+                    w.adaptive_confirmed,
+                    w.adaptive_carried
+                ),
+                match tick {
+                    1 => (1, 0, 0),
+                    2 => (0, 1, 0),
+                    _ => (0, 0, 1),
+                }
+            );
+            assert_eq!(w.carried_clone_records, if tick == 3 { 2 } else { 0 });
+            assert_eq!(w.emitted_upserts, snapshot.upserts.len() as u64);
+            assert_eq!(w.emitted_removes, snapshot.removes.len() as u64);
+            assert!(w.admitted_candidates <= w.candidate_records);
+            total.merge(w);
+            if tick == 1 {
+                assert!(profiled.acknowledge(tick));
+                assert!(plain.acknowledge(tick));
+            }
+        }
+        assert_eq!(
+            (
+                total.adaptive_no_baseline,
+                total.adaptive_confirmed,
+                total.adaptive_carried,
+                total.relevant_records,
+                total.carried_clone_records,
+                total.staged_records
+            ),
+            (1, 1, 1, 6, 2, 4)
+        );
     }
 
     #[test]

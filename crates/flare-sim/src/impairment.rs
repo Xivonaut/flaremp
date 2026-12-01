@@ -384,6 +384,8 @@ pub struct OwnedTickTiming {
     /// Present only on the opt-in fixed-memory path. Numeric percentiles
     /// above are conservative upper bounds in that mode, not exact ranks.
     pub fixed: Option<OwnedFixedTiming>,
+    /// Host replica counts are absent for the unprofiled control.
+    pub replica_work: Option<flare_sync::ReplicaWork>,
 }
 
 pub const MAX_FIXED_RETAINED_CYCLES: u64 = 24;
@@ -438,6 +440,7 @@ enum ElapsedSamples {
 enum TimingMode {
     Exact,
     Fixed,
+    FixedControl,
     Gated(ScaleGate),
 }
 
@@ -566,6 +569,8 @@ pub struct OwnedDeadlineSample {
     pub keyframe_deferrals: usize,
     pub payload_bytes: usize,
     pub keyframe_bytes: usize,
+    /// Absent in the unprofiled host control.
+    pub replica_work: Option<flare_sync::ReplicaWork>,
 }
 
 fn dominant_phase(phases: [Duration; 4]) -> usize {
@@ -754,6 +759,24 @@ pub fn profile_fixed_retained_owned_recovery(
     )
 }
 
+/// Same paced fixture and fixed top-level timing, without host subphase clocks
+/// or work counters. No fake zero-valued subphase samples are recorded.
+pub fn profile_fixed_retained_owned_control(
+    scenario: Scenario,
+    budget: OwnedRecoveryBudget,
+    cycles: u64,
+) -> (OwnedImpairmentReport, OwnedTickTiming) {
+    run_owned_inner(
+        scenario,
+        true,
+        true,
+        Some(budget),
+        true,
+        cycles,
+        TimingMode::FixedControl,
+    )
+}
+
 /// Concurrent original local worlds, no shared world state or external I/O.
 /// Setup completes before a bounded start gate; observations use monotonic
 /// actual first/last tick boundaries to prove overlap, not just thread count.
@@ -857,6 +880,8 @@ fn run_owned_inner(
     mode: TimingMode,
 ) -> (OwnedImpairmentReport, OwnedTickTiming) {
     let fixed = !matches!(&mode, TimingMode::Exact);
+    let profile_host = paced && !matches!(&mode, TimingMode::FixedControl);
+    let mut replica_work = flare_sync::ReplicaWork::default();
     assert!((1..=if fixed { MAX_FIXED_RETAINED_CYCLES } else { 12 }).contains(&cycles));
     assert!(cycles == 1 || recovery && budget.is_some());
     assert!((1..=MAX_EXPERIMENTAL_PLAYERS).contains(&scenario.players));
@@ -1179,13 +1204,16 @@ fn run_owned_inner(
         }
         let host_started = origin.map(|origin| origin.elapsed());
         let start = timed.then(std::time::Instant::now);
-        let (tr, host_phases) = if paced {
+        let (tr, host_phases) = if profile_host {
             let (tr, phases) = host.tick_once_profiled().unwrap();
             (tr, Some(phases))
         } else {
             (host.tick_once().unwrap(), None)
         };
         let host_completed = origin.map(|origin| origin.elapsed());
+        if let Some(phases) = host_phases {
+            replica_work.merge(phases.replica.work);
+        }
         assert_eq!(tr.tick, tick);
         if let Some(start) = start {
             let us = start.elapsed().as_micros() as u64;
@@ -1456,24 +1484,31 @@ fn run_owned_inner(
                 completed.saturating_sub(host_completed),
             ];
             let phase_us = phases.map(|d| d.as_micros() as u64);
-            let host_phases = host_phases.unwrap();
-            let host_phase_us = [
-                host_phases.commands,
-                host_phases.simulation,
-                host_phases.spatial_index,
-                host_phases.replication,
-            ]
-            .map(|d| d.as_micros() as u64);
-            let replication_phase_us = replication_phase_us(host_phases);
+            let host_phase_us = host_phases
+                .map(|host_phases| {
+                    [
+                        host_phases.commands,
+                        host_phases.simulation,
+                        host_phases.spatial_index,
+                        host_phases.replication,
+                    ]
+                    .map(|d| d.as_micros() as u64)
+                })
+                .unwrap_or_default();
+            let replication_phase_us = host_phases.map(replication_phase_us).unwrap_or_default();
             for i in 0..4 {
                 phase_samples[i].push(phase_us[i]);
-                host_phase_samples[i].push(host_phase_us[i]);
+                if profile_host {
+                    host_phase_samples[i].push(host_phase_us[i]);
+                }
             }
             for (samples, value) in replication_phase_samples
                 .iter_mut()
                 .zip(replication_phase_us)
             {
-                samples.push(value);
+                if profile_host {
+                    samples.push(value);
+                }
             }
             let (_, excess) = schedule.complete(completed);
             pacing.deadline_overruns += u64::from(!excess.is_zero());
@@ -1493,6 +1528,7 @@ fn run_owned_inner(
                         keyframe_deferrals: tr.keyframe_deferred,
                         payload_bytes,
                         keyframe_bytes: tr.keyframe_bytes,
+                        replica_work: host_phases.map(|p| p.replica.work),
                     });
                 }
             }
@@ -1575,6 +1611,7 @@ fn run_owned_inner(
         max_us: timings.max(),
         pacing: paced.then_some(pacing),
         fixed: fixed.then_some(fixed_timing),
+        replica_work: profile_host.then_some(replica_work),
     };
     if let Some(gate) = gate {
         let ElapsedSamples::Fixed(host) = timings else {
@@ -1954,6 +1991,7 @@ mod pacing_tests {
                 staging: Duration::from_micros(2),
                 selection: Duration::from_micros(3),
                 frame: Duration::from_micros(4),
+                ..Default::default()
             },
             enqueue: Duration::from_micros(5),
             ..Default::default()

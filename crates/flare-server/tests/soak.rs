@@ -70,6 +70,7 @@ fn phase_summary_keeps_exact_threshold_counts_and_bounded_slowest_samples() {
             staging: Duration::from_millis(1),
             selection: Duration::from_micros(500),
             frame: Duration::from_micros(500),
+            ..Default::default()
         },
         enqueue: Duration::from_micros(500),
     };

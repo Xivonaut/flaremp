@@ -1,8 +1,8 @@
 use flare_sim::impairment::{
-    profile_fixed_retained_owned_recovery, profile_owned, profile_owned_budgeted_recovery,
-    profile_owned_recovery, profile_paced_owned_budgeted_recovery, profile_retained_owned_recovery,
-    profile_unpaced_retained_owned_recovery, OwnedRecoveryBudget, Scenario,
-    MAX_FIXED_RETAINED_CYCLES,
+    profile_fixed_retained_owned_control, profile_fixed_retained_owned_recovery, profile_owned,
+    profile_owned_budgeted_recovery, profile_owned_recovery, profile_paced_owned_budgeted_recovery,
+    profile_retained_owned_recovery, profile_unpaced_retained_owned_recovery, OwnedRecoveryBudget,
+    Scenario, MAX_FIXED_RETAINED_CYCLES,
 };
 use flare_sync::ReplicationPolicy;
 
@@ -46,6 +46,7 @@ fn main() {
     let mut retained = None;
     let mut memory = false;
     let mut fixed = false;
+    let mut control = false;
     while let Some(flag) = args.next() {
         match flag.as_str() {
             "--layout" if layouts.len() == 2 => {
@@ -78,6 +79,7 @@ fn main() {
             }
             "--memory" if !memory => memory = true,
             "--fixed-timing" if !fixed => fixed = true,
+            "--unprofiled-host" if !control => control = true,
             _ => panic!("duplicate or unknown trailing profile argument"),
         }
     }
@@ -92,6 +94,10 @@ fn main() {
     assert!(
         !fixed || retained.is_some(),
         "fixed timing requires retained mode"
+    );
+    assert!(
+        !control || fixed && paced,
+        "unprofiled host requires paced fixed retained mode"
     );
     assert!(
         fixed || retained.is_none_or(|n| n <= 12),
@@ -117,7 +123,9 @@ fn main() {
             };
             let retained_cycles = retained.unwrap_or(1);
             let total_ticks = (movement_ticks + 77) * retained_cycles;
-            let (report, timing) = if fixed {
+            let (report, timing) = if control {
+                profile_fixed_retained_owned_control(scenario, budget, retained_cycles)
+            } else if fixed {
                 profile_fixed_retained_owned_recovery(scenario, budget, retained_cycles, paced)
             } else if retained.is_some() && paced {
                 profile_retained_owned_recovery(scenario, budget, retained_cycles)
@@ -140,14 +148,13 @@ fn main() {
                 assert_eq!(f.last_window.unwrap().end_tick, total_ticks);
                 if paced {
                     assert_eq!(f.fixture_loop.samples, total_ticks);
-                    for phase in f
-                        .phases
-                        .iter()
-                        .chain(&f.host_phases)
-                        .chain(&f.replication_phases)
-                    {
+                    for phase in &f.phases {
                         assert_eq!(phase.samples, total_ticks);
                     }
+                    for phase in f.host_phases.iter().chain(&f.replication_phases) {
+                        assert_eq!(phase.samples, if control { 0 } else { total_ticks });
+                    }
+                    assert_eq!(timing.replica_work.is_none(), control);
                 }
             }
             if let Some(expected) = &reference {
