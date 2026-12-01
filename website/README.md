@@ -1107,3 +1107,9 @@ Read `ROADMAP.md` at the exact head of the core draft PR, and query the workflow
 Astra drew the floating quay, crane and skiff for the hero and a matching chart of streets, courtyards and piers for the interactive map. Both are inline SVG on the showcase and development pages. The eight illustrative entities still use the same positions and range controls.
 
 Local checks passed (180/180 via `node --test check.mjs`). Parsed the JSON snapshot and generated the offline showcase. In Chrome, Downtown with the wider radius highlighted five of eight markers. West with the wider radius highlighted three in a 375 px mobile frame. The mobile document and the card had no horizontal overflow. The recorded Rust foundation workflow for the preceding web commit is separate from these checks.
+
+### 2026-12-01 · Flare Bay ferry terminal
+
+Flare Bay is the fictional district used for the site's visual identity. Its original stepped ferry terminal appears on the hero waterfront and in a closer view during the Network chapter. Both views reuse one in-document SVG drawing per page. The chapter uses the existing scroll transition and motion preferences.
+
+Built both offline previews and passed all 180 local website tests. Viewed the hero and the Network transition in desktop Chrome. In the 375 px mobile frame, the chapter SVG measured 288 px and the document fit its 360 px content viewport. These checks cover the website artwork and layout.
