@@ -7,7 +7,8 @@ Creator blueprint, one five-topic feature stage, Development access and FAQ.
 `index.html` loads `showcase.css`, Astra's two `object-motion/` controllers,
 `status-summary.js` and `showcase.js`. The photographed coupe moves inside the
 fixed street plate for region, movement and near/wide relevance choices. A
-photographic person crosses the fixed plaza in the group example. SDK remains
+group example now uses three quiet still views; the rejected walking clip is
+not loaded by the public page. SDK remains
 a static concept with concise technical text. The rejected SVG markers,
 diagram slabs and camera-only feature moves are no longer loaded. Pause,
 reduced motion and Save Data use final object positions or small stills.
@@ -1377,3 +1378,20 @@ Both portable variants embed the object assets and preserve the private/noindex
 review label. Deployment validates nested required assets and supports rollback
 to retained releases without object controllers. Browser release review is
 separate from automated tests.
+
+
+## Retire the rejected person walk · 2026-12-01
+
+World choices remain available as still-image scenarios: the accepted original
+plaza for Public square, the existing arrival still for Private event and the
+quiet existing plate for Event setup. The public page no longer loads the
+people controller, requests its MP4 or promises walking/group-service behavior.
+Its portable preview also contains no walking module or clip. Source studies
+remain historical material rather than an active public scene.
+
+The current main/AGENTS and edited baseline files were checked at
+a1604491eb7da46872648d20126f3cb12dd9ded9 before this narrow correction.
+Hero, public-source copy, seven operator facts, saved status and vehicle motion
+are unchanged. Comparison-based movement work remains a separate pending proof.
+Validation: JavaScript syntax and all 193 web tests passed, including three
+observable still choices, quiet modes and no walking-video requests.

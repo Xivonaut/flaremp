@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {makePreview} from './make-preview.mjs';
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
-const source=read('showcase.js'),motionSource=read('object-motion/region-car.js')+read('object-motion/plaza-people.js'),html=read('index.html'),summary=read('status-summary.js'),snapshot=JSON.parse(read('status.json'));
+const source=read('showcase.js'),motionSource=read('object-motion/region-car.js'),html=read('index.html'),summary=read('status-summary.js'),snapshot=JSON.parse(read('status.json'));
 function simulate({reduced=false,saveData=false,hash='',embedded,offscreen=false,imageFailure=false,code=summary+motionSource+source}={}){
   const elements=new Map(),buttons=[],events={},frames=[],timers=new Map(),observers=[],images=[],videos=[],cancelledFrames=new Set();let tick=0,clock=0,rafSerial=0;
   const listen=(key,fn)=>{const previous=events[key];events[key]=previous?(...args)=>{previous(...args);fn(...args)}:fn};
@@ -69,7 +69,7 @@ test('public scenes use the original street object, remove district/camera contr
   assert.doesNotMatch(html,/<script src="\.\/scene-motion.js"|<link rel="stylesheet" href="\.\/scene-motion.css"/);
   assert.equal((html.match(/<article class="showcase-feature"/g)||[]).length,5);
   for(const name of ['streaming','sync','mesh']){const part=html.split('id="tech-'+name+'"')[1].split('</article>')[0];assert.match(part,/<img src="\.\/urban-street-v2.webp"/)}
-  assert.match(html,/<script src="\.\/object-motion\/region-car.js" defer>/);assert.match(html,/<script src="\.\/object-motion\/plaza-people.js" defer>/);
+  assert.match(html,/<script src="\.\/object-motion\/region-car.js" defer>/);assert.doesNotMatch(html,/<script src="\.\/object-motion\/plaza-people.js"/);
   assert.match(html,/Public development · release not available/);assert.match(html,/href="https:\/\/github.com\/Xivonaut\/flaremp"[^>]*>Public source on GitHub/);
 });
 test('the actual object module reuses raster plates and yields distinct object states on a fixed background',async()=>{
@@ -109,12 +109,12 @@ test('object loading failure preserves the original and quiet/offscreen gates se
   ui.document.hidden=false;ui.connection.saveData=true;ui.events.connection();ui.click('mesh','prepare');assert.equal(frame.dataset.objectMotion,'still');ui.connection.saveData=false;ui.events.connection();ui.click('mesh','a');ui.observers.find(o=>o.targets.length===1&&o.targets[0]===frame).fn([{target:frame,isIntersecting:false}]);assert.equal(frame.dataset.objectMotion,'still');
   const failed=simulate({imageFailure:true});await flush();assert.equal(failed.get('#interest-demo').querySelector('canvas'),null);assert.ok(failed.get('#interest-demo').querySelector('img'));
 });
-test('Astra people motion replays its clip, updates its endpoint and uses only stills for quiet or failed playback',async()=>{
-  const ui=simulate(),frame=await select(ui,'world');assert.equal(frame.dataset.objectState,'a');assert.equal(ui.videos.length,0);
-  ui.click('dimension','b');const first=ui.videos.at(-1);assert.equal(frame.dataset.objectMotion,'playing');first.currentTime=3.4;first.ontimeupdate();assert.ok(+frame.dataset.objectPosition>0&&+frame.dataset.objectPosition<1);
-  ui.click('dimension','b');assert.equal(first.paused,true);assert.equal(frame.dataset.objectPosition,'0.000');const replay=ui.videos.at(-1);assert.notEqual(first,replay);replay.onerror();await flush();assert.equal(frame.dataset.objectMotion,'still');assert.equal(frame.dataset.objectPosition,'1.000');assert.ok(frame.querySelectorAll('img').some(i=>/plaza-arrival.webp/.test(i.src)));
-  ui.click('dimension','planned');await flush();assert.equal(frame.dataset.objectVisible,'false');assert.ok(frame.querySelectorAll('img').some(i=>/plaza-quiet.webp/.test(i.src)));
-  for(const options of [{saveData:true},{reduced:true}]){const quiet=simulate(options),f=await select(quiet,'world');quiet.click('dimension','b');await flush();assert.equal(quiet.videos.length,0);assert.equal(f.dataset.objectState,'b');assert.equal(f.dataset.objectMotion,'still');assert.equal(f.dataset.objectPosition,'1.000');}
+test('world choices retain the original still and honest descriptions without loading or promising people motion',async()=>{
+  assert.doesNotMatch(source,/FlarePeopleMotion|peopleAssets|plaza-walk\.mp4|person walks/);
+  for(const options of [{},{saveData:true},{reduced:true}]){const ui=simulate(options),frame=await select(ui,'world'),photo=frame.querySelector('img');
+    for(const key of ['a','b','planned']){ui.click('dimension',key);await flush();assert.equal(frame.dataset.featureState,key);assert.equal(frame.querySelector('img'),photo);assert.match(photo.src,new RegExp(({a:'urban-plaza-v2.webp',b:'plaza-arrival.webp',planned:'plaza-quiet.webp'})[key]));assert.equal(frame.querySelector('canvas'),null);assert.equal(ui.videos.length,0);assert.equal(ui.buttons.filter(b=>b.getAttribute('data-dimension')!==undefined&&b.attrs['aria-pressed']==='true').length,1);}
+    assert.match(ui.get('#dimension-caption').textContent,/planned.*not available/);
+  }
 });
 test('licensed media still defers network and honors hidden, pause and data-saving gates',async()=>{
   const ui=simulate();ui.drain();assert.equal(ui.hero.loads,0);assert.ok(ui.films.every(v=>v.loads===0));
@@ -129,7 +129,7 @@ test('portable object motion executes inline with embedded source/repair images 
   const inline=preview.match(/<script>\s*([\s\S]*?)<\/script>/)[1],ui=simulate({code:inline,embedded:JSON.stringify(snapshot)});await flush();assert.equal(ui.fetches.length,0);assert.match(ui.get('#showcase-status').textContent,/Public development.*foundation verified/);
   assert.ok(ui.images.length>=2);assert.ok(ui.images.every(i=>i.src.startsWith('data:image/webp;base64,')));assert.ok(ui.get('#interest-demo').querySelector('canvas'));
   ui.click('interest','wide');ui.drain();assert.equal(ui.get('#interest-demo').dataset.objectVisible,'true');
-  await select(ui,'world');ui.click('dimension','b');const clip=ui.videos.at(-1).src;assert.match(clip,/^data:video\/mp4;base64,/);assert.ok(Buffer.from(clip.split(',')[1],'base64').equals(readFileSync(new URL('object-motion/plaza-walk.mp4',import.meta.url))));
+  await select(ui,'world');ui.click('dimension','b');await flush();assert.equal(ui.videos.length,0);assert.match(ui.get('#dimension-demo').querySelector('img').src,/^data:image\/webp;base64,/);assert.doesNotMatch(inline,/FlarePeopleMotion|plaza-walk\.mp4/);
   ui.click('life','home');assert.match(ui.get('[data-life-scene] img').src,/^data:image\/webp;base64,/);
   const schema=[...html.matchAll(/<script type="application\/ld\+json">\s*([\s\S]*?)<\/script>/g)].map(m=>JSON.parse(m[1])).find(s=>s['@type']==='FAQPage');const details=[...html.slice(html.indexOf('class="faq-list"')).matchAll(/<details><summary>(.*?)<\/summary><p>(.*?)<\/p><\/details>/g)];assert.equal(details.length,5);assert.deepEqual(schema.mainEntity.map(q=>[q.name,q.acceptedAnswer.text]),details.map(m=>[m[1],m[2]]));
   assert.throws(()=>makePreview({html,css:{},script:'',snapshot,objectMotionScript:'</script>'}),/Unsafe/);
