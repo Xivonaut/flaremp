@@ -84,7 +84,8 @@ test("typed SDK preflight rejects invalid selection, dependency, grant, kind and
 test("typed SDK metadata validates portable limits including Unicode display names and maximum exact selection",()=>{
     for(const name of [""," a","a\nmax_players=128","é".repeat(41),"\ud800"]) assert.throws(()=>encodeFixtureConfig({...config,name}),/name/);
     assert.match(encodeFixtureConfig({...config,name:"é".repeat(40)}),/name=é+/);
-    for(const maxPlayers of [0,129,1.5]) assert.throws(()=>encodeFixtureConfig({...config,maxPlayers}),/players/);
+    for(const maxPlayers of [0,257,1.5]) assert.throws(()=>encodeFixtureConfig({...config,maxPlayers}),/players/);
+    assert.match(encodeFixtureConfig({...config,maxPlayers:256}),/max_players=256/);
     assert.throws(()=>encodeFixtureManifest({...manifest,dependencies:[dep("world"),dep("world")]}),/duplicate/);
     assert.throws(()=>encodeFixtureManifest({...manifest,dependencies:Array.from({length:17},(_,i)=>dep(`r-${i}`))}),/capacity/);
     assert.throws(()=>encodeFixtureManifest({...manifest,permissions:["unknown" as FixturePermission]}),/permissions/);

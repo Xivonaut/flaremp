@@ -2,7 +2,7 @@
 pub mod builtin;
 pub mod fixture;
 pub mod program;
-use flare_core::{MAX_PLAYERS, TICK_HZ};
+use flare_core::{PlayerCapacity, TICK_HZ};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, File};
@@ -200,7 +200,7 @@ impl Manifest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
     name: String,
-    max_players: usize,
+    max_players: PlayerCapacity,
     gamemode: ResourceId,
     resources: BTreeSet<ResourceId>,
     grants: BTreeMap<ResourceId, BTreeSet<Permission>>,
@@ -213,6 +213,9 @@ impl Config {
         &self.name
     }
     pub fn max_players(&self) -> usize {
+        self.max_players.get()
+    }
+    pub fn player_capacity(&self) -> PlayerCapacity {
         self.max_players
     }
     pub fn gamemode(&self) -> &ResourceId {
@@ -412,10 +415,8 @@ pub fn parse_config(text: &str) -> Result<Config, Error> {
     if name.is_empty() || name.len() > 80 {
         return Err(Error::InvalidValue("name"));
     }
-    let max_players = number(&mut fields, "max_players")? as usize;
-    if !(1..=MAX_PLAYERS).contains(&max_players) {
-        return Err(Error::InvalidValue("max_players"));
-    }
+    let max_players = PlayerCapacity::new(number(&mut fields, "max_players")? as usize)
+        .map_err(|_| Error::InvalidValue("max_players"))?;
     if number(&mut fields, "tick_hz")? != TICK_HZ {
         return Err(Error::InvalidValue("tick_hz"));
     }

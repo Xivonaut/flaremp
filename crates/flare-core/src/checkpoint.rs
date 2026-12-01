@@ -421,11 +421,18 @@ impl World {
     /// Restore a fresh, offline world. Never replace a running world or resurrect a
     /// session, input queue, lease owner, token or replication baseline.
     pub fn restore_checkpoint(bytes: &[u8]) -> Result<Self, CheckpointError> {
+        Self::restore_checkpoint_with_capacity(bytes, PlayerCapacity::default())
+    }
+
+    pub fn restore_checkpoint_with_capacity(
+        bytes: &[u8],
+        capacity: PlayerCapacity,
+    ) -> Result<Self, CheckpointError> {
         let capture = CheckpointCapture::decode(bytes)?;
         let mut restored = World {
             tick: capture.tick,
             next_id: capture.next_id,
-            ..World::default()
+            ..World::with_player_capacity(capacity)
         };
         for (entity, generation) in capture.entities {
             if entity.kind != EntityKind::Object {

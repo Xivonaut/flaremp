@@ -7,8 +7,8 @@ use crate::{
     Host, HostError, LocalClient,
 };
 use flare_core::{
-    AccountId, CharacterId, CharacterRecord, ConnectionId, PopulationCapture, PopulationCheckpoint,
-    PopulationError, SessionId, WorldError, MAX_PLAYERS, MAX_POPULATION_BYTES,
+    population_byte_limit, AccountId, CharacterId, CharacterRecord, ConnectionId, PlayerCapacity,
+    PopulationCapture, PopulationCheckpoint, PopulationError, SessionId, WorldError,
 };
 use std::{
     fs::{self, File},
@@ -70,8 +70,9 @@ impl Host {
         };
         self.world.leave(id)?;
         if let Some(record) = record {
+            let capacity = self.player_capacity().get();
             let saved = self.saved_population.as_mut().expect("retained scope");
-            assert!(saved.unclaimed.len() < MAX_PLAYERS);
+            assert!(saved.unclaimed.len() < capacity);
             assert!(!saved.conflicts(record.account, record.character));
             saved.unclaimed.push(record);
         }
@@ -84,9 +85,21 @@ impl Host {
         bytes: &[u8],
         expected_scope: u64,
     ) -> Result<Self, PopulationError> {
-        let capture = PopulationCheckpoint::decode(bytes, expected_scope)?;
-        let mut host =
-            Self::from_checkpoint(capture.world_bytes()).map_err(PopulationError::World)?;
+        Self::from_population_checkpoint_with_capacity(
+            bytes,
+            expected_scope,
+            PlayerCapacity::default(),
+        )
+    }
+
+    pub fn from_population_checkpoint_with_capacity(
+        bytes: &[u8],
+        expected_scope: u64,
+        capacity: PlayerCapacity,
+    ) -> Result<Self, PopulationError> {
+        let capture = PopulationCheckpoint::decode_with_capacity(bytes, expected_scope, capacity)?;
+        let mut host = Self::from_checkpoint_with_capacity(capture.world_bytes(), capacity)
+            .map_err(PopulationError::World)?;
         host.saved_population = Some(SavedPopulation {
             scope: capture.scope(),
             unclaimed: capture.characters().to_vec(),
@@ -178,6 +191,14 @@ pub fn read_population_checkpoint(
     path: &Path,
     scope: u64,
 ) -> Result<Vec<u8>, PopulationStoreError> {
+    read_population_checkpoint_with_capacity(path, scope, PlayerCapacity::default())
+}
+
+pub fn read_population_checkpoint_with_capacity(
+    path: &Path,
+    scope: u64,
+    capacity: PlayerCapacity,
+) -> Result<Vec<u8>, PopulationStoreError> {
     check_name(path)?;
     if !fs::symlink_metadata(path)
         .map_err(PopulationStoreError::Io)?
@@ -191,10 +212,11 @@ pub fn read_population_checkpoint(
     let mut bytes = Vec::new();
     File::open(path)
         .map_err(PopulationStoreError::Io)?
-        .take(MAX_POPULATION_BYTES as u64 + 1)
+        .take(population_byte_limit(capacity) as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(PopulationStoreError::Io)?;
-    PopulationCheckpoint::decode(&bytes, scope).map_err(PopulationStoreError::Invalid)?;
+    PopulationCheckpoint::decode_with_capacity(&bytes, scope, capacity)
+        .map_err(PopulationStoreError::Invalid)?;
     Ok(bytes)
 }
 
@@ -204,9 +226,18 @@ pub fn write_population_checkpoint(
     path: &Path,
     capture: &PopulationCheckpoint,
 ) -> Result<usize, PopulationStoreError> {
+    write_population_checkpoint_with_capacity(path, capture, PlayerCapacity::default())
+}
+
+pub fn write_population_checkpoint_with_capacity(
+    path: &Path,
+    capture: &PopulationCheckpoint,
+    capacity: PlayerCapacity,
+) -> Result<usize, PopulationStoreError> {
     check_name(path)?;
     let bytes = capture.encode();
-    PopulationCheckpoint::decode(&bytes, capture.scope()).map_err(PopulationStoreError::Invalid)?;
+    PopulationCheckpoint::decode_with_capacity(&bytes, capture.scope(), capacity)
+        .map_err(PopulationStoreError::Invalid)?;
     publish_bytes(path, &bytes).map_err(PopulationStoreError::Store)?;
     Ok(bytes.len())
 }
@@ -215,6 +246,7 @@ pub fn write_population_checkpoint(
 /// Encoding/checksums/validation and file publication run on the worker.
 pub struct PeriodicPopulationCheckpoints {
     scope: u64,
+    capacity: PlayerCapacity,
     inner: PeriodicWorker<PopulationCapture>,
 }
 
@@ -224,6 +256,16 @@ impl PeriodicPopulationCheckpoints {
         scope: u64,
         interval: u64,
         limit: u64,
+    ) -> Result<Self, CheckpointRunError> {
+        Self::start_with_capacity(directory, scope, interval, limit, PlayerCapacity::default())
+    }
+
+    pub fn start_with_capacity(
+        directory: PathBuf,
+        scope: u64,
+        interval: u64,
+        limit: u64,
+        capacity: PlayerCapacity,
     ) -> Result<Self, CheckpointRunError> {
         if scope == 0 || !fs::symlink_metadata(&directory).is_ok_and(|metadata| metadata.is_dir()) {
             return Err(CheckpointRunError::InvalidConfig);
@@ -236,12 +278,16 @@ impl PeriodicPopulationCheckpoints {
                     .into_checkpoint()
                     .map_err(CheckpointRunError::PopulationCapture)?;
                 let path = directory.join(format!("tick-{tick:020}.flwc"));
-                write_population_checkpoint(&path, &checkpoint)
+                write_population_checkpoint_with_capacity(&path, &checkpoint, capacity)
                     .map(|_| ())
                     .map_err(|error| CheckpointRunError::PopulationRevisionFailed { tick, error })
             },
         )?;
-        Ok(Self { scope, inner })
+        Ok(Self {
+            scope,
+            capacity,
+            inner,
+        })
     }
 
     pub fn scope(&self) -> u64 {
@@ -249,7 +295,7 @@ impl PeriodicPopulationCheckpoints {
     }
 
     pub(crate) fn after_tick(&mut self, host: &Host) -> Result<(), CheckpointRunError> {
-        if host.population_scope() != Some(self.scope) {
+        if host.population_scope() != Some(self.scope) || host.player_capacity() != self.capacity {
             return Err(CheckpointRunError::InvalidConfig);
         }
         self.inner.after_tick(host.world().tick(), || {
@@ -265,7 +311,7 @@ impl PeriodicPopulationCheckpoints {
         host: &Host,
         copy: &mut crate::soak::Histogram,
     ) -> Result<(), CheckpointRunError> {
-        if host.population_scope() != Some(self.scope) {
+        if host.population_scope() != Some(self.scope) || host.player_capacity() != self.capacity {
             return Err(CheckpointRunError::InvalidConfig);
         }
         self.inner.after_tick(host.world().tick(), || {
@@ -320,6 +366,14 @@ pub fn read_latest_population_checkpoint(
     directory: &Path,
     scope: u64,
 ) -> Result<LatestPopulationRevision, PopulationCatalogError> {
+    read_latest_population_checkpoint_with_capacity(directory, scope, PlayerCapacity::default())
+}
+
+pub fn read_latest_population_checkpoint_with_capacity(
+    directory: &Path,
+    scope: u64,
+    capacity: PlayerCapacity,
+) -> Result<LatestPopulationRevision, PopulationCatalogError> {
     if !fs::symlink_metadata(directory)
         .map_err(PopulationCatalogError::Io)?
         .is_dir()
@@ -352,14 +406,15 @@ pub fn read_latest_population_checkpoint(
     }
     let tick = newest.ok_or(PopulationCatalogError::NoPublishedRevision)?;
     let path = directory.join(format!("tick-{tick:020}.flwc"));
-    let bytes = read_population_checkpoint(&path, scope)
+    let bytes = read_population_checkpoint_with_capacity(&path, scope, capacity)
         .map_err(|error| PopulationCatalogError::Revision { tick, error })?;
-    let capture = PopulationCheckpoint::decode(&bytes, scope).map_err(|error| {
-        PopulationCatalogError::Revision {
-            tick,
-            error: PopulationStoreError::Invalid(error),
-        }
-    })?;
+    let capture =
+        PopulationCheckpoint::decode_with_capacity(&bytes, scope, capacity).map_err(|error| {
+            PopulationCatalogError::Revision {
+                tick,
+                error: PopulationStoreError::Invalid(error),
+            }
+        })?;
     if tick != capture.tick() {
         return Err(PopulationCatalogError::TickMismatch {
             expected: tick,
@@ -395,7 +450,11 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        let mut worker = PeriodicPopulationCheckpoints { scope: 7, inner };
+        let mut worker = PeriodicPopulationCheckpoints {
+            scope: 7,
+            capacity: PlayerCapacity::default(),
+            inner,
+        };
         let mut host = Host::default().with_population_scope(7).unwrap();
         let player = host
             .admit_fixture(

@@ -242,7 +242,7 @@ fn budget_and_version_checks_reject_invalid_declarations() {
         Error::UnsupportedFormat
     );
     assert_eq!(
-        parse_config(&CONFIG.replace("max_players=128", "max_players=129")).unwrap_err(),
+        parse_config(&CONFIG.replace("max_players=128", "max_players=257")).unwrap_err(),
         Error::InvalidValue("max_players")
     );
     assert_eq!(

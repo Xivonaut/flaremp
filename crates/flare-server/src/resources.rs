@@ -99,7 +99,7 @@ impl FixtureHost {
         plan: &Plan,
         programs: impl IntoIterator<Item = (ResourceId, FixtureProgram)>,
     ) -> Result<(Self, PhaseReport), Error> {
-        let host = Host::default();
+        let host = Host::with_player_capacity(plan.config().player_capacity());
         let mut supervisor = Supervisor::new(plan, programs)?;
         let started = supervisor.start(view(host.world())?)?;
         if started
@@ -149,7 +149,7 @@ impl FixtureHost {
         if self.host.stopped {
             return Err(HostError::Stopped.into());
         }
-        if self.host.peers.len() >= self.max_players {
+        if self.host.world().session_count() >= self.max_players {
             return Err(Error::Capacity);
         }
         Ok(self

@@ -1,9 +1,10 @@
 //! Explicit, finite, trusted offline population host mode. No peer admission.
+use flare_core::{PlayerCapacity, MAX_EXPERIMENTAL_PLAYERS};
 use flare_server::{
     checkpoint::{MAX_CATALOG_ENTRIES, MAX_PERIODIC_REVISIONS},
     population::{
-        read_latest_population_checkpoint, read_population_checkpoint, write_population_checkpoint,
-        PeriodicPopulationCheckpoints,
+        read_latest_population_checkpoint_with_capacity, read_population_checkpoint_with_capacity,
+        write_population_checkpoint_with_capacity, PeriodicPopulationCheckpoints,
     },
     Host,
 };
@@ -14,7 +15,7 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
-const USAGE: &str = "usage: flare-server --population-scope NONZERO [--ticks 1..=108000] [--restore FILE.flwc | --restore-latest DIR] [--checkpoint NEW_FILE.flwc] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]]";
+const USAGE: &str = "usage: flare-server --population-scope NONZERO [--player-capacity 1..=256] [--ticks 1..=108000] [--restore FILE.flwc | --restore-latest DIR] [--checkpoint NEW_FILE.flwc] [--checkpoint-dir DIR --checkpoint-every TICKS [--checkpoint-max 1..=120]]";
 
 fn number(value: &OsString, label: &str, max: u64) -> Result<u64, String> {
     value
@@ -77,9 +78,20 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
     let mut directory = None;
     let mut every = None;
     let mut limit = None;
+    let mut capacity = None;
     while let Some(flag) = args.next() {
         let value = args.next().ok_or(USAGE)?;
         match flag.to_str() {
+            Some("--player-capacity") if capacity.is_none() => {
+                capacity = Some(
+                    PlayerCapacity::new(number(
+                        &value,
+                        "player capacity",
+                        MAX_EXPERIMENTAL_PLAYERS as u64,
+                    )? as usize)
+                    .map_err(|_| "invalid player capacity")?,
+                );
+            }
             Some("--ticks") if ticks.is_none() => ticks = Some(number(&value, "ticks", 108_000)?),
             Some("--restore") if restore.is_none() => restore = Some(PathBuf::from(value)),
             Some("--restore-latest") if latest.is_none() => latest = Some(PathBuf::from(value)),
@@ -96,6 +108,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
             _ => return Err(USAGE.into()),
         }
     }
+    let capacity = capacity.unwrap_or_default();
     if (restore.is_some() && latest.is_some())
         || directory.is_some() != every.is_some()
         || (limit.is_some() && directory.is_none())
@@ -130,9 +143,9 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
         }
     }
     let mut host = if let Some(root) = &latest {
-        let saved = read_latest_population_checkpoint(root, scope)
+        let saved = read_latest_population_checkpoint_with_capacity(root, scope, capacity)
             .map_err(|e| format!("latest population checkpoint rejected: {e:?}"))?;
-        let host = Host::from_population_checkpoint(&saved.bytes, scope)
+        let host = Host::from_population_checkpoint_with_capacity(&saved.bytes, scope, capacity)
             .map_err(|e| format!("population restore: {e:?}"))?;
         println!(
             "restored_latest_population_tick={} pending={} newest_pending_tick={:?}",
@@ -140,12 +153,12 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
         );
         host
     } else if let Some(path) = &restore {
-        let bytes = read_population_checkpoint(path, scope)
+        let bytes = read_population_checkpoint_with_capacity(path, scope, capacity)
             .map_err(|e| format!("population checkpoint read: {e:?}"))?;
-        Host::from_population_checkpoint(&bytes, scope)
+        Host::from_population_checkpoint_with_capacity(&bytes, scope, capacity)
             .map_err(|e| format!("population restore: {e:?}"))?
     } else {
-        Host::default()
+        Host::with_player_capacity(capacity)
             .with_population_scope(scope)
             .map_err(|e| format!("population scope: {e:?}"))?
     };
@@ -156,8 +169,10 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
     println!("FLAREMP local synthetic population host (no network listener), 30 Hz, scope={scope} start_tick={} retained_characters={} ticks={ticks}", host.world().tick(), host.unclaimed_character_count());
     let stop = AtomicBool::new(false);
     let report = if let (Some(directory), Some(every)) = (directory, every) {
-        let worker = PeriodicPopulationCheckpoints::start(directory, scope, every, limit)
-            .map_err(|e| format!("periodic population checkpoints: {e:?}"))?;
+        let worker = PeriodicPopulationCheckpoints::start_with_capacity(
+            directory, scope, every, limit, capacity,
+        )
+        .map_err(|e| format!("periodic population checkpoints: {e:?}"))?;
         let (run, persisted) = host
             .run_with_population_checkpoints(&stop, ticks, worker)
             .map_err(|e| format!("population checkpoint run error: {e:?}"))?;
@@ -171,9 +186,10 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), String> {
         let capture = host
             .capture_population_checkpoint(scope)
             .map_err(|e| format!("population capture: {e:?}"))?;
-        let bytes = write_population_checkpoint(&path, &capture).map_err(|e| {
-            format!("population checkpoint write (inspect output before retry): {e:?}")
-        })?;
+        let bytes =
+            write_population_checkpoint_with_capacity(&path, &capture, capacity).map_err(|e| {
+                format!("population checkpoint write (inspect output before retry): {e:?}")
+            })?;
         println!(
             "population_checkpoint tick={} bytes={bytes}",
             capture.tick()

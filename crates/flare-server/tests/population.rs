@@ -13,6 +13,169 @@ use std::{
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
+#[test]
+fn explicit_256_capacity_preserves_reserved_slots_and_checkpoint_compatibility() {
+    use flare_server::population::{
+        read_population_checkpoint_with_capacity, write_population_checkpoint_with_capacity,
+    };
+    let capacity = PlayerCapacity::new(256).unwrap();
+    assert_eq!(PlayerCapacity::default().get(), 128);
+    for rejected in [0, 257, usize::MAX] {
+        assert_eq!(PlayerCapacity::new(rejected), Err(WorldError::Capacity));
+    }
+    let mut host = Host::with_player_capacity(capacity)
+        .with_population_scope(91)
+        .unwrap()
+        .with_reconnect_grace(2)
+        .unwrap();
+    let mut clients: Vec<_> = (1..=256)
+        .map(|id| {
+            host.admit_fixture(
+                AccountId(id),
+                ConnectionId(id),
+                CharacterId(id),
+                0,
+                Vec3::default(),
+            )
+            .unwrap()
+        })
+        .collect();
+    assert_eq!(host.world().session_count(), 256);
+    let first = clients[0].session();
+    let second = clients[1].session();
+    host.disconnect_fixture(first).unwrap();
+    host.logout_fixture(second).unwrap();
+    assert_eq!(host.world().session_count(), 255);
+    assert_eq!(host.unclaimed_character_count(), 1);
+    let admit_new = |h: &mut Host| {
+        h.admit_fixture(
+            AccountId(257),
+            ConnectionId(257),
+            CharacterId(257),
+            0,
+            Vec3::default(),
+        )
+    };
+    assert!(matches!(
+        admit_new(&mut host),
+        Err(HostError::World(WorldError::Capacity))
+    ));
+    assert!(host
+        .admit_saved_fixture(AccountId(2), ConnectionId(3), CharacterId(2))
+        .is_err());
+    assert_eq!(host.unclaimed_character_count(), 1);
+    clients[1] = host
+        .admit_saved_fixture(AccountId(2), ConnectionId(258), CharacterId(2))
+        .unwrap();
+    // The failed admissions did not consume identities.
+    assert_eq!(clients[1].session(), SessionId(513));
+    assert!(host
+        .resume_fixture(first, AccountId(1), CharacterId(1), ConnectionId(3))
+        .is_err());
+    assert!(host.reconnect_deadline(first).is_some());
+    clients[0] = host
+        .resume_fixture(first, AccountId(1), CharacterId(1), ConnectionId(259))
+        .unwrap();
+    assert_eq!(clients[0].session(), first);
+    assert!(matches!(
+        admit_new(&mut host),
+        Err(HostError::World(WorldError::Capacity))
+    ));
+    let capture = host.capture_population_checkpoint(91).unwrap();
+    let bytes = capture.encode();
+    assert!(PopulationCheckpoint::decode(&bytes, 91).is_err());
+    assert_eq!(
+        PopulationCheckpoint::decode_with_capacity(&bytes, 91, capacity)
+            .unwrap()
+            .encode(),
+        bytes
+    );
+    assert!(Host::from_population_checkpoint(&bytes, 91).is_err());
+    let dir = Temp::new();
+    let path = dir.0.join("final.flwc");
+    assert!(write_population_checkpoint(&path, &capture).is_err());
+    assert!(!path.exists());
+    write_population_checkpoint_with_capacity(&path, &capture, capacity).unwrap();
+    assert!(read_population_checkpoint(&path, 91).is_err());
+    assert_eq!(
+        read_population_checkpoint_with_capacity(&path, 91, capacity).unwrap(),
+        bytes
+    );
+    let revision_path = dir.0.join("tick-00000000000000000000.flwc");
+    write_population_checkpoint_with_capacity(&revision_path, &capture, capacity).unwrap();
+    assert!(read_latest_population_checkpoint(&dir.0, 91).is_err());
+    assert_eq!(
+        flare_server::population::read_latest_population_checkpoint_with_capacity(
+            &dir.0, 91, capacity
+        )
+        .unwrap()
+        .bytes,
+        bytes
+    );
+    fs::remove_file(&revision_path).unwrap();
+    // The offline CLI also requires explicit opt-in to a larger restore.
+    let output = dir.0.join("next.flwc");
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_flare-server"))
+        .args([
+            "--population-scope",
+            "91",
+            "--player-capacity",
+            "256",
+            "--ticks",
+            "1",
+            "--restore",
+        ])
+        .arg(&path)
+        .arg("--checkpoint")
+        .arg(&output)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let restored_bytes = read_population_checkpoint_with_capacity(&output, 91, capacity).unwrap();
+    assert_eq!(
+        PopulationCheckpoint::decode_with_capacity(&restored_bytes, 91, capacity)
+            .unwrap()
+            .characters()
+            .len(),
+        256
+    );
+    let mut restored = Host::from_population_checkpoint_with_capacity(&bytes, 91, capacity)
+        .unwrap()
+        .with_reconnect_grace(1)
+        .unwrap();
+    assert_eq!(restored.unclaimed_character_count(), 256);
+    assert!(matches!(
+        admit_new(&mut restored),
+        Err(HostError::World(WorldError::Capacity))
+    ));
+    let ordered: Vec<_> = (1..=256)
+        .map(|id| {
+            restored
+                .admit_saved_fixture(AccountId(id), ConnectionId(id + 300), CharacterId(id))
+                .unwrap()
+        })
+        .collect();
+    assert_eq!(ordered.len(), 256);
+    assert_eq!(restored.world().session_count(), 256);
+    assert_eq!(restored.unclaimed_character_count(), 0);
+    assert!(matches!(
+        admit_new(&mut restored),
+        Err(HostError::World(WorldError::Capacity))
+    ));
+    restored.disconnect_fixture(ordered[0].session()).unwrap();
+    assert_eq!(restored.tick_once().unwrap().expired, 1);
+    assert_eq!(restored.world().session_count(), 255);
+    assert_eq!(restored.unclaimed_character_count(), 1);
+    assert!(matches!(
+        admit_new(&mut restored),
+        Err(HostError::World(WorldError::Capacity))
+    ));
+}
+
 struct Temp(PathBuf);
 impl Temp {
     fn new() -> Self {

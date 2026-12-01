@@ -9,6 +9,10 @@ const CHECKSUM: usize = 4;
 pub const MAX_POPULATION_BYTES: usize =
     HEADER + MAX_CHECKPOINT_BYTES + MAX_PLAYERS * RECORD + CHECKSUM;
 
+pub const fn population_byte_limit(capacity: PlayerCapacity) -> usize {
+    HEADER + MAX_CHECKPOINT_BYTES + capacity.get() * RECORD + CHECKSUM
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CharacterRecord {
     pub account: AccountId,
@@ -71,8 +75,12 @@ impl PopulationCapture {
     }
 }
 
-fn validate(records: &[CharacterRecord], non_players: usize) -> Result<(), PopulationError> {
-    if records.len() > MAX_PLAYERS || non_players + records.len() > MAX_ENTITIES {
+fn validate(
+    records: &[CharacterRecord],
+    non_players: usize,
+    capacity: PlayerCapacity,
+) -> Result<(), PopulationError> {
+    if records.len() > capacity.get() || non_players + records.len() > MAX_ENTITIES {
         return Err(PopulationError::Capacity);
     }
     let mut previous = 0;
@@ -109,7 +117,9 @@ impl World {
         if scope == 0 {
             return Err(PopulationError::Scope);
         }
-        if unclaimed.len() > MAX_PLAYERS || self.sessions.len() + unclaimed.len() > MAX_PLAYERS {
+        if unclaimed.len() > self.capacity.get()
+            || self.sessions.len() + unclaimed.len() > self.capacity.get()
+        {
             return Err(PopulationError::Capacity);
         }
         let mut records = unclaimed.to_vec();
@@ -127,7 +137,7 @@ impl World {
         }
         records.sort_unstable_by_key(|record| record.character);
         let non_players = self.entities.len() - self.sessions.len();
-        validate(&records, non_players)?;
+        validate(&records, non_players, self.capacity)?;
         Ok(PopulationCapture {
             scope,
             world: self.checkpoint_capture(),
@@ -174,7 +184,16 @@ impl PopulationCheckpoint {
     /// The expected scope is an independently chosen trusted local label,
     /// not authentication. CRC protects accidental corruption only.
     pub fn decode(bytes: &[u8], expected_scope: u64) -> Result<Self, PopulationError> {
-        if !(HEADER + CHECKSUM..=MAX_POPULATION_BYTES).contains(&bytes.len()) {
+        Self::decode_with_capacity(bytes, expected_scope, PlayerCapacity::default())
+    }
+
+    /// Capacity is chosen independently by the trusted restoring caller, never by the envelope.
+    pub fn decode_with_capacity(
+        bytes: &[u8],
+        expected_scope: u64,
+        capacity: PlayerCapacity,
+    ) -> Result<Self, PopulationError> {
+        if !(HEADER + CHECKSUM..=population_byte_limit(capacity)).contains(&bytes.len()) {
             return Err(PopulationError::Length);
         }
         if &bytes[..8] != MAGIC {
@@ -186,7 +205,7 @@ impl PopulationCheckpoint {
         }
         let world_len = u32::from_le_bytes(bytes[16..20].try_into().unwrap()) as usize;
         let count = u32::from_le_bytes(bytes[20..24].try_into().unwrap()) as usize;
-        if count > MAX_PLAYERS || world_len > MAX_CHECKPOINT_BYTES {
+        if count > capacity.get() || world_len > MAX_CHECKPOINT_BYTES {
             return Err(PopulationError::Capacity);
         }
         if bytes.len() != HEADER + world_len + count * RECORD + CHECKSUM {
@@ -210,7 +229,7 @@ impl PopulationCheckpoint {
                 position: Vec3::new(axis(20), axis(24), axis(28)),
             });
         }
-        validate(&records, world.entities().len())?;
+        validate(&records, world.entities().len(), capacity)?;
         Ok(Self {
             scope,
             tick: world.tick(),

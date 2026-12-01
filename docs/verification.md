@@ -537,6 +537,54 @@ Fresh local verification after the eight-cycle runs: 358 Rust tests, zero failur
 
 ADR-152 finite diagnostic acceptance: exact final head `ebdc91c00b07514e6c5f79592b1d9c600b1043b0` passed [PR 46623710333](https://github.com/Xivonaut/flaremp/actions/runs/46623710333) and [push 46623700491](https://github.com/Xivonaut/flaremp/actions/runs/46623700491), all eight jobs green, six non-expired nonzero native artifacts with SHA-256 metadata at that head per run. PR #11 merged with unchanged base/head at `0ec10789b238e21161a4a798ad3bf0fc760f36e1`. No one-world, sustained or full-stack acceptance.
 
+### ADR-153 original shared-world 256-client capacity precursor (2026-12-01)
+
+Single Host, one authoritative World (dimension 0), 256 unique sessions and 10,000 original entities (256 players, 256 owned NPCs, remainder objects). Explicit trusted capacity; no independent shards or duplicated world. 180 movement ticks plus recovery/settle/expiry, 257 ticks per cycle; every cycle suspends the same cohort for three ticks and resumes exact sessions with generation/connection fences. `owned_impairment_profile 256 10000 180 1024 --paced-budgeted-recovery --layout distributed --retained 8 --fixed-timing --memory`, repeat separately with `clustered`; independent unpaced references via `--budgeted-recovery` without `--memory`. Shared Linux x86_64 AMD EPYC 9V74, nine available logical processors, Rust 1.85.1 release. 1,024-byte adaptive delta allowance, 300,000 aggregate and 205,392 keyframe payload bytes/tick, unchanged 512-view protocol. Original deterministic loss/duplication/reordering and 0–250 ms virtual delay. Successful commands include full report equality (all original fields, cycle counters and visibility diagnostics) between paced/unpaced at 2 and 8 cycles in both layouts; old 128/10,000 two-cycle reference outputs are exactly equal for every preexisting report field after adding the optional visibility field (`None` in legacy mode).
+
+| Layout / cycles | Wall elapsed s | Host P50/P95/P99/max ms | Loop P50/P95/P99/max ms | Misses | RSS max KiB |
+|---|---:|---:|---:|---:|---:|
+| Distributed / 2 | 17.954 | 1.6/4.9/32.5/85.391 | 2.4/6.5/66.4/128.060 | 12 | 9,892 |
+| Clustered / 2 | 17.680 | 9.7/16.5/31.8/135.941 | 11.4/20.6/43.2/143.143 | 8 | 163,180 |
+| Distributed / 8 | 69.312 | 1.7/3.1/13.2/35.087 | 2.5/4.6/28.7/67.160 | 17 | 9,992 |
+| Clustered / 8 | 70.670 | 10.2/16.7/35.7/210.633 | 12.1/20.2/49.2/252.392 | 29 | 164,276 |
+
+Eight-cycle runs: 2,056 host and loop histogram samples each; host/loop >100 ms samples 0/0 distributed and 2/5 dense. Worst complete host/loop windows selected by loop maximum P99 bounds 26.1/48.7 ms and 35.7/42.1 ms respectively. All 2,048 client-cycle baseline recoveries, reconnect-ready, convergence and expiry completions per layout; zero host backpressure and virtual link overflow. All record/byte conservation checks passed. Proportional stage caps are not a same-budget speed comparison to 128.
+
+| Eight-cycle workload evidence | Distributed | Clustered |
+|---|---:|---:|
+| Peak aggregate / keyframe bytes per tick | 99,974 / 76,422 | 271,215 / 205,392 |
+| Aggregate / keyframe deferrals | 0 / 0 | 115,669 / 34,892 |
+| Longest active consecutive deferral (ticks) | 0 | 15 |
+| Min/max deliveries/client | 2,032 / 2,032 | 1,408 / 1,551 |
+| Initial/cache/reconnect recovery max ticks | 5 / 20 / 8 | 23 / 30 / 30 |
+| Virtual accepted-view latency P50/P95/P99 ms | 0 / 66.667 / 133.333 | 0 / 100 / 200 |
+| Logical downstream offered bytes incl. prefixes | 84,516,751 | 438,611,925 |
+| Max view entities / accepted views at 512 cap | 11 / 0 | 512 / 159,620 |
+| Min/max visible players in settled views | 1 / 1 | 256 / 256 |
+| Settled views containing all 256 players | 0 / 2,048 | 2,048 / 2,048 |
+| Max settled view age / any accepted tick gap | 5 / 21 | 5 / 31 |
+
+An accepted view always includes the client's own player. Distributed fixtures intentionally separate observers; clustered settled visibility proves all players appear in the same original-world view here, not every arbitrary moving or crowded arrangement. Tick gaps include intentional outage/recovery, not physical network RTT or per-entity freshness. Average logical downstream offered rate over 68.533 virtual seconds is approximately 9.87/51.20 Mbit/s for the fixture, not physical wire bandwidth or a system-wide bandwidth requirement.
+
+Worst distributed eight-cycle deadline tick 758, excess 35.616 ms, lag/pre/host/post 1.788/30.779/35.087/1.293 ms; host ingress/sim/index/replication 16.190/0.146/14.760/3.986 ms; 256 deliveries, payload 18,688 bytes, no deferrals. Worst dense tick 509, excess 222.211 ms, lag/pre/host/post 3.152/24.950/210.633/16.807 ms; host ingress/sim/index/replication 43.415/1.153/25.262/140.704 ms; relevance/staging/selection/frame/enqueue/residual 7.372/102.201/17.466/1.604/8.565/3.494 ms; 256 deliveries, payload 18,688 bytes, no deferrals. Different phases also spiked in short runs. These are elapsed shared-host attributions, not proof of CPU causality. Do not claim stable 30 Hz or optimize blindly; dense P99 exceeds 25 ms and 46 long-run deadlines missed.
+
+RSS sampled 70/71 times, no unavailable samples. Distributed first closed window 2,168–9,492 KiB, last closed 9,296–9,676, final window 9,356–9,992. Dense first closed 1,696–162,824, last closed 80,012–164,276, final single sample 156,512. Max dense ~160.4 MiB (entire combined in-process fixture including synthetic clients); not server-only or full stack. No 32-GiB machine, 16-GiB stretch, 72-hour, real transport, 512/1,000 or production acceptance. The independent 512-entity view cap becomes a specific future close-crowd interaction/freshness gate above this stage.
+
+Regression coverage: direct World 128/256 full admission and immutable count including suspended sessions; failed join preserves ID allocation; Host active/suspended/reserved accounting, invalid resume/restore and failed readmission preserve records, scoped expiry, larger v1 checkpoint explicit/manual/latest/CLI restore and legacy rejection; resource config/SDK max and authoritative admission; independent budget ceilings. Native CI adds two unpaced 256/10,000 smoke cases per OS; exact-head results pending.
+
+Separate sequential unpaced 514-tick process CPU measurements (Bash `time`, user+system; same release binary, same 10,000 entities and two-cycle workload, proportional caps at 256, not identical budget). One run per size/layout; all four deterministic reports matched their prior references. Ratios normalize combined host+synthetic-client process work, including setup; not isolated server-thread CPU or marginal cost. No speedup claim.
+
+| Layout / players | User+system CPU s | CPU ms/tick | CPU µs/player/tick | CPU µs/entity/tick |
+|---|---:|---:|---:|---:|
+| Distributed / 128 | 0.391 | 0.761 | 5.94 | 0.076 |
+| Distributed / 256 | 0.563 | 1.095 | 4.28 | 0.110 |
+| Clustered / 128 | 2.187 | 4.255 | 33.24 | 0.425 |
+| Clustered / 256 | 5.291 | 10.294 | 40.21 | 1.029 |
+
+Combined sampled peak RSS normalized by 256 players is ~39/642 KiB/player, or ~1.0/16.4 KiB/entity at 10,000 entities (ratios, not per-player/entity allocation). Dense CPU grows faster than player count in this observation, so retain identical 256 workload/visibility and separately profile CPU versus scheduler/allocator contention before optimization. Shared-host elapsed misses are not explained by the CPU averages alone.
+
+Fresh final Linux verification: 362 Rust tests, 215 strict Node tests against rebuilt native binaries and fixture examples, zero failures or skips; fmt, warning-denied Clippy, all-target check and release workspace/fixture builds passed. Exact-head Linux/Windows CI remains required.
+
 ## CI diagnosis and acceptance
 
 On 2026-12-01, exact head `6cd2e5540616fca890bd692adeee7c38f7ee000d` (push 46542444540 / PR 46542453716) reached actual runner steps on both platforms. Both independent Node fixture jobs passed. The Linux and Windows native jobs reached the warning-denied Clippy step after their workspace tests and failed on the same `clippy::assertions_on_constants` diagnostic (Rust stable 1.100.1, `crates/flare-server/src/soak.rs:904`). Replace the runtime constant platform assertion in the existing sampler test with compile-time platform selection: Linux must start and finish the sampler; other platforms must return unsupported. No lint suppression, CI weakening or platform feature change. Recheck the new exact head and artifacts before merge.

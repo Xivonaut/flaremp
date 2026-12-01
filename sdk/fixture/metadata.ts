@@ -67,7 +67,7 @@ export function encodeFixtureConfig(config:FixtureConfig):string {
     if(typeof config.name!=="string"||config.name.length===0||config.name.length>80||config.name!==config.name.trim()||
         /[\x00-\x1f\x7f-\x9f\u2028\u2029\uD800-\uDFFF]/u.test(config.name)||new TextEncoder().encode(config.name).byteLength>80)
         throw new RangeError("fixture name rejected");
-    if(!Number.isInteger(config.maxPlayers)||config.maxPlayers<1||config.maxPlayers>128) throw new RangeError("fixture players rejected");
+    if(!Number.isInteger(config.maxPlayers)||config.maxPlayers<1||config.maxPlayers>256) throw new RangeError("fixture players rejected");
     checkBudget(config.budget,MAX_TOTAL);
     const grants=selection.map(s=>`grant.${s.id}=${permissionList(s.grants).join(",")}`);
     const pins=selection.map(s=>`pin.${s.id}=${s.version}`);
