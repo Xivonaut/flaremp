@@ -162,6 +162,12 @@ Exercise negotiated owned movement, complete pose/lease triplet delivery, genera
 cargo run --locked --release -p flare-sim --example owned_impairment_profile -- 128 10000 120 1024
 ```
 
+Add `--recovery` after the delta byte budget for synchronized original client cache loss, resync, a trusted three-tick suspension/rebind, new ownership generation and exact old-queue fencing:
+
+```sh
+cargo run --locked --release -p flare-sim --example owned_impairment_profile -- 128 10000 120 1024 --recovery
+```
+
 This is an original local fixture; output distinguishes logical offered/received bytes and virtual accepted-view latency from elapsed server tick work. It does not open a network endpoint.
 
 Adaptive replication preserves confirmed and already advertised state, prioritizes the controlling entity, checks mandatory removals first, and schedules eligible changes by age and distance. The local host remains eager by default until the adaptive mode consistently meets the tick-budget target. See [performance evidence](docs/performance.md).

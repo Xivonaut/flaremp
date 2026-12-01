@@ -233,6 +233,8 @@ jobs:
         run: cargo +stable run --locked --release -p flare-sim --example owned_impairment_profile -- 2 100 60 128
       - name: Full-capacity owned pose virtual impairment
         run: cargo +stable run --locked --release -p flare-sim --example owned_impairment_profile -- 128 10000 120 1024
+      - name: Full-capacity owned pose virtual recovery
+        run: cargo +stable run --locked --release -p flare-sim --example owned_impairment_profile -- 128 10000 120 1024 --recovery
       - name: Prediction, render smoothing and interpolation smoke test
         run: cargo +stable run --locked --release -p flare-sim --example prediction_profile -- 2 100 128
       - name: Fixed-delay interpolation reference smoke test

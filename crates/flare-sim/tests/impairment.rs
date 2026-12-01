@@ -3,6 +3,224 @@ use flare_sim::impairment::{run, run_prediction, run_prediction_with_clock, Scen
 use flare_sync::ReplicationPolicy;
 
 #[test]
+fn owned_virtual_recovery_converges_after_cache_loss_and_endpoint_replacement() {
+    use flare_sim::impairment::run_owned_recovery;
+    for clustered in [false, true] {
+        let scenario = Scenario {
+            players: 8,
+            entities: 100,
+            movement_ticks: 120,
+            settle_ticks: 60,
+            clustered,
+            policy: Some(ReplicationPolicy::new(128).unwrap()),
+        };
+        let report = run_owned_recovery(scenario);
+        assert_eq!(report, run_owned_recovery(scenario));
+        assert_eq!(
+            (
+                report.baseline_resets,
+                report.baseline_recovered,
+                report.resumed_clients,
+                report.reconnect_ready,
+                report.converged_clients,
+                report.expired_clients
+            ),
+            (8, 8, 8, 8, 8, 8)
+        );
+        assert!(
+            report.missing_baseline > 0
+                && report.resync_requests > 0
+                && report.stale_epoch_records_fenced > 0
+        );
+        assert!(report.max_baseline_recovery_ticks < 60 && report.max_reconnect_ticks < 60);
+        assert!(report.upstream.lost > 0 && report.downstream.lost > 0 && report.stale > 0);
+        assert_eq!(
+            report.upstream.overflow + report.downstream.overflow + report.host_backpressure,
+            0
+        );
+        assert_eq!(
+            report.downstream.offered_bytes,
+            report.snapshot_bytes
+                + report.lease_bytes
+                + report.pose_bytes
+                + 12 * report.downstream.offered
+        );
+        for link in [report.upstream, report.downstream] {
+            assert_eq!(
+                link.offered + link.duplicated,
+                link.lost + link.delivered + link.overflow + link.fenced + link.pending as u64
+            );
+            assert_eq!(
+                link.offered_bytes + link.duplicated_bytes,
+                link.lost_bytes
+                    + link.delivered_bytes
+                    + link.overflow_bytes
+                    + link.fenced_bytes
+                    + link.pending_bytes as u64
+            );
+        }
+    }
+}
+
+#[test]
+fn owned_pose_resync_recovers_discarded_client_baseline_without_replaying_old_pose() {
+    use flare_client::{OwnedCorrection, OwnedPredictionError, OwnedPredictor};
+    use flare_core::{AccountId, CharacterId, ConnectionId, EntityKind, Input, Vec3};
+    use flare_protocol::{
+        decode_lease_pose_view, decode_lease_view, decode_snapshot, encode_client,
+        encode_owned_input,
+        negotiation::{encode_offer, Offer, CAP_LEASE_POSE, CAP_LEASE_VIEW, CAP_OWNED_INPUT},
+        record::{encode_record, RecordDecoder, RecordKind},
+        ClientMessage, LeasePoseView, LeaseView,
+    };
+    use flare_server::{
+        framed::{FramedLocalClient, SubmitState},
+        Host,
+    };
+    use flare_sync::{ApplyStatus, ClientView, Snapshot};
+
+    fn receive(client: &FramedLocalClient) -> (Snapshot, LeaseView, LeasePoseView) {
+        let delivery = client.try_receive_lease_delivery().unwrap();
+        let decode = |kind, bytes: &[u8]| {
+            RecordDecoder::new(kind)
+                .push(bytes)
+                .unwrap()
+                .payload
+                .unwrap()
+        };
+        (
+            decode_snapshot(&decode(RecordKind::Server, &delivery.snapshot)).unwrap(),
+            decode_lease_view(&decode(RecordKind::LeaseView, &delivery.lease_view)).unwrap(),
+            decode_lease_pose_view(&decode(
+                RecordKind::LeasePoseView,
+                &delivery.lease_pose.unwrap(),
+            ))
+            .unwrap(),
+        )
+    }
+    fn control(client: &mut FramedLocalClient, command: ClientMessage) {
+        let bytes = encode_record(RecordKind::Client, &encode_client(command).unwrap()).unwrap();
+        let progress = client.push_client_bytes(&bytes).unwrap();
+        assert_eq!(
+            (progress.state, progress.consumed),
+            (SubmitState::Submitted, bytes.len())
+        );
+    }
+    fn input(seq: u64) -> Input {
+        Input {
+            sequence: seq,
+            x: 1.0,
+            y: 0.0,
+        }
+    }
+    let mut host = Host::with_replication_policy(ReplicationPolicy::new(62).unwrap());
+    let offer = Offer {
+        required: flare_protocol::negotiation::CORE_CAPABILITIES
+            | CAP_OWNED_INPUT
+            | CAP_LEASE_VIEW
+            | CAP_LEASE_POSE,
+        ..Offer::default()
+    };
+    let (mut client, _) = host
+        .admit_framed_fixture(
+            &encode_offer(offer).unwrap(),
+            AccountId(1),
+            ConnectionId(1),
+            CharacterId(1),
+            0,
+            Vec3::default(),
+        )
+        .unwrap();
+    let entity = host
+        .spawn_fixture_dynamic(EntityKind::Npc, 0, Vec3::default())
+        .unwrap();
+    host.assign_fixture_owner(
+        entity,
+        host.world().ownership(entity).unwrap().generation,
+        client.session(),
+        20,
+    )
+    .unwrap();
+    let mut view = ClientView::default();
+    let mut predictor = OwnedPredictor::new(entity);
+    host.tick_once().unwrap();
+    let (first, leases, poses) = receive(&client);
+    assert!(view.apply(&first));
+    assert_eq!(
+        predictor.observe(&view, &leases, &poses),
+        Ok(OwnedCorrection::Initialized)
+    );
+    control(&mut client, ClientMessage::Acknowledge(first.tick));
+    let (command, _) = predictor.predict(&view, 1, input(1)).unwrap();
+    let bytes = encode_record(
+        RecordKind::ClientWithOwnership,
+        &encode_owned_input(command).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        client.push_client_bytes(&bytes).unwrap().state,
+        SubmitState::Submitted
+    );
+
+    host.tick_once().unwrap();
+    let (delta, stale_leases, stale_poses) = receive(&client);
+    assert_eq!(delta.baseline, Some(first.tick));
+    assert_eq!(stale_leases.entries[0].last_applied_input, 1);
+    // Explicit loss of the local baseline cache; same endpoint and pending
+    // prediction history remain. Do not apply a sidecar to an unaccepted snapshot.
+    view = ClientView::default();
+    assert_eq!(view.apply_status(&delta), ApplyStatus::MissingBaseline);
+    assert_eq!(predictor.position(&view), None);
+    assert_eq!(predictor.pending_count(), 1);
+    assert_eq!(
+        predictor.predict(&view, 2, input(2)),
+        Err(OwnedPredictionError::Inactive)
+    );
+    control(&mut client, ClientMessage::Resync);
+
+    host.tick_once().unwrap();
+    let (full, leases, poses) = receive(&client);
+    assert_eq!(full.baseline, None);
+    assert!(view.apply(&full));
+    assert!(
+        matches!(predictor.observe(&view,&leases,&poses),Ok(OwnedCorrection::Reconciled(c)) if c.discarded==1 && c.replayed==0)
+    );
+    assert_eq!(
+        predictor.position(&view),
+        Some(host.world().entities()[&entity].position)
+    );
+    assert_eq!(predictor.pending_count(), 0);
+    assert_eq!(view.apply_status(&delta), ApplyStatus::Stale);
+    assert_eq!(
+        predictor.observe(&view, &stale_leases, &stale_poses),
+        Err(OwnedPredictionError::TickMismatch)
+    );
+    control(&mut client, ClientMessage::Acknowledge(full.tick));
+
+    let (command, _) = predictor.predict(&view, 3, input(2)).unwrap();
+    let bytes = encode_record(
+        RecordKind::ClientWithOwnership,
+        &encode_owned_input(command).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        client.push_client_bytes(&bytes).unwrap().state,
+        SubmitState::Submitted
+    );
+    host.tick_once().unwrap();
+    let (next, leases, poses) = receive(&client);
+    assert!(view.apply(&next));
+    assert!(
+        matches!(predictor.observe(&view,&leases,&poses),Ok(OwnedCorrection::Reconciled(c)) if c.discarded==1 && c.replayed==0)
+    );
+    assert_eq!(
+        predictor.position(&view),
+        Some(host.world().entities()[&entity].position)
+    );
+    assert_eq!(predictor.position(&view).unwrap().x, 0.4);
+}
+
+#[test]
 fn owned_triplets_converge_deterministically_under_virtual_loss_and_renewal() {
     use flare_sim::impairment::run_owned;
     for clustered in [false, true] {
