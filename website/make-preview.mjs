@@ -46,7 +46,7 @@ export function makePreview({html,css,script,snapshot,showcaseScript=read('showc
   result=replaceOnce(result,originalTitle,'<title>FLAREMP — Private offline preview</title>');
   const note='<p class="offline-preview-note">Private offline preview · saved evidence only. No live services, downloads or game integration.</p>';
   if(result.includes('class="showcase-update"')){
-    result=replaceOnce(result,'<p id="showcase-status" aria-live="polite">Private development · release not available.</p>','<p id="showcase-status" aria-live="polite">Private development · release not available.</p>'+note);
+    result=replaceOnce(result,'<p id="showcase-status" aria-live="polite">Public development · release not available.</p>','<p id="showcase-status" aria-live="polite">Public development · release not available.</p>'+note);
     result=result.replaceAll('href="./development.html#progress"','href="#progress"').replaceAll('>Development details<','>Development status<').replaceAll('>Engineering and roadmap archive<','>Development status<').replaceAll('>Explore the development details<','>Development status<');
   }else{
     result=replaceOnce(result,'<section class="build-brief" aria-labelledby="build-brief-title">','<section class="build-brief" aria-labelledby="build-brief-title">\n'+note);

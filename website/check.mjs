@@ -152,7 +152,9 @@ test('showcase keeps the five interactive chapters but separates the detailed ro
   for(const link of showcaseHtml.matchAll(/href="#([^"]+)"/g))assert.ok(ids.includes(link[1]),link[1]);
   for(const hidden of ['status','build-brief-readout','release-evidence','tick-journey','version-demo','job-concept','soak-concept','language-map-title'])assert.ok(!ids.includes(hidden),hidden);
   assert.match(showcaseHtml,/href="\.\/development\.html#progress"/);assert.match(html,/href="\.\/index\.html">Return to the FLAREMP experience/);assert.match(showcaseHtml,/Downloads unavailable/);assert.match(showcaseHtml,/Server browser planned/);
-  const local=simulate({showcase:true});await flush();assert.match(local.ids['#showcase-status'].textContent,/foundation verified · status observed 2026-12-01 · release not available/);assert.equal(local.ids['#build-brief-readout'].children.length,0);assert.equal(local.ids['#release-evidence'].children.length,0);
+  assert.match(showcaseHtml, /href="https:\/\/github\.com\/Xivonaut\/flaremp">Public source on GitHub/);
+  assert.match(showcaseHtml, /Public development · release not available/);
+  const local=simulate({showcase:true});await flush();assert.match(local.ids['#showcase-status'].textContent,/^Public development · foundation verified · status observed 2026-12-01 · release not available/);assert.equal(local.ids['#build-brief-readout'].children.length,0);assert.equal(local.ids['#release-evidence'].children.length,0);
   const failed=simulate({showcase:true,failure:true});await flush();assert.equal(failed.ids['#showcase-status'].textContent,undefined);
   assert.match(technologyCss,/\.js:not\(\.pause-motion\) \.showcase \.atlas-target>\.viz/);assert.match(technologyCss,/animation-timeline:view\(block\);animation-range:entry 0% cover 35%/);
 });

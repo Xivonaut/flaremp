@@ -1329,3 +1329,23 @@ Local validation includes JavaScript syntax, JSON parsing and the full
 184-test web suite with both standalone preview builds. This typography
 increment has source and automated DOM checks; visual browser review
 was not repeated. No video, image or logo bytes changed.
+
+## Public development visibility · 2026-12-01, 21:30 CET
+
+GitHub repository metadata was observed with `visibility=public`, default
+branch `main` and source URL `https://github.com/Xivonaut/flaremp`.
+The current showcase status and archive fallback now say public development.
+The footer links to the public source. Source visibility conveys no license,
+download availability, SDK readiness or completed production acceptance.
+The saved historical core and review records retain their original wording.
+Private standalone previews remain private, noindex review artifacts.
+
+Core PR #14 remains unmerged at `8ef4fe2`; its pinned roadmap and successful
+exact-revision PR workflow 46653206272 match the saved status. No core milestone
+or measurement was changed. Motion modules, images, films and logo are untouched.
+
+Local validation includes JavaScript syntax, all 192 website tests and five
+deployment integration tests. The public-copy and repository-link regression is
+covered by the existing showcase test, including unavailable release wording.
+Both offline previews build with the updated static status. No new visual
+browser review was performed for this copy/link change.

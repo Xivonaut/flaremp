@@ -20,5 +20,5 @@ function showcaseStatusText(data){
     Date.parse(observation.observedAt) >= Date.parse(data.updated) ? observation.observedAt : data.updated;
   const observed=new Date(observedAt).toISOString().slice(0,10);
   const foundation=observedFoundationGate(data)&&data.milestones.some(x=>x.id==='M01'&&x.status==='verified');
-  return 'Private development · '+(foundation?'foundation verified · ':'')+'status observed '+observed+' · release not available.';
+  return 'Public development · '+(foundation?'foundation verified · ':'')+'status observed '+observed+' · release not available.';
 }
