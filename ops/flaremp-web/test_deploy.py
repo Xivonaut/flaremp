@@ -1,0 +1,133 @@
+"""Exercise real Git fetch, Node checks, HTTP serving and rollback in temporary dirs."""
+import functools
+import http.server
+import importlib.util
+import io
+import json
+from pathlib import Path
+import subprocess
+import tarfile
+import tempfile
+import threading
+import unittest
+
+SPEC = importlib.util.spec_from_file_location('deployment', Path(__file__).with_name('deploy.py'))
+deployment = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(deployment)
+
+
+class DeploymentTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.source = self.base / 'source'
+        self.source.mkdir()
+        self.git('init', '-b', 'main')
+        self.git('config', 'user.name', 'Deployment verification')
+        self.git('config', 'user.email', 'deployment@example.invalid')
+        site = self.source / 'website'
+        site.mkdir()
+        for name in deployment.REQUIRED:
+            (site / name).write_text('{}' if name.endswith('.json') else '// fixture')
+        (site / 'index.html').write_text('<!doctype html><title>Fixture</title>')
+        (site / 'check.mjs').write_text("import test from 'node:test'; test('valid',()=>{});\n")
+        (site / 'README.md').write_text('must not be published')
+        self.commit()
+        self.root = self.base / 'public'
+        self.root.mkdir()
+        root = self.root
+
+        class Handler(http.server.SimpleHTTPRequestHandler):
+            fail = False
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, directory=str(root / 'current'), **kwargs)
+
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                if type(self).fail:
+                    self.send_error(503)
+                    return
+                super().do_GET()
+
+        self.handler = Handler
+        self.http = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.thread = threading.Thread(target=self.http.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.http.server_close)
+        self.addCleanup(self.http.shutdown)
+        self.config = {'root': str(self.root), 'state': str(self.base / 'state'),
+                       'remote': str(self.source), 'branch': 'main', 'node': 'node',
+                       'health_url': f'http://127.0.0.1:{self.http.server_port}'}
+
+    def git(self, *args):
+        return subprocess.check_output(['git', *args], cwd=self.source,
+                                       stderr=subprocess.DEVNULL, text=True).strip()
+
+    def commit(self):
+        self.git('add', '.')
+        self.git('commit', '-m', 'fixture change')
+        return self.git('rev-parse', 'HEAD')
+
+    def test_checked_atomic_update_failure_recovery_and_rollback(self):
+        first = self.git('rev-parse', 'HEAD')
+        deployment.deploy(self.config)
+        active = (self.root / 'current').resolve()
+        self.assertEqual(json.loads((active / 'release.json').read_text())['commit'], first)
+        self.assertFalse((active / 'README.md').exists())
+        self.assertFalse((active / 'check.mjs').exists())
+
+        # Core-only commits do not publish or rerun a website release.
+        (self.source / 'core.txt').write_text('separate core work')
+        self.commit()
+        deployment.deploy(self.config)
+        self.assertEqual((self.root / 'current').resolve(), active)
+
+        # A failing repository test leaves the previously served release intact.
+        check = self.source / 'website' / 'check.mjs'
+        check.write_text("throw new Error('intentional test failure');\n")
+        self.commit()
+        with self.assertRaises(RuntimeError):
+            deployment.deploy(self.config)
+        self.assertEqual((self.root / 'current').resolve(), active)
+
+        check.write_text("import test from 'node:test'; test('new valid',()=>{});\n")
+        self.commit()
+        deployment.deploy(self.config)
+        second = (self.root / 'current').resolve()
+        self.assertNotEqual(second, active)
+
+        # A post-switch HTTP failure automatically restores the old release.
+        (self.source / 'website' / 'site.css').write_text('body { color: red; }')
+        self.commit()
+        self.handler.fail = True
+        with self.assertRaises(Exception):
+            deployment.deploy(self.config)
+        self.assertEqual((self.root / 'current').resolve(), second)
+        self.handler.fail = False
+
+        deployment.deploy(self.config, rollback=True)
+        self.assertEqual((self.root / 'current').resolve(), active)
+        deployment.deploy(self.config)
+        self.assertEqual((self.root / 'current').resolve(), active)
+        deployment.deploy(self.config, resume=True)
+        self.assertNotEqual((self.root / 'current').resolve(), active)
+
+    def test_archive_rejects_links_and_path_traversal(self):
+        for name, kind in (('../outside', tarfile.REGTYPE), ('linked', tarfile.SYMTYPE)):
+            with self.subTest(name=name):
+                archive = self.base / 'hostile.tar'
+                with tarfile.open(archive, 'w') as tar:
+                    item = tarfile.TarInfo(name)
+                    item.type = kind
+                    item.linkname = '/etc/passwd' if kind == tarfile.SYMTYPE else ''
+                    tar.addfile(item, io.BytesIO())
+                with self.assertRaises(RuntimeError):
+                    deployment.extract_website(archive, self.base / 'extract')
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,12 @@
+[Unit]
+Description=Watch main for FLAREMP website changes
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=60s
+RandomizedDelaySec=5s
+AccuracySec=5s
+Unit=flaremp-web-deploy.service
+
+[Install]
+WantedBy=timers.target
