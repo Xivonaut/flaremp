@@ -1,5 +1,13 @@
 {
-  "updated": "2026-12-01T08:28:00Z",
+  "updated": "2026-12-01T08:37:38Z",
+  "webBranchCheck": {
+    "observedAt": "2026-12-01T08:37:38Z",
+    "sourceCommit": "6d6a42780240805b258387ca49e027715870efa6",
+    "workflow": "Rust foundation",
+    "runId": "46607606838",
+    "conclusion": "success",
+    "scope": "Foundation workflow on the previous web revision. Visual QA is recorded separately in the website README."
+  },
   "source": "foundation/owned-sync-bounded-soak · ROADMAP.md · merged foundation via PR #1 and finite submilestones via PRs #4–#9",
   "localTests": 354,
   "localTestsContext": "fresh local Linux build",
