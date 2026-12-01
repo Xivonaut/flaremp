@@ -4,9 +4,11 @@
 
 The public FLAREMP experience now has six chapters: Signal hero, Community,
 Creator blueprint, one five-topic feature stage, Development access and FAQ.
-`index.html` loads only `showcase.css`, `status-summary.js` and `showcase.js`.
-Every example changes registered geometry or actual visible module/member
-content, including while paused. `development.html` keeps the detailed archive,
+`index.html` loads `showcase.css`, the Astra-authored `scene-motion.css` /
+`scene-motion.js`, `status-summary.js` and `showcase.js`. Feature selections
+replay finite photographic camera/exposure sequences made only from the four
+accepted original city images. The rejected SVG markers, diagrams and readout
+slabs have been removed. Pause and reduced motion retain each final crop. `development.html` keeps the detailed archive,
 its existing styles and `site.js`, with the same small `status-summary.js`
 dependency. The shared summary derives its foundation/date statement from the
 unchanged saved `status.json` rules. No feature interaction contacts a game,
@@ -27,7 +29,7 @@ not change the core or grant public client/server/SDK access.
 Local validation: `node --test website/check.mjs`. Private standalone reviews:
 `node website/make-preview.mjs /path/to/new.html`, adding `--development` for the
 archive. Both variants embed the exact saved status, matching stills, original
-art and their own scripts/styles. Public alternate SVG states keep working
+art and their own scripts/styles. Public alternate photographic states keep working
 without network requests. Do not commit or publish these private previews.
 
 The following sections are chronological historical records. Statements about

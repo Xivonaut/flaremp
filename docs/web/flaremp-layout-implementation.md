@@ -1,5 +1,10 @@
 # FLAREMP public layout implementation · 2026-12-01
 
+**Historical implementation record.** The diagram/marker treatment described
+below was rejected and is superseded by `flaremp-scene-motion-direction.md`
+and `flaremp-scene-motion-integration.md`. The current public feature scenes
+use only photographic motion from the four accepted images.
+
 Implemented the approved six-chapter layout against website snapshot
 `d8ac861a7545d6f533c48e53c70d3cff20670711`. The layout plan was subsequently
 recorded on main as `f40460135279e964481679cb7a1daf30882fb7e3`.

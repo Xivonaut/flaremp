@@ -1,0 +1,87 @@
+/* Each exposure is another registered print of the same photograph. */
+[data-scene-kind] {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  aspect-ratio: 1672 / 941;
+}
+
+[data-scene-kind] > .scene-motion-camera {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  transform-origin: 0 0;
+}
+
+[data-scene-kind] .scene-motion-camera img {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  margin: 0;
+  object-fit: fill;
+  object-position: center;
+  transform: none;
+  transition: none;
+}
+
+.scene-motion-exposure,
+.scene-motion-road {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.scene-motion-exposure img {
+  filter: brightness(1.19) saturate(1.09);
+}
+
+/* Soft-edged light on the two actual blocks adjoining the central crossing. */
+[data-scene-kind="mesh"] .scene-motion-exposure:first-of-type {
+  mask-image: radial-gradient(ellipse 20% 27% at 29% 56%, #000 40%, transparent 98%);
+}
+[data-scene-kind="mesh"] .scene-motion-exposure:nth-of-type(2) {
+  mask-image: radial-gradient(ellipse 20% 26% at 56% 55%, #000 38%, transparent 98%);
+}
+[data-scene-kind="streaming"] .scene-motion-exposure:first-of-type {
+  mask-image: radial-gradient(ellipse 22% 34% at 47% 54%, #000 20%, transparent 92%);
+}
+[data-scene-kind="streaming"] .scene-motion-exposure:nth-of-type(2) {
+  mask-image: radial-gradient(ellipse 20% 30% at 21% 36%, #000 24%, transparent 95%);
+}
+[data-scene-kind="world"] .scene-motion-exposure:first-of-type {
+  mask-image: radial-gradient(ellipse 18% 44% at 16% 65%, #000 43%, transparent 98%);
+}
+[data-scene-kind="world"] .scene-motion-exposure:nth-of-type(2) {
+  mask-image: radial-gradient(ellipse 16% 37% at 88% 62%, #000 42%, transparent 98%);
+}
+[data-scene-kind="sync"] .scene-motion-exposure:first-of-type {
+  mask-image: radial-gradient(ellipse 14% 42% at 24% 58%, #000 30%, transparent 99%);
+}
+[data-scene-kind="sync"] .scene-motion-exposure:nth-of-type(2) {
+  mask-image: radial-gradient(ellipse 24% 16% at 65% 48%, #000 34%, transparent 98%);
+}
+/* Screen illumination stays inside the photographed monitor bezels. */
+[data-scene-kind="sdk"] .scene-motion-exposure:first-of-type {
+  clip-path: polygon(17.6% 18.5%,57.7% 15.9%,57.7% 58.9%,18% 59.4%);
+  mask-image: radial-gradient(ellipse 29% 37% at 40% 40%, #000 31%, transparent 99%);
+}
+[data-scene-kind="sdk"] .scene-motion-exposure:nth-of-type(2) {
+  clip-path: polygon(60.7% 16.8%,97.6% 11.6%,94.1% 58.3%,61.3% 60%);
+  mask-image: radial-gradient(ellipse 25% 35% at 77% 37%, #000 35%, transparent 99%);
+}
+
+/* Pass a little extra exposure over the asphalt already present in the aerial. */
+.scene-motion-road {
+  mask-image: linear-gradient(to bottom, transparent 61.5%, #000 64%, #000 65%, transparent 68%);
+}
+.scene-motion-road img {
+  filter: brightness(1.35) saturate(1.08);
+  mask-image: linear-gradient(90deg, transparent, #000 48%, transparent);
+  mask-size: 15% 100%;
+  mask-position: 0% 50%;
+  mask-repeat: no-repeat;
+}

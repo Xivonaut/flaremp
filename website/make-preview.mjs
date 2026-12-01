@@ -3,7 +3,7 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
-const styles=['site.css','evidence.css','technology.css','archive.css','showcase.css'];
+const styles=['site.css','evidence.css','technology.css','archive.css','showcase.css','scene-motion.css'];
 
 function replaceOnce(source,needle,replacement){
   const first=source.indexOf(needle);
@@ -13,13 +13,15 @@ function replaceOnce(source,needle,replacement){
 
 // Bundle only the tracked, original presentation and saved development snapshot.
 // Reject raw-text closing tags; JSON is inert and escaped for the HTML parser.
-export function makePreview({html,css,script,snapshot,showcaseScript=read('showcase.js'),summaryScript=read('status-summary.js')}){
+export function makePreview({html,css,script,snapshot,showcaseScript=read('showcase.js'),summaryScript=read('status-summary.js'),sceneMotionScript=read('scene-motion.js')}){
   if(!snapshot||!Array.isArray(snapshot.milestones)||typeof snapshot.updated!=='string'||!Number.isFinite(Date.parse(snapshot.updated))||!(/^[a-f0-9]{40}$/).test(snapshot.coreCommit||''))throw Error('Invalid saved snapshot');
   if(typeof script!=='string'||/<\/script/i.test(script))throw Error('Unsafe inline script template');
   let result=html;
   const publicExperience=html.includes('src="./showcase.js"');
   let mainScript=publicExperience?showcaseScript:script;
-  for(const name of (publicExperience?['showcase.css']:['site.css','evidence.css','technology.css'])){if(!html.includes('<link rel="stylesheet" href="./'+name+'">'))throw Error('Unexpected preview template: '+name);}
+  const photographicMotion=publicExperience&&html.includes('src="./scene-motion.js"');
+  if(photographicMotion){if(typeof sceneMotionScript!=='string'||/<\/script/i.test(sceneMotionScript))throw Error('Unsafe inline script template');mainScript=sceneMotionScript+'\n'+mainScript;result=replaceOnce(result,'<script src="./scene-motion.js" defer></script>','');}
+  for(const name of (publicExperience?['showcase.css',...(photographicMotion?['scene-motion.css']:[])]:['site.css','evidence.css','technology.css'])){if(!html.includes('<link rel="stylesheet" href="./'+name+'">'))throw Error('Unexpected preview template: '+name);}
   if(typeof mainScript!=='string'||/<\/script/i.test(mainScript)||typeof summaryScript!=='string'||/<\/script/i.test(summaryScript))throw Error('Unsafe inline script template');
   for(const name of styles){const link='<link rel="stylesheet" href="./'+name+'">';if(!result.includes(link))continue;const content=css[name]??read(name);if(typeof content!=='string'||/<\/style/i.test(content))throw Error('Unsafe inline style template: '+name);result=replaceOnce(result,link,'<style>\n'+content+'\n</style>');}
   const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));

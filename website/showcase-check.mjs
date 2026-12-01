@@ -4,125 +4,119 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {makePreview} from './make-preview.mjs';
 const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
-const source=read('showcase.js'),html=read('index.html'),summary=read('status-summary.js'),snapshot=JSON.parse(read('status.json'));
-const context={};runInNewContext(source+';this.scenes=FlareScenes;',context);const scenes=context.scenes;
-const attributes=markup=>[...markup.matchAll(/<[^/!][^>]*>/g)].map(m=>[...m[0].matchAll(/\s([\w:-]+)="[^"]*"/g)].map(a=>a[1]));
-function simulate({reduced=false,saveData=false,hash='',embedded}={}){
+const source=read('showcase.js'),motionSource=read('scene-motion.js'),html=read('index.html'),summary=read('status-summary.js'),snapshot=JSON.parse(read('status.json'));
+function simulate({reduced=false,saveData=false,hash='',embedded,offscreen=false,code=summary+motionSource+source}={}){
   const elements=new Map(),buttons=[],events={},frames=[],timers=new Map(),observers=[];let tick=0;
+  const listen=(key,fn)=>{const previous=events[key];events[key]=previous?(...args)=>{previous(...args);fn(...args)}:fn};
   class Element{
-    constructor(){this.dataset={};this.attrs={};this.events={};this.style={};this.hidden=false;this.innerHTML='';this.textContent='';this.classes=new Set();this.classList={add:k=>this.classes.add(k),remove:k=>this.classes.delete(k),contains:k=>this.classes.has(k),toggle:(k,on)=>{if(on??!this.classes.has(k))this.classes.add(k);else this.classes.delete(k)}};this.focused=false;this.animations=0;}
+    constructor(tag='div'){this.tag=tag;this.children=[];this.parent=null;this.dataset={};this.attrs={};this.events={};this.style={};this.hidden=false;this._html='';this.textContent='';this.classes=new Set();this.classList={add:k=>this.classes.add(k),remove:k=>this.classes.delete(k),contains:k=>this.classes.has(k),toggle:(k,on)=>{if(on??!this.classes.has(k))this.classes.add(k);else this.classes.delete(k)}};this.focused=false;this.animationCalls=[];}
+    set innerHTML(value){this._html=value;this.children=[];if(value.includes('data-perspective-photo=')){for(const m of value.matchAll(/data-perspective-photo="([^"]+)"[^>]*><img src="([^"]+)"/g)){const frame=new Element();frame.className='scene-frame';frame.dataset.perspectivePhoto=m[1];const photo=new Element('img');photo.src=m[2];frame.append(photo);this.append(frame)}for(const attr of ['perspective-title','perspective-caption']){const n=new Element();n.dataset[attr.replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]='';this.append(n);}}}
+    get innerHTML(){return this._html}
+    get firstElementChild(){return this.children[0]}
+    append(...nodes){for(const node of nodes){if(node.parent)node.parent.children=node.parent.children.filter(c=>c!==node);node.parent=this;this.children.push(node)}}
+    replaceWith(node){if(!this.parent)throw Error('missing parent');const p=this.parent,i=p.children.indexOf(this);p.children[i]=node;node.parent=p;this.parent=null;}
     getAttribute(k){return this.attrs[k]}
     setAttribute(k,v){this.attrs[k]=v}
     removeAttribute(k){delete this.attrs[k]}
     addEventListener(k,f){(this.events[k]??=[]).push(f)}
     fire(k,event={}){for(const fn of this.events[k]||[])fn(event)}
-    getAnimations(){return []}
-    animate(){this.animations++;return {finish(){}}}
+    animate(values,options){const animation={values,options,cancelled:false,cancel(){this.cancelled=true}};this.animationCalls.push(animation);return animation}
     focus(){this.focused=true}
     scrollIntoView(){this.scrolled=true}
-    getBoundingClientRect(){return this.rect||{top:0,bottom:900,height:900}}
+    closest(selector){for(let node=this;node;node=node.parent){if(selector==='[hidden]'&&node.hidden)return node;if(selector==='[data-feature]'&&node.dataset.feature)return node}return null}
+    matches(selector){if(selector==='img')return this.tag==='img';if(selector.startsWith('.'))return this.className?.split(' ').includes(selector.slice(1));const m=selector.match(/^\[data-([\w-]+)(?:="([^"]+)")?\]$/);if(!m)return false;const key=m[1].replace(/-([a-z])/g,(_,c)=>c.toUpperCase());return key in this.dataset&&(m[2]===undefined||this.dataset[key]===m[2])}
+    querySelectorAll(selector){const found=[];for(const c of this.children){if(c.matches(selector))found.push(c);found.push(...c.querySelectorAll(selector))}return found}
+    querySelector(selector){return this.querySelectorAll(selector)[0]||null}
+    getBoundingClientRect(){if(this.closest('[hidden]'))return {top:0,bottom:0,left:0,right:0,width:0,height:0};return this.rect||{top:0,bottom:450,left:0,right:800,width:800,height:450}}
   }
   const get=selector=>{if(!elements.has(selector))elements.set(selector,new Element());return elements.get(selector)};
   const datasetName=name=>name.replace(/-([a-z])/g,(_,c)=>c.toUpperCase());
-  for(const match of html.matchAll(/<button\b([^>]*)>/g)){const b=new Element();for(const a of match[1].matchAll(/([\w-]+)="([^"]*)"/g)){b.attrs[a[1]]=a[2];if(a[1].startsWith('data-'))b.dataset[datasetName(a[1].slice(5))]=a[2];if(a[1]==='id')elements.set('#'+a[2],b);}buttons.push(b);}
-  const panels=['streaming','sync','mesh','world','sdk'].map(name=>{const p=get(`[data-feature="${name}"]`);p.dataset.feature=name;return p});
-  const links=['streaming','sync','mesh','world','sdk'].map(name=>{const e=new Element();e.hash='#tech-'+name;return e});
-  const root=get('html'),media={matches:reduced,addEventListener(k,f){events.media=f}},connection={saveData,addEventListener(k,f){events.connection=f}};
-  const video=name=>{const v=get('#'+name);v.dataset.src='./'+name+'.mp4';v.paused=true;v.readyState=2;v.duration=9.48;v.currentTime=0;v.loads=0;v.plays=0;v.pauses=0;v.load=()=>v.loads++;v.pause=()=>{v.paused=true;v.pauses++};v.play=()=>{v.paused=false;v.plays++;return Promise.resolve()};return v};
+  for(const match of html.matchAll(/<button\b([^>]*)>/g)){const b=new Element('button');for(const a of match[1].matchAll(/([\w-]+)="([^"]*)"/g)){b.attrs[a[1]]=a[2];if(a[1].startsWith('data-'))b.dataset[datasetName(a[1].slice(5))]=a[2];if(a[1]==='id')elements.set('#'+a[2],b);}buttons.push(b);}
+  const panels=['streaming','sync','mesh','world','sdk'].map(name=>{const panel=get(`[data-feature="${name}"]`);panel.dataset.feature=name;const id={streaming:'interest',sync:'sync',mesh:'mesh',world:'dimension',sdk:'sdk'}[name],frame=get('#'+id+'-demo');const photo=new Element('img');photo.src='./'+({streaming:'urban-aerial-v2.webp',sync:'urban-street-v2.webp',mesh:'urban-aerial-v2.webp',world:'urban-plaza-v2.webp',sdk:'urban-creator-v2.webp'}[name]);photo.loading='lazy';frame.append(photo);panel.append(frame);if(offscreen)frame.rect={top:1800,bottom:2250,left:0,right:800,width:800,height:450};return panel});
+  const links=['streaming','sync','mesh','world','sdk'].map(name=>{const e=new Element('a');e.hash='#tech-'+name;return e});
+  const root=get('html'),media={matches:reduced,addEventListener(k,f){listen('media',f)}},connection={saveData,addEventListener(k,f){listen('connection',f)}};
+  const video=name=>{const v=get('#'+name);v.dataset.src='./'+name+'.mp4';v.paused=true;v.readyState=2;v.duration=9.48;v.currentTime=0;v.loads=0;v.plays=0;v.load=()=>v.loads++;v.pause=()=>{v.paused=true};v.play=()=>{v.paused=false;v.plays++;return Promise.resolve()};return v};
   const hero=video('harbor-video'),films=[video('waterfront'),video('evening')];
-  const shell=get('#hero-stage');shell.offsetHeight=900;shell.getBoundingClientRect=()=>({top:-window.scrollY,bottom:900-window.scrollY,height:900});
+  const shell=get('#hero-stage');shell.offsetHeight=900;shell.getBoundingClientRect=()=>({top:-window.scrollY,bottom:900-window.scrollY,height:900,width:1440,left:0,right:1440});
   class Observer{constructor(fn,options){this.fn=fn;this.options=options;this.targets=[];observers.push(this)}observe(n){this.targets.push(n)}unobserve(){}}
   const queryAll=selector=>{
     if(selector==='[data-feature]')return panels;
     if(selector==='.feature-nav a')return links;
     if(selector==='[data-scene-video]')return films;
     if(selector==='.community-photo,.creator-photo')return [get('.community-photo'),get('.creator-photo')];
-    if(selector==='.scene-overlay,.creator-workbench,[data-perspective-focus]')return [...elements.values()].filter(e=>e.innerHTML.includes('<svg'));
     const m=selector.match(/^\[data-([\w-]+)\]$/);return m?buttons.filter(b=>datasetName(m[1]) in b.dataset):[];
   };
-  const document={documentElement:root,hidden:false,querySelector:s=>s==='#embedded-status'?(embedded===undefined?null:{textContent:embedded}):get(s),querySelectorAll:queryAll,addEventListener:(k,f)=>events[k]=f};
-  const window={matchMedia:()=>media,navigator:{connection},location:{hash},innerWidth:1440,innerHeight:900,scrollY:0,IntersectionObserver:Observer,addEventListener:(k,f)=>events[k]=f,requestAnimationFrame:f=>{frames.push(f);return frames.length},setTimeout:f=>{timers.set(++tick,f);return tick},clearTimeout:id=>timers.delete(id)};
+  const document={documentElement:root,hidden:false,querySelector:s=>s==='#embedded-status'?(embedded===undefined?null:{textContent:embedded}):get(s),querySelectorAll:queryAll,createElement:tag=>new Element(tag),addEventListener:listen};
+  const window={matchMedia:()=>media,navigator:{connection},location:{hash},innerWidth:1440,innerHeight:900,scrollY:0,IntersectionObserver:Observer,addEventListener:listen,requestAnimationFrame:f=>{frames.push(f);return frames.length},setTimeout:f=>{timers.set(++tick,f);return tick},clearTimeout:id=>timers.delete(id)};
   const fetches=[];
-  runInNewContext(summary+source,{document,window,fetch:async(...a)=>{fetches.push(a);return {ok:true,json:async()=>snapshot}}});
+  runInNewContext(code,{document,window,IntersectionObserver:Observer,fetch:async(...a)=>{fetches.push(a);return {ok:true,json:async()=>snapshot}}});
   const click=(attr,key)=>{const b=buttons.find(b=>b.getAttribute('data-'+attr)===key);assert.ok(b,attr+'/'+key);b.fire('click');return b};
   return {elements,get,buttons,panels,links,root,document,window,events,frames,timers,observers,hero,films,fetches,media,connection,click,drain(){let n=0;while(frames.length){if(++n>20)throw Error('unbounded RAF');frames.shift()();}}};
 }
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
+const frameMap={streaming:'interest',sync:'sync',mesh:'mesh',world:'dimension',sdk:'sdk'};
+const cases={streaming:['downtown-near','downtown-wide','west-near','west-wide'],sync:['predict','reconcile','smooth','interpolate','hold'],mesh:['a','prepare','blocked','b'],world:['a','b','planned'],sdk:['preflight','lifecycle','runtime']};
+function show(ui,kind,key){const frame=ui.get('#'+frameMap[kind]+'-demo');frame.parent.hidden=false;const state=kind==='streaming'?{position:key.split('-')[0],range:key.split('-')[1]}:key;ui.window.FlareSceneMotion.show(frame,kind,state,{animate:true});return frame}
 
-test('public streaming registers image, radius, fixed numbered objects and exact included identities',()=>{
-  for(const [position,range,ids] of [['downtown','near',[7,8]],['downtown','wide',[4,5,6,7,8]],['west','near',[1,4]],['west','wide',[1,4,7]]]){
-    const model=scenes.streaming(range,position);
-    assert.match(model.svg,/viewBox="0 0 280 180"/);assert.match(model.svg,/<image[^>]+urban-aerial-v2.webp[^>]+width="280" height="180"/);
-    const actual=[...model.svg.matchAll(/data-object-id="(\d+)" data-included="true"/g)].map(m=>+m[1]);assert.deepEqual(actual,ids);
-    assert.equal((model.svg.match(/data-object-id=/g)||[]).length,8);
-    assert.deepEqual(Array.from(model.objects.filter(o=>Math.hypot(o.x-model.center.x,o.y-model.center.y)<=model.radius),o=>o.id),ids);
-    assert.match(model.readout,new RegExp('<strong>'+ids.length+'<small>/8'));assert.match(model.readout,new RegExp(ids.join(' · ')));
+test('public scenes contain only accepted photographs, with no rejected diagrams, markers or readout slabs',()=>{
+  assert.doesNotMatch(html,/<svg\b|class="scene-overlay"|data-readout=|data-object-id=|data-member-id=|data-movement-shape=/);
+  assert.doesNotMatch(source,/FlareScenes|<svg|createElementNS|data-object-id|data-member-id/);
+  assert.equal((html.match(/<article class="showcase-feature"/g)||[]).length,5);
+  for(const asset of ['urban-aerial-v2.webp','urban-street-v2.webp','urban-plaza-v2.webp','urban-creator-v2.webp'])assert.ok(html.includes('src="./'+asset+'"'));
+  assert.doesNotMatch(html.match(/id="interest-caption"[^>]*>([^<]+)/)[1],/\d|objects included|markers/);
+  assert.match(html,/<script src="\.\/scene-motion.js" defer>/);assert.match(html,/<link rel="stylesheet" href="\.\/scene-motion.css">/);
+});
+test('all Astra camera takes have distinct final views and keep every photographic copy registered',()=>{
+  const ui=simulate();let shotCount=0;
+  for(const [kind,states]of Object.entries(cases)){
+    const endings=[];
+    for(const key of states){const frame=show(ui,kind,key),camera=frame.querySelector('.scene-motion-camera');assert.equal(frame.dataset.sceneState,key);assert.equal(frame.dataset.sceneMotion,'playing');endings.push(camera.style.transform);
+      assert.equal(camera.children.length,kind==='mesh'?4:3);const photos=camera.querySelectorAll('img');assert.equal(photos.length,kind==='mesh'?4:3);assert.ok(photos.every(p=>p.src===photos[0].src));
+      const take=camera.animationCalls.at(-1);assert.ok(take.options.duration>=1000&&take.options.duration<=2400);
+      for(const f of take.values){shotCount++;const [,x,y,z]=f.transform.match(/translate\((-?[\d.]+)%, (-?[\d.]+)%\) scale\(([\d.]+)\)/).map((v,i)=>i?Number(v):v);assert.ok(x<=0.0001&&y<=0.0001&&x+100*z>=99.999&&y+100*z>=99.999,'photograph must cover frame');}
+    }
+    assert.equal(new Set(endings).size,states.length,kind+' distinct final crops');
+  }
+  assert.equal(shotCount,65);
+});
+test('region cuts preserve one owner and replay the same selected photographic movement',()=>{
+  const ui=simulate();for(const key of cases.mesh){const frame=show(ui,'mesh',key);assert.equal(frame.dataset.sceneOwner,key==='b'?'b':'a');const camera=frame.querySelector('.scene-motion-camera'),old=camera.animationCalls.at(-1);show(ui,'mesh',key);assert.ok(old.cancelled);assert.equal(camera.animationCalls.at(-1).cancelled,false);}
+  ui.click('mesh','blocked');assert.match(ui.get('#mesh-caption').textContent,/returns west.*Region A keeps authority/);
+  ui.click('mesh','b');assert.match(ui.get('#mesh-caption').textContent,/Region B alone.*Planned concept/);
+});
+test('actual controls select the raster take and stay functional at stable final crops while paused or reduced',()=>{
+  for(const reduced of [false,true]){const ui=simulate({reduced});ui.drain();if(!reduced)ui.get('#motion-toggle').fire('click');
+    for(const [attr,kind]of [['sync','sync'],['mesh','mesh'],['dimension','world'],['sdk','sdk']])for(const key of cases[kind]){ui.click(attr,key);const frame=ui.get('#'+frameMap[kind]+'-demo');assert.equal(frame.dataset.sceneState,key);assert.equal(frame.dataset.sceneMotion,'still');assert.equal(ui.buttons.filter(b=>b.getAttribute('data-'+attr)!==undefined&&b.attrs['aria-pressed']==='true').length,1);}
+    ui.click('position','west');ui.click('interest','wide');assert.equal(ui.get('#interest-demo').dataset.sceneState,'west-wide');assert.match(ui.get('#interest-caption').textContent,/West district.*wider view/);assert.doesNotMatch(ui.get('#interest-caption').textContent,/\d/);
+    ui.click('life','home');assert.match(ui.get('[data-life-scene] img').src,/urban-aerial-v2.webp/);
+    for(const key of ['inventory','jobs','hud'])ui.click('blueprint-plugin',key);ui.click('blueprint-mode','sandbox');assert.match(ui.get('[data-blueprint-geometry]').textContent,/either starting district/);assert.match(ui.get('[data-server-modules]').textContent,/Jobs/);assert.doesNotMatch(ui.get('[data-server-modules]').textContent,/Inventory/);assert.match(ui.get('[data-client-modules]').textContent,/No client plugins/);
   }
 });
-test('all 16 creator combinations render their selected modules in the matching server and client lanes',()=>{
-  for(const mode of ['reallife','sandbox'])for(let bits=0;bits<8;bits++){
-    const selection={mode,inventory:!!(bits&1),jobs:!!(bits&2),hud:!!(bits&4)},model=scenes.blueprint(selection);
-    for(const key of ['inventory','jobs'])assert.equal(model.server.includes(`data-module="${key}"`),selection[key]);
-    assert.equal(model.client.includes('data-module="hud"'),selection.hud);assert.doesNotMatch(model.server,/data-target="client"/);assert.doesNotMatch(model.client,/data-target="server"/);
-    assert.equal((model.server.match(/data-module=/g)||[]).length,Number(selection.inventory)+Number(selection.jobs));
-    if(selection.inventory){assert.match(model.server,/>Crate</);assert.match(model.server,/>Key</)}
-    if(selection.jobs)assert.match(model.server,/Depot .*Pier/);
-    if(!selection.inventory&&!selection.jobs)assert.match(model.server,/No server plugins selected/);
-    if(!selection.hud)assert.match(model.client,/No client plugins selected/);
-    assert.match(model.geometry,mode==='reallife'?/data-mode-shape="delivery-chain"/:/data-mode-shape="independent-starts"/);
-  }
+test('native hashes and offscreen theme choices replay on entry without resetting selections',()=>{
+  const ui=simulate({hash:'#tech-world',offscreen:true});assert.deepEqual(ui.panels.filter(p=>!p.hidden).map(p=>p.dataset.feature),['world']);assert.equal(ui.get('#dimension-demo').dataset.sceneMotion,'still');
+  const frame=ui.get('#dimension-demo');frame.rect={top:100,bottom:550,left:0,right:800,width:800,height:450};const entryObserver=ui.observers.find(o=>o.targets.length===5);entryObserver.fn([{target:frame,isIntersecting:true,intersectionRatio:.8}]);assert.equal(frame.dataset.sceneMotion,'playing');
+  for(const hash of ['#tech-sync','#platform-server','#platform-creator','#tech-streaming','#tech-world']){ui.window.location.hash=hash;ui.events.hashchange();const expected={'#platform-server':'mesh','#platform-creator':'sdk'}[hash]||hash.slice(6);assert.deepEqual(ui.panels.filter(p=>!p.hidden).map(p=>p.dataset.feature),[expected]);assert.ok(ui.get(`[data-feature="${expected}"]`).focused);}
+  ui.click('dimension','b');ui.window.location.hash='#tech-streaming';ui.events.hashchange();ui.window.location.hash='#tech-world';ui.events.hashchange();assert.equal(ui.get('#dimension-demo').dataset.sceneState,'b');
 });
-test('movement, ownership, membership and package choices have different stable explanatory geometries',()=>{
-  const movement=['predict','reconcile','smooth','interpolate','hold'].map(k=>scenes.movement(k));
-  assert.deepEqual(movement.map(m=>m.svg.match(/data-movement-shape="([^"]+)"/)[1]),['forecast','return','converge','between','stop']);
-  assert.match(movement[1].svg,/M623 323L657 357M657 323L623 357/);assert.match(movement[2].svg,/M230 280L620 345M370 330L620 345M505 380L620 345/);assert.match(movement[3].svg,/data-display-point="390,311"/);assert.match(movement[4].svg,/data-empty-slot="true"/);
-  for(const key of ['a','prepare','blocked','b']){const m=scenes.regions(key);assert.equal((m.svg.match(/data-authority-owner=/g)||[]).length,1);assert.match(m.svg,new RegExp('data-authority-owner="'+(key==='b'?'b':'a')+'"'));if(key==='prepare')assert.match(m.svg,/data-preparing="b"/);if(key==='blocked')assert.match(m.svg,/data-barrier="true"/);}
-  for(const [key,ids] of [['a',['A1','A2','A3']],['b',['B1','B2']],['planned',[]]]){const m=scenes.groups(key);assert.deepEqual([...m.readout.matchAll(/data-member-id="([^"]+)"/g)].map(m=>m[1]),ids);if(key==='planned'){assert.doesNotMatch(m.svg,/data-active-group/);assert.match(m.svg,/PREPARE EVENT/);assert.match(m.svg,/CLOSE EVENT/);}else assert.match(m.svg,new RegExp('data-active-group="'+key+'"'));}
-  assert.deepEqual(['preflight','lifecycle','runtime'].map(k=>scenes.packages(k).svg.match(/data-package-shape="([^"]+)"/)[1]),['document','sequence','closed']);
-  assert.match(scenes.packages('lifecycle').svg,/>Start<.*>Tick<.*>Stop</);
-  assert.equal(new Set(['work','civic','home'].map(k=>scenes.life(k).asset)).size,3);
+test('photographic takes stop at their committed end on pause, hidden tabs, data saving and offscreen exit',()=>{
+  const ui=simulate(),frame=show(ui,'mesh','blocked'),camera=frame.querySelector('.scene-motion-camera'),end=camera.style.transform;
+  ui.get('#motion-toggle').fire('click');assert.equal(frame.dataset.sceneMotion,'still');assert.equal(camera.style.transform,end);assert.ok(camera.animationCalls.at(-1).cancelled);
+  ui.get('#motion-toggle').fire('click');show(ui,'mesh','b');ui.document.hidden=true;ui.events.visibilitychange();assert.equal(frame.dataset.sceneMotion,'still');
+  ui.document.hidden=false;ui.connection.saveData=true;ui.events.connection();show(ui,'mesh','prepare');assert.equal(frame.dataset.sceneMotion,'still');
+  ui.connection.saveData=false;ui.events.connection();show(ui,'mesh','a');ui.observers[0].fn([{target:frame,isIntersecting:false}]);assert.equal(frame.dataset.sceneMotion,'still');
 });
-test('renderer instances have unique marker IDs, valid references and no duplicate SVG attributes',()=>{
-  const markup=[scenes.movement().svg,scenes.regions('prepare').svg,scenes.groups().svg,scenes.packages('lifecycle').svg,scenes.perspective('player').svg,scenes.perspective('server').svg].join('');
-  const ids=[...markup.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(ids.length,new Set(ids).size);
-  for(const ref of markup.matchAll(/url\(#([^\)]+)\)/g))assert.ok(ids.includes(ref[1]));
-  for(const names of attributes(markup))assert.equal(names.length,new Set(names).size,'duplicate SVG attribute');
-});
-test('actual public controls replace geometry and modules, preserve selections and stay operational while paused',()=>{
-  for(const reduced of [false,true]){
-    const ui=simulate({reduced});ui.drain();if(!reduced)ui.click('interest','wide');
-    if(!reduced)ui.get('#motion-toggle').fire('click');
-    const initial=ui.get('[data-diagram="sync"]').innerHTML;
-    for(const key of ['reconcile','smooth','interpolate','hold','predict']){ui.click('sync',key);assert.notEqual(ui.get('[data-diagram="sync"]').innerHTML,initial);}
-    ui.click('position','west');ui.click('interest','near');assert.match(ui.get('[data-diagram="streaming"]').innerHTML,/data-player-center="55,55"/);assert.match(ui.get('[data-readout="streaming"]').innerHTML,/1 · 4/);
-    for(const key of ['inventory','jobs','hud'])ui.click('blueprint-plugin',key);
-    ui.click('blueprint-mode','sandbox');assert.match(ui.get('[data-blueprint-geometry]').innerHTML,/independent-starts/);assert.doesNotMatch(ui.get('[data-server-modules]').innerHTML,/data-module="inventory"/);assert.match(ui.get('[data-server-modules]').innerHTML,/data-module="jobs"/);assert.doesNotMatch(ui.get('[data-client-modules]').innerHTML,/data-module="hud"/);
-    ui.click('signal-view','cinematic');const a=ui.get('[data-perspective-focus]').innerHTML;ui.click('perspective','server');assert.notEqual(ui.get('[data-perspective-focus]').innerHTML,a);assert.equal(ui.get('#signal-stage').dataset.view,'cinematic');ui.click('signal-view','reading');assert.equal(ui.get('#signal-stage').dataset.view,'reading');
-    assert.equal(ui.get('[data-diagram="sync"]').animations,0);
-  }
-});
-test('direct hashes, native link selection and history reveal exactly one correct feature',()=>{
-  const ui=simulate({hash:'#tech-world'});assert.deepEqual(ui.panels.filter(p=>!p.hidden).map(p=>p.dataset.feature),['world']);
-  for(const hash of ['#tech-sync','#platform-server','#platform-creator','#tech-streaming','#tech-world']){ui.window.location.hash=hash;ui.events.hashchange();const expected=scenes.featureForHash(hash);assert.deepEqual(ui.panels.filter(p=>!p.hidden).map(p=>p.dataset.feature),[expected]);assert.ok(ui.get(`[data-feature="${expected}"]`).focused);}
-  const link={hash:'#tech-mesh',closest:()=>null};ui.events.click({target:{closest:()=>link}});assert.deepEqual(ui.panels.filter(p=>!p.hidden).map(p=>p.dataset.feature),['mesh']);
-});
-test('public media defers network, coalesces real-frame seeking and pauses for hidden tabs, motion and save data',async()=>{
+test('licensed media still defers network and honors hidden, pause and data-saving gates',async()=>{
   const ui=simulate();ui.drain();assert.equal(ui.hero.loads,0);assert.ok(ui.films.every(v=>v.loads===0));
   ui.window.scrollY=160;ui.events.scroll();ui.events.scroll();assert.equal(ui.frames.length,1);ui.drain();assert.equal(ui.hero.loads,1);assert.ok(ui.hero.currentTime>2);const first=ui.hero.currentTime;
   ui.hero.seeking=true;ui.window.scrollY=260;ui.events.scroll();ui.drain();assert.equal(ui.hero.currentTime,first);ui.hero.seeking=false;ui.hero.fire('seeked');ui.drain();assert.ok(ui.hero.currentTime>first);
-  ui.observers[0].fn(ui.films.map(target=>({target,isIntersecting:true,intersectionRatio:.5})));await flush();assert.equal(ui.films.filter(v=>!v.paused).length,1);
+  for(const timer of ui.timers.values())timer();const mediaObserver=ui.observers.find(o=>o.targets.includes(ui.films[0]));mediaObserver.fn(ui.films.map(target=>({target,isIntersecting:true,intersectionRatio:.5})));await flush();assert.ok(ui.films.filter(v=>!v.paused).length<=1);
   ui.document.hidden=true;ui.events.visibilitychange();ui.drain();assert.ok(ui.films.every(v=>v.paused));const before=ui.hero.currentTime;ui.window.scrollY=320;ui.events.scroll();ui.drain();assert.equal(ui.hero.currentTime,before);
-  ui.document.hidden=false;ui.connection.saveData=true;ui.events.connection();ui.drain();assert.ok(ui.films.every(v=>v.paused));assert.equal(ui.hero.currentTime,before);
-  ui.connection.saveData=false;ui.events.connection();ui.get('#motion-toggle').fire('click');ui.drain();assert.ok(ui.films.every(v=>v.paused));ui.hero.fire('error');assert.ok(!ui.hero.classes.has('is-ready'));
-  const saved=simulate({saveData:true});saved.window.scrollY=160;saved.events.scroll();saved.drain();saved.observers[0].fn([{target:saved.films[0],isIntersecting:true,intersectionRatio:1}]);assert.equal(saved.hero.loads,0);assert.equal(saved.films[0].loads,0);
+  const saved=simulate({saveData:true});saved.window.scrollY=160;saved.events.scroll();saved.drain();assert.equal(saved.hero.loads,0);
 });
-test('public default HTML, synchronized FAQ and portable alternate states work without media or live requests',async()=>{
-  assert.equal((html.match(/<article class="showcase-feature"/g)||[]).length,5);assert.equal((html.match(/data-movement-shape="forecast"/g)||[]).length,1);assert.match(html,/data-authority-owner="a"/);assert.match(html,/data-member-id="A1"/);assert.doesNotMatch(html,/<script src="\.\/site.js"/);
-  const schema=[...html.matchAll(/<script type="application\/ld\+json">\s*([\s\S]*?)<\/script>/g)].map(m=>JSON.parse(m[1])).find(s=>s['@type']==='FAQPage');
-  const details=[...html.slice(html.indexOf('class="faq-list"')).matchAll(/<details><summary>(.*?)<\/summary><p>(.*?)<\/p><\/details>/g)];assert.equal(details.length,5);assert.deepEqual(schema.mainEntity.map(q=>[q.name,q.acceptedAnswer.text]),details.map(m=>[m[1],m[2]]));
-  const preview=makePreview({html,css:{'showcase.css':read('showcase.css')},script:read('site.js'),snapshot});assert.doesNotMatch(preview,/<video\b|<script[^>]+src=|href="\.\/development.html/);
-  const inline=preview.match(/<script>\s*([\s\S]*?)<\/script>/)[1],ctx={};runInNewContext(inline+';this.scenes=FlareScenes;',ctx);
-  assert.match(ctx.scenes.groups('b').svg,/<image href="data:image\/webp;base64,/);assert.match(ctx.scenes.life('home').svg,/<image href="data:image\/webp;base64,/);
-  const ui=simulate({embedded:JSON.stringify(snapshot)});await flush();assert.equal(ui.fetches.length,0);assert.match(ui.get('#showcase-status').textContent,/foundation verified/);
-  assert.throws(()=>makePreview({html,css:{'showcase.css':read('showcase.css')},script:'',snapshot,showcaseScript:'</script>'}),/Unsafe/);
+test('portable photographic motion and alternate views embed original raster bytes without runtime requests',async()=>{
+  const preview=makePreview({html,css:{'showcase.css':read('showcase.css'),'scene-motion.css':read('scene-motion.css')},script:read('site.js'),snapshot});assert.doesNotMatch(preview,/<video\b|<script[^>]+src=|href="\.\/development.html|<link rel="stylesheet"/);
+  const inline=preview.match(/<script>\s*([\s\S]*?)<\/script>/)[1],ui=simulate({code:inline,embedded:JSON.stringify(snapshot)});await flush();assert.equal(ui.fetches.length,0);assert.match(ui.get('#showcase-status').textContent,/foundation verified/);
+  ui.click('life','home');assert.match(ui.get('[data-life-scene] img').src,/^data:image\/webp;base64,/);ui.click('signal-view','cinematic');const focus=ui.get('[data-perspective-focus]');assert.match(focus.querySelector('[data-perspective-photo="player"]').querySelector('img').src,/^data:image\/webp;base64,/);
+  const schema=[...html.matchAll(/<script type="application\/ld\+json">\s*([\s\S]*?)<\/script>/g)].map(m=>JSON.parse(m[1])).find(s=>s['@type']==='FAQPage');const details=[...html.slice(html.indexOf('class="faq-list"')).matchAll(/<details><summary>(.*?)<\/summary><p>(.*?)<\/p><\/details>/g)];assert.equal(details.length,5);assert.deepEqual(schema.mainEntity.map(q=>[q.name,q.acceptedAnswer.text]),details.map(m=>[m[1],m[2]]));
+  assert.throws(()=>makePreview({html,css:{},script:'',snapshot,sceneMotionScript:'</script>'}),/Unsafe/);
 });

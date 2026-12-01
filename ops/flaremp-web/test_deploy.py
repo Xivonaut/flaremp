@@ -33,7 +33,9 @@ class DeploymentTest(unittest.TestCase):
             (site / name).write_text('{}' if name.endswith('.json') else '// fixture')
         (site / 'index.html').write_text('<!doctype html><title>Fixture</title>'
                                          '<link rel="stylesheet" href="./showcase.css">'
-                                         '<script src="./showcase.js"></script>')
+                                         '<script src="./showcase.js"></script>'
+                                         '<link rel="stylesheet" href="./scene-motion.css">'
+                                         '<script src="./scene-motion.js"></script>')
         (site / 'check.mjs').write_text("import test from 'node:test'; test('valid',()=>{});\n")
         (site / 'README.md').write_text('must not be published')
         self.commit()
@@ -124,7 +126,7 @@ class DeploymentTest(unittest.TestCase):
         active = (self.root / 'current').resolve()
         legacy = self.root / 'releases' / 'retained-legacy'
         shutil.copytree(active, legacy)
-        for name in ('showcase.js', 'showcase.css', 'status-summary.js'):
+        for name in ('showcase.js', 'showcase.css', 'status-summary.js', 'scene-motion.js', 'scene-motion.css'):
             (legacy / name).unlink()
         (legacy / 'index.html').write_text('<!doctype html><title>Legacy</title>'
                                           '<script src="./site.js"></script>')
@@ -137,10 +139,27 @@ class DeploymentTest(unittest.TestCase):
         self.assertEqual((self.root / 'current').resolve(), legacy)
         self.assertFalse((legacy / 'showcase.js').exists())
 
+    def test_rollback_to_the_previous_split_entrypoint_without_motion(self):
+        deployment.deploy(self.config)
+        active = (self.root / 'current').resolve()
+        prior = self.root / 'releases' / 'retained-public-without-motion'
+        shutil.copytree(active, prior)
+        for name in ('scene-motion.js', 'scene-motion.css'):
+            (prior / name).unlink()
+        (prior / 'index.html').write_text('<!doctype html><title>Prior</title>'
+                                         '<link rel="stylesheet" href="./showcase.css">'
+                                         '<script src="./showcase.js"></script>')
+        (prior / 'release.json').write_text(json.dumps({'commit': '1' * 40}))
+        manifest = json.loads((active / 'release.json').read_text())
+        manifest['previous'] = prior.name
+        (active / 'release.json').write_text(json.dumps(manifest))
+        deployment.deploy(self.config, rollback=True)
+        self.assertEqual((self.root / 'current').resolve(), prior)
+
     def test_new_public_scripts_are_syntax_checked_before_switch(self):
         deployment.deploy(self.config)
         active = (self.root / 'current').resolve()
-        for name in ('showcase.js', 'status-summary.js'):
+        for name in ('showcase.js', 'status-summary.js', 'scene-motion.js'):
             with self.subTest(script=name):
                 script = self.source / 'website' / name
                 script.write_text('const broken = ;')
