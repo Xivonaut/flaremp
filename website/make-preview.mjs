@@ -1,0 +1,46 @@
+import {readFileSync,writeFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
+const styles=['site.css','evidence.css','technology.css','archive.css'];
+
+function replaceOnce(source,needle,replacement){
+  const first=source.indexOf(needle);
+  if(first<0||source.indexOf(needle,first+needle.length)!==-1)throw Error('Unexpected preview template: '+needle);
+  return source.slice(0,first)+replacement+source.slice(first+needle.length);
+}
+
+// Bundle only the tracked, original presentation and saved development snapshot.
+// Reject raw-text closing tags; JSON is inert and escaped for the HTML parser.
+export function makePreview({html,css,script,snapshot}){
+  if(!snapshot||!Array.isArray(snapshot.milestones)||typeof snapshot.updated!=='string'||!Number.isFinite(Date.parse(snapshot.updated))||!(/^[a-f0-9]{40}$/).test(snapshot.coreCommit||''))throw Error('Invalid saved snapshot');
+  if(typeof script!=='string'||/<\/script/i.test(script))throw Error('Unsafe inline script template');
+  let result=html;
+  for(const name of styles){const link='<link rel="stylesheet" href="./'+name+'">';if(name==='archive.css'&&!result.includes(link))continue;const content=css[name];if(typeof content!=='string'||/<\/style/i.test(content))throw Error('Unsafe inline style template: '+name);result=replaceOnce(result,link,'<style>\n'+content+'\n</style>');}
+  const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));
+  result = replaceOnce(result, 'url("./flare-bay-harbor.webp")', 'url("data:image/webp;base64,' + harbor.toString('base64') + '")');
+  const encoded=JSON.stringify(snapshot).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026');
+  const originalTitle=result.includes('<title>FLAREMP — Development archive</title>')?'<title>FLAREMP — Development archive</title>':'<title>FLAREMP — Multiplayer, reimagined</title>';
+  result=replaceOnce(result,originalTitle,'<title>FLAREMP — Private offline preview</title>');
+  const note='<p class="offline-preview-note">Private offline preview · saved evidence only. No live services, downloads or game integration.</p>';
+  if(result.includes('class="showcase-update"')){
+    result=replaceOnce(result,'<p id="showcase-status" aria-live="polite">Private development · release not available.</p>','<p id="showcase-status" aria-live="polite">Private development · release not available.</p>'+note);
+    result=result.replaceAll('href="./development.html#progress"','href="#progress"').replaceAll('>Development details<','>Development status<').replaceAll('>Engineering and roadmap archive<','>Development status<').replaceAll('>Explore the development details<','>Development status<');
+  }else{
+    result=replaceOnce(result,'<section class="build-brief" aria-labelledby="build-brief-title">','<section class="build-brief" aria-labelledby="build-brief-title">\n'+note);
+    result=result.replaceAll('href="./index.html"','href="#page-top"').replaceAll('>Return to the FLAREMP experience<','>Back to top<').replaceAll('>Showcase<','>Back to top<');
+  }
+  result=replaceOnce(result,'<script src="./site.js" defer></script>','<script type="application/json" id="embedded-status">'+encoded+'</script>\n<script>\n'+script+'\n</script>');
+  return result;
+}
+
+if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
+  try{
+    if(![3,4].includes(process.argv.length)||!process.argv[2].endsWith('.html')||(process.argv.length===4&&process.argv[3]!=='--development'))throw Error('Usage: node make-preview.mjs /path/to/new-preview.html [--development]');
+    const output=resolve(process.argv[2]);
+    const preview=makePreview({html:read(process.argv[3]==='--development'?'development.html':'index.html'),css:Object.fromEntries(styles.map(name=>[name,read(name)])),script:read('site.js'),snapshot:JSON.parse(read('status.json'))});
+    writeFileSync(output,preview,{encoding:'utf8',flag:'wx'});
+    console.log('Private offline preview written: '+output);
+  }catch(error){console.error(error.message);process.exitCode=1;}
+}
