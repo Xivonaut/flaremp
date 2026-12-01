@@ -141,6 +141,51 @@ fn fixed_retained_timing_preserves_report_and_bounded_cycle_windows() {
 }
 
 #[test]
+fn paced_control_preserves_report_without_subphase_samples() {
+    use flare_sim::impairment::{
+        profile_fixed_retained_owned_control, profile_fixed_retained_owned_recovery,
+        OwnedRecoveryBudget,
+    };
+    let scenario = Scenario {
+        players: 2,
+        entities: 100,
+        movement_ticks: 60,
+        settle_ticks: 60,
+        clustered: true,
+        policy: Some(ReplicationPolicy::new(1024).unwrap()),
+    };
+    let budget = OwnedRecoveryBudget {
+        aggregate_bytes: 150_000,
+        keyframe_bytes: 8 * flare_sync::MAX_FULL_FRAME_BYTES,
+    };
+    let (reference, profile) = profile_fixed_retained_owned_recovery(scenario, budget, 1, true);
+    let (actual, control) = profile_fixed_retained_owned_control(scenario, budget, 1);
+    assert_eq!(actual, reference);
+    let work = profile.replica_work.unwrap();
+    assert!(
+        work.adaptive_no_baseline > 0
+            && work.adaptive_carried > 0
+            && work.carried_clone_records > 0
+    );
+    assert!(work.admitted_candidates <= work.candidate_records);
+    assert!(control.replica_work.is_none());
+    let summary = control.fixed.unwrap();
+    assert_eq!(summary.host.samples, 137);
+    assert_eq!(summary.fixture_loop.samples, 137);
+    assert!(summary.phases.iter().all(|s| s.samples == 137));
+    assert!(summary
+        .host_phases
+        .iter()
+        .chain(&summary.replication_phases)
+        .all(|s| s.samples == 0 && s.p99.is_none()));
+    assert!(control
+        .pacing
+        .unwrap()
+        .worst_deadline
+        .is_none_or(|s| s.replica_work.is_none()));
+}
+
+#[test]
 fn retained_owned_recovery_preserves_global_ticks_and_cumulative_accounting() {
     use flare_sim::impairment::{
         run_owned_budgeted_recovery, run_retained_owned_recovery, OwnedRecoveryBudget,
