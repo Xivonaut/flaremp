@@ -1857,28 +1857,52 @@ async function loadStatusSnapshot(){
 }
 // The showcase never constructs the engineering evidence directory or panels.
 // Its compact date is an observation, not a feature or release confirmation.
+function validCoreObservation(observation) {
+  return observation && /^[a-f0-9]{40}$/.test(observation.sourceCommit) &&
+    /^[a-f0-9]{40}$/.test(observation.roadmapBlob) &&
+    /^\d+$/.test(observation.runId) && Number.isFinite(Date.parse(observation.observedAt));
+}
 function renderShowcaseStatus(data){
   const target=document.querySelector('#showcase-status');if(!target)return;
   if(!/^[a-f0-9]{40}$/.test(data?.coreCommit||'')||!Array.isArray(data?.milestones)||!Number.isFinite(Date.parse(data.updated)))return;
-  const observed=new Date(data.updated).toISOString().slice(0,10);
+  const observation = data.latestCoreObservation;
+  const observedAt = validCoreObservation(observation) &&
+    Date.parse(observation.observedAt) >= Date.parse(data.updated) ? observation.observedAt : data.updated;
+  const observed=new Date(observedAt).toISOString().slice(0,10);
   const foundation=observedFoundationGate(data)&&data.milestones.some(x=>x.id==='M01'&&x.status==='verified');
   target.textContent='Private development · '+(foundation?'foundation verified · ':'')+'status observed '+observed+' · release not available.';
 }
 function appendCoreObservation(target, observation) {
-  if (!observation || !/^[a-f0-9]{40}$/.test(observation.sourceCommit) ||
-      !/^\d+$/.test(observation.runId) || !Number.isFinite(Date.parse(observation.observedAt))) return;
-  const section = el('section', undefined, 'notice');
+  if (!validCoreObservation(observation)) return;
+  const section = el('section', undefined, 'notice core-observation');
   section.append(el('h3', 'Current core observation'),
-    el('p', observation.observedAt.slice(0, 10) + ' · ' + observation.branch, 'stamp'),
-    el('p', 'Verified milestone. ' + observation.verified),
-    el('p', 'Local fixture. ' + observation.fixture),
-    el('p', 'Planned work. ' + observation.pending));
+    el('p', observation.observedAt + ' · ' + observation.branch, 'stamp'));
+  const grid = el('div', undefined, 'core-observation-grid');
+  for (const [label, detail, state] of [
+    ['Verified finite increment', observation.verified, 'verified'],
+    ['Local fixture', observation.fixture, 'fixture'],
+    ['Planned work', observation.pending, 'planned']
+  ]) {
+    const card = el('div', undefined, 'core-observation-card');
+    card.dataset.state = state;
+    card.append(el('h4', label), el('p', detail));
+    grid.append(card);
+  }
+  section.append(grid);
   const links = el('div', undefined, 'evidence');
   const roadmap = el('a', 'Roadmap at ' + observation.sourceCommit.slice(0, 7));
   roadmap.href = 'https://github.com/Xivonaut/flaremp/blob/' + observation.sourceCommit + '/ROADMAP.md';
   const ci = el('a', 'Draft PR workflow · ' + observation.conclusion);
   ci.href = 'https://github.com/Xivonaut/flaremp/actions/runs/' + observation.runId;
   links.append(roadmap, ci);
+  const merged = observation.mergedFixture;
+  if (merged && /^\d+$/.test(merged.runId) && /^[a-f0-9]{40}$/.test(observation.previousMerge)) {
+    const mergedCommit = el('a', 'Merged fixture revision');
+    mergedCommit.href = 'https://github.com/Xivonaut/flaremp/commit/' + observation.previousMerge;
+    const mergedRun = el('a', 'Merged fixture workflow · ' + merged.conclusion);
+    mergedRun.href = 'https://github.com/Xivonaut/flaremp/actions/runs/' + merged.runId;
+    links.append(mergedCommit, mergedRun);
+  }
   section.append(links);
   target.append(section);
 }

@@ -105,6 +105,28 @@
 .memory-chart strong,.memory-windows strong { color: #a9ffe7; overflow-wrap: anywhere }
 .memory-windows h5,.memory-windows p { margin: 0 }
 .memory-chart .budget-track i { transition: width .45s ease }
+.core-observation { padding: clamp(16px, 3vw, 28px); }
+.core-observation > h3 { margin: 0; color: #ffd0ad; }
+.core-observation > .stamp { overflow-wrap: anywhere; }
+.core-observation-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+.core-observation-card {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid #ffffff26;
+  border-top: 3px solid #ffc29b;
+  border-radius: 8px;
+  background: #101729;
+}
+.core-observation-card[data-state="verified"] { border-top-color: #74f9dd; }
+.core-observation-card[data-state="planned"] { border-top-color: #aab4cb; }
+.core-observation-card h4 { margin: 0 0 8px; color: #fff; font-size: 1rem; }
+.core-observation-card p { margin: 0; color: #d7dce8; overflow-wrap: anywhere; }
+.core-observation .evidence { flex-wrap: wrap; }
 .pause-motion .memory-signal i { animation: none!important }
 .pause-motion .memory-chart .budget-track i { transition: none!important }
 @media (max-width:680px) {

@@ -163,6 +163,13 @@ test('status render, evidence links and dimension toggle work on a synthetic DOM
   assert.equal(current.children[0].textContent, 'Current core observation');
   assert.ok(currentLinks[0].href.endsWith(snapshot.latestCoreObservation.sourceCommit + '/ROADMAP.md'));
   assert.ok(currentLinks[1].href.endsWith('/' + snapshot.latestCoreObservation.runId));
+  assert.ok(currentLinks[2].href.endsWith('/' + snapshot.latestCoreObservation.previousMerge));
+  assert.ok(currentLinks[3].href.endsWith('/' + snapshot.latestCoreObservation.mergedFixture.runId));
+  const cards = current.children.find(child => child.className === 'core-observation-grid').children;
+  assert.deepEqual(cards.map(card => card.dataset.state), ['verified', 'fixture', 'planned']);
+  assert.match(cards[1].children[1].textContent, /eight isolated local worlds/);
+  assert.match(cards[2].children[1].textContent, /No new single-world implementation or measurements/);
+  assert.match(archiveCss, /\.core-observation-grid\s*\{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, 15rem\), 1fr\)\)/);
   assert.ok(archiveLinks.some(x=>x.href?.endsWith(snapshot.coreCommit)));
   if(snapshot.coreCi?.runId)assert.ok(archiveLinks.some(x=>x.href?.endsWith(snapshot.coreCi.runId)));
   else if(snapshot.coreCi?.status==='not_observed')assert.ok(archiveLinks.some(x=>x.textContent==='CI: no exact-commit run observed'));
@@ -176,6 +183,19 @@ test('status render, evidence links and dimension toggle work on a synthetic DOM
   assert.equal(ids['#motion-toggle'].attrs['aria-pressed'],'true');
   ids['#motion-toggle'].events.click();
   assert.ok(!classes.has('pause-motion'));
+});
+
+test('showcase date follows the newest pinned observation; malformed or older evidence keeps the archive date', async () => {
+  const newer = {...snapshot.latestCoreObservation, observedAt: '2026-12-02T00:00:00Z'};
+  for (const [observation, expected] of [
+    [newer, '2026-12-02'],
+    [{...newer, roadmapBlob: 'invalid'}, '2026-12-01'],
+    [{...newer, observedAt: '2026-11-30T00:00:00Z'}, '2026-12-01']
+  ]) {
+    const {ids} = simulate({showcase: true, data: {...snapshot, latestCoreObservation: observation}});
+    await flush();
+    assert.match(ids['#showcase-status'].textContent, new RegExp('status observed ' + expected + ' · release not available'));
+  }
 });
 
 test('unavailable snapshot does not report fictional status; system motion preference respected',async()=>{

@@ -1,23 +1,31 @@
 {
   "latestCoreObservation": {
-    "observedAt": "2026-12-01T09:34:32Z",
-    "pr": 11,
-    "branch": "foundation/owned-sync-scale-1024",
-    "sourceCommit": "db463d17246a5a4df43fbceed4610cb52ab236c6",
-    "roadmapBlob": "82bf3fefe4236852a3eacd297824892abfff1bc9",
-    "previousMerge": "13523bce2a862a23f3560c26a115b5777e6d5023",
-    "runId": "46612184832",
+    "observedAt": "2026-12-01T10:31:12Z",
+    "pr": 12,
+    "branch": "foundation/single-world-capacity",
+    "sourceCommit": "4e7c07767ec64ca68572d4294e00401a35c61fe5",
+    "roadmapBlob": "13c6ce0e93df17eaa12d4f0727bde5d59ebca0c2",
+    "previousMerge": "0ec10789b238e21161a4a798ad3bf0fc760f36e1",
+    "mergedFixture": {
+      "pr": 11,
+      "sourceCommit": "ebdc91c00b07514e6c5f79592b1d9c600b1043b0",
+      "runId": "46623710333",
+      "conclusion": "success",
+      "worlds": 8,
+      "clientsPerWorld": 128
+    },
+    "runId": "46625290666",
     "conclusion": "success",
-    "verified": "PR #10 merged the fixed-memory recovery measurement submilestone. Foundation M01 is verified.",
-    "fixture": "Draft PR #11 reports 1,024 synthetic clients across eight isolated local worlds with 128 clients each. Both tested layouts recorded missed deadlines.",
-    "pending": "Single-world scale, sustained operation, physical network transport and mesh remain open."
+    "verified": "PR #11 merged ADR-152, the finite isolated-world scale diagnostic. Earlier recovery measurements and foundation M01 are verified within their recorded scope.",
+    "fixture": "1,024 synthetic clients across eight isolated local worlds. Both tested layouts recorded missed deadlines. The finite run does not establish sustained capacity.",
+    "pending": "Draft PR #12 scopes ADR-153: first validate 256 active clients in one original world, then progressively larger capacities. No new single-world implementation or measurements are reported at this revision. One logical persistent world for at least 1,000 active players, sustained operation, physical transport and mesh remain planned."
   },
   "updated": "2026-12-01T08:37:38Z",
   "webBranchCheck": {
-    "observedAt": "2026-12-01T09:32:08Z",
-    "sourceCommit": "fae6c9e444dd4ed95aa6d79fc86a48672fa54f68",
+    "observedAt": "2026-12-01T10:31:12Z",
+    "sourceCommit": "eb3e6d49cc5987af692bf6f69db9e0eaa974075b",
     "workflow": "Rust foundation",
-    "runId": "46611576539",
+    "runId": "46618044102",
     "conclusion": "success",
     "scope": "Foundation workflow on the previous web revision. Visual QA is recorded separately in the website README."
   },

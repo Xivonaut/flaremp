@@ -1127,3 +1127,23 @@ The visitor page and development archive use an original AI-generated concept im
 Local review covered both standalone previews in the 180-test web suite and a Chromium visual check of the visitor hero at desktop and 375 px mobile widths. The archived Rust foundation workflow refers to the previous web commit and is independent of visual review.
 
 The archive opens with the 1 December core observation for draft PR #11 at `db463d1`. Its pinned roadmap records the ADR-151 submilestone as merged and ADR-152 as a finite local fixture. Exact-revision PR workflow 46612184832 completed successfully. The detailed PR #10 archive underneath retains its original observation date and measurements.
+
+## Single-world capacity observation · 2026-12-01
+
+The current observation now references draft PR #12 at `4e7c077`, roadmap blob
+`13c6ce0e93df17eaa12d4f0727bde5d59ebca0c2` and successful exact-head PR workflow
+46625290666. PR #11 has merged at `0ec10789` and its final head `ebdc91c`
+has successful PR workflow 46623710333. ADR-152 verifies only the finite
+eight-isolated-world local fixture. ADR-153 at the current revision is a plan
+for one-world capacity; its successful documentation-revision CI does not
+establish a larger-world implementation or capacity result.
+
+The archive now groups verified, local fixture and planned information in
+responsive text-labeled cards with direct evidence links. The visitor status
+uses the newest valid observation date. Historical detailed evidence retains
+its original date. No new asset or gameplay claims are introduced.
+
+Local checks: JavaScript syntax, both portable previews and 181 website tests,
+including the date fallback and current observation card/link assertions.
+The prior web revision's exact-head foundation workflow 46618044102 was
+observed successful; that workflow is distinct from the local website checks.
