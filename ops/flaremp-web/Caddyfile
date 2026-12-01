@@ -1,0 +1,29 @@
+# Imported once from the existing /etc/caddy/Caddyfile.
+http://127.0.0.1:19876 {
+    bind 127.0.0.1
+    root * /srv/flaremp/current
+    header Cache-Control "no-store"
+    file_server
+}
+
+flaremp.net {
+    root * /srv/flaremp/current
+    encode zstd gzip
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy strict-origin-when-cross-origin
+        X-Frame-Options DENY
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        X-Robots-Tag "noindex, nofollow"
+        Cache-Control "no-cache"
+    }
+    @internal path /.* /README.md /check.mjs /make-preview.mjs
+    respond @internal 404
+    @mutable path /status.json /release.json
+    header @mutable Cache-Control "no-store"
+    file_server
+}
+
+www.flaremp.net {
+    redir https://flaremp.net{uri} permanent
+}
