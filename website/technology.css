@@ -517,3 +517,38 @@ body :is(#main, #page-top, .motion-dock) button.control.control#motion-toggle-mo
 @media (prefers-reduced-motion: reduce) { .harbor-video { display: none; transition: none; } }
 @media (max-width: 700px) { .showcase .harbor-departure, .harbor-video { background-position: 50% 50%; object-position: 50% 50%; } }
 
+/* Two live-action interludes, with no pinned scrolling or synthetic camera warp. */
+.showcase .chapter-film { min-height: clamp(400px, 42vw, 560px); padding: clamp(28px, 5vw, 72px); padding-bottom: 76px; border: 1px solid #eee3d426; border-radius: 2px; background: #10191c; }
+.chapter-footage { position: absolute; inset: 0; z-index: 0; background-size: cover; background-position: center; pointer-events: none; }
+.waterfront-film { background-image: url("./waterfront-poster.webp"); }
+.evening-film { background-image: url("./evening-poster.webp"); }
+.chapter-footage video { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .45s ease; }
+.chapter-footage video.is-ready { opacity: 1; }
+.chapter-film::after { content: ''; position: absolute; inset: 0; z-index: 1; background: linear-gradient(90deg, #091114e8 0%, #091114a6 39%, #09111418 76%), linear-gradient(0deg, #091114b8, transparent 30%); pointer-events: none; }
+.showcase .chapter-film .chapter-copy { z-index: 2; max-width: 550px; }
+.showcase .chapter-film .chapter-copy strong { font-size: clamp(46px, 6.7vw, 94px); line-height: .96; color: #fff5e8; }
+.showcase .chapter-film .chapter-copy em { color: #ffaf8a; }
+.showcase .chapter-film .chapter-copy p { max-width: 390px; color: #eee5db; line-height: 1.65; }
+.chapter-film .chapter-label { z-index: 2; top: 24px; right: 28px; bottom: auto; font-size: 10px; letter-spacing: .1em; color: #fff5e8; text-align: right; }
+.film-credit { position: absolute; right: 28px; bottom: 24px; z-index: 3; color: #fff5e8; font-size: 11px; line-height: 1.5; text-underline-offset: 4px; }
+.film-credit:hover { color: #ffaf8a; }
+.film-credit:focus-visible { outline: 2px solid #ffaf8a; outline-offset: 6px; }
+.showcase .chapter-build.chapter-film { min-height: clamp(470px, 46vw, 610px); background: #11191c; }
+.chapter-build .evening-film { left: 48%; background-position: 50% 64%; }
+.chapter-build .evening-film video { object-position: 50% 64%; }
+.chapter-build.chapter-film::after { background: linear-gradient(90deg, #11191c 0%, #11191c 34%, #11191cbb 48%, #11191c08 72%), linear-gradient(0deg, #11191ca8, transparent 28%); }
+.pause-motion .chapter-footage video { transition: none; }
+@media (prefers-reduced-motion: reduce) { .chapter-footage video { display: none; transition: none; } }
+@media (max-width: 700px) {
+  .showcase .chapter-film { min-height: 480px; padding: 62px 24px 76px; }
+  .showcase .chapter-film .chapter-copy strong { font-size: clamp(46px, 12vw, 76px); }
+  .showcase .chapter-film .chapter-copy p { font-size: 14px; max-width: 290px; }
+  .chapter-film .chapter-label { top: 22px; left: 24px; right: 24px; text-align: left; font-size: 9px; }
+  .film-credit { left: 24px; right: auto; bottom: 24px; }
+  .waterfront-film, .waterfront-film video { background-position: 60% center; object-position: 60% center; }
+  .chapter-film::after { background: linear-gradient(90deg, #091114cf, #09111450), linear-gradient(0deg, #091114c9, transparent 40%); }
+  .showcase .chapter-build.chapter-film { min-height: 570px; align-items: start; }
+  .chapter-build .evening-film { left: 26%; background-position: 50% 64%; }
+  .chapter-build.chapter-film::after { background: linear-gradient(90deg, #11191ce6, #11191c15), linear-gradient(180deg, #11191cbf, transparent 70%), linear-gradient(0deg, #11191ca8, transparent 25%); }
+}
+

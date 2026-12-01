@@ -1425,7 +1425,7 @@ test('hero camera follows native scroll, coalesces frames, clamps and resets on 
 });
 
 test('licensed hero video defers loading and seeks real frames while honoring pause and data saving',()=>{
-  const code=script.slice(script.indexOf('// Licensed real footage'),script.indexOf('const dimension='));
+  const code=script.slice(script.indexOf('// Licensed real footage'),script.indexOf('// Chapter films:'));
   const frames=[],events={},videoEvents={},classes=new Set();let paused=false,loads=0;
   const video={dataset:{src:'./harbor-arrival.mp4'},load(){loads++},addEventListener:(name,fn)=>videoEvents[name]=fn,classList:{add:name=>classes.add(name),remove:name=>classes.delete(name)},readyState:0,duration:9.48,currentTime:0,seeking:false};
   const hero={offsetHeight:800,getBoundingClientRect:()=>({top:0,bottom:800})};
@@ -1444,6 +1444,36 @@ test('licensed hero video defers loading and seeks real frames while honoring pa
   videoEvents.error();assert.ok(!classes.has('is-ready'));
   assert.match(showcaseHtml,/<video id="harbor-video"[^>]+data-src="\.\/harbor-arrival\.mp4"[^>]+muted playsinline preload="none"/);
   assert.doesNotMatch(code,/\.play\(/);
+});
+
+test('chapter films load only in view and pause on exit, user pause, reduced motion and hidden tabs',async()=>{
+  const code=script.slice(script.indexOf('// Chapter films:'),script.indexOf('const dimension='));
+  let callback,paused=false;const events={},mediaEvents={},buttonEvents={};
+  const film=()=>{const listeners={},classes=new Set();return {listeners,classes,dataset:{src:'./fixture.mp4'},paused:true,ended:false,currentTime:0,loads:0,plays:0,load(){this.loads++},play(){this.plays++;this.paused=false;return Promise.resolve()},pause(){this.paused=true},addEventListener:(name,fn)=>listeners[name]=fn,classList:{add:name=>classes.add(name),remove:name=>classes.delete(name)}}};
+  const a=film(),b=film(),films=[a,b],observed=[];
+  class Observer{constructor(fn,options){callback=fn;assert.deepEqual([...options.threshold],[0,.18])}observe(video){observed.push(video)}}
+  const window={IntersectionObserver:Observer,navigator:{connection:{saveData:false}}};
+  const document={hidden:false,querySelectorAll:()=>films,documentElement:{classList:{contains:()=>paused}},addEventListener:(name,fn)=>events[name]=fn};
+  const reduceMotion={matches:false,addEventListener:(name,fn)=>mediaEvents[name]=fn};
+  runInNewContext(code,{window,document,reduceMotion,motionControls:[{addEventListener:(name,fn)=>buttonEvents[name]=fn}],Promise});
+  const enter=target=>callback([{target,isIntersecting:true,intersectionRatio:.5}]);
+  const leave=target=>callback([{target,isIntersecting:false,intersectionRatio:0}]);
+  assert.deepEqual(observed,films);assert.equal(a.src,undefined);assert.equal(b.src,undefined);
+  paused=true;enter(a);assert.equal(a.loads,0);
+  paused=false;buttonEvents.click();await Promise.resolve();assert.equal(a.loads,1);assert.equal(a.plays,1);assert.equal(a.muted,true);assert.equal(b.loads,0);
+  a.listeners.loadeddata();assert.ok(a.classes.has('is-ready'));
+  leave(a);assert.ok(a.paused);enter(a);leave(a);await Promise.resolve();assert.ok(a.paused,'pending play must not revive an offscreen video');
+  enter(a);await Promise.resolve();document.hidden=true;events.visibilitychange();assert.ok(a.paused);
+  document.hidden=false;events.visibilitychange();await Promise.resolve();assert.ok(!a.paused);
+  reduceMotion.matches=true;mediaEvents.change();assert.ok(a.paused);enter(b);assert.equal(b.loads,0);
+  reduceMotion.matches=false;window.navigator.connection.saveData=true;mediaEvents.change();assert.equal(b.loads,0);
+  window.navigator.connection.saveData=false;mediaEvents.change();await Promise.resolve();assert.equal(b.loads,1);
+  paused=true;buttonEvents.click();assert.ok(a.paused&&b.paused);
+  paused=false;b.ended=true;b.currentTime=9;buttonEvents.click();await Promise.resolve();assert.equal(b.currentTime,0);
+  b.listeners.error();assert.ok(!b.classes.has('is-ready'));assert.ok(b.paused);const plays=b.plays;leave(b);enter(b);assert.equal(b.plays,plays);
+  assert.doesNotThrow(()=>runInNewContext(code,{window:{},document:{querySelectorAll(){throw Error('must not query without observer')}}}));
+  assert.equal((showcaseHtml.match(/<video data-scene-video/g)||[]).length,2);
+  assert.doesNotMatch(showcaseHtml,/<video data-scene-video[^>]+(?:\ssrc=|\sautoplay|\sloop)/);
 });
 
 test('cinematic chapter transitions progressively enhance native scroll and honor motion controls',()=>{
@@ -1504,7 +1534,7 @@ test('cinematic reader controls select a static chapter stack independently',()=
 
 test('original harbor assets preserve exact image bytes and stay self-contained offline',()=>{
   const harbor = readFileSync(new URL('./flare-bay-harbor.webp', import.meta.url));
-  const allowed=[harbor,...['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp','harbor-poster.webp'].map(name=>readFileSync(new URL('./'+name,import.meta.url)))];
+  const allowed=[harbor,...['harbor-clear.webp','ferry-cutout.webp','flaremp-logo.webp','harbor-poster.webp','waterfront-poster.webp','evening-poster.webp'].map(name=>readFileSync(new URL('./'+name,import.meta.url)))];
   assert.equal(harbor.toString('ascii', 8, 12), 'WEBP');
   for (const page of [html, showcaseHtml]) {
     const preview = makePreview({html:page, css:{'site.css':css,'technology.css':technologyCss,'evidence.css':evidenceCss,'archive.css':archiveCss}, script, snapshot});

@@ -1,7 +1,7 @@
 # Original FLAREMP visual assets
 
 This website combines the project's original generated harbor artwork,
-original code-native SVG illustrations and licensed live-action hero footage.
+original code-native SVG illustrations and licensed live-action maritime footage.
 No game files, screenshots, maps, character
 designs, fonts, game logos or third-party game assets are imported. The public
 presentation does not use game/publisher trademarks or claim authorization or
@@ -34,6 +34,46 @@ harbor motif. No paid generation service was used and no generation was started.
   screen tall without scroll interception or an extra pinned stage.
 - Live-action maritime background only: not game footage or an affiliation
   with the vessel's operator. No game/publisher references or assets are used.
+
+## Licensed chapter films, 2026-12-01
+
+Both source pages explicitly mark the clips free under the Pexels License,
+checked on 2026-12-01: https://www.pexels.com/legal-pages/license/.
+No paid service, generation credits or external video player is used. Each
+chapter links to its source. These are atmosphere-setting stock scenes,
+not FLAREMP gameplay, a claim of endorsement or project-owned locations.
+
+### Waterfront passage
+
+- Author: Jessi X. Title: Yacht Cruising Near Buildings.
+- Source: https://www.pexels.com/video/yacht-cruising-near-buildings-15299098/
+- Download: https://videos.pexels.com/video-files/15299098/15299098-hd_1280_720_30fps.mp4
+- Source SHA256: `a57b6557899ed32c102ce55ce88e3c60dcc90f851082157690e0f2e8cf804a20`.
+- `waterfront-passage.mp4`: 1280 × 720, H.264, 25 fps, 3.76 s,
+  1,559,626 bytes, audio removed, fast-start metadata.
+- MP4 SHA256: `c6cfecf15137e46c3a8c123a21dcfdc4abd05aca02d63c60be6e14beffe9fe0b`.
+- Matching first frame: `waterfront-poster.webp`, SHA256
+  `a19a6269337723798b954d9eb6c3ecafe9831843dfbb7211c66262a36cb4fb31`.
+
+### Evening harbor
+
+- Author: Stephan Leuzinger. Title: Sunset Boat Ride by Historic Mediterranean Harbor.
+- Source: https://www.pexels.com/video/sunset-boat-ride-by-historic-mediterranean-harbor-35039375/
+- Download: https://videos.pexels.com/video-files/35039375/14842742_720_1280_24fps.mp4
+- Source SHA256: `3e175d31a2c9d9c8aa264469d68b9985ffc55ffaacc04284657c89ed21347bac`.
+- `harbor-evening.mp4`: first 9 s, 540 × 960, H.264, 24 fps,
+  628,122 bytes, audio removed, fast-start metadata. Portrait composition
+  is retained in the right-hand creator panel.
+- MP4 SHA256: `d84663a3bea9038f68707960ac1394e26629d81d84b1be5a26cc0412ed7681e8`.
+- Matching first frame: `evening-poster.webp`, SHA256
+  `3c962fdcba08e81e214643be7d9d47887ada0debc3b5f0ca643ece533975baf3`.
+
+The chapter films are same-origin, muted, non-looping and loaded only when
+at least 18% visible. They pause outside the viewport, in hidden tabs and
+with the site's pause control. Reduced-motion and data-saving preferences
+keep the matching still. Decode/playback failure retains the poster.
+Portable offline reviews embed only these stills. No scroll interception,
+extra pinned duration, game assets or synthetic boat transformations.
 
 ## Existing source
 
