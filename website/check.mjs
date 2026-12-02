@@ -179,6 +179,19 @@ test('showcase keeps the five interactive chapters but separates the detailed ro
   const failed=simulate({showcase:true,failure:true});await flush();assert.equal(failed.ids['#showcase-status'].textContent,undefined);
   assert.match(technologyCss,/\.js:not\(\.pause-motion\) \.showcase \.atlas-target>\.viz/);assert.match(technologyCss,/animation-timeline:view\(block\);animation-range:entry 0% cover 35%/);
 });
+test('public account access is stated separately from unavailable game releases',()=>{
+  assert.match(showcaseHtml,/Log in \/ Register<\/a>/);
+  assert.match(showcaseHtml,/FLAREMP accounts are open: register with email and password/);
+  assert.match(showcaseHtml,/Email confirmation and email recovery are unavailable for now; MFA is optional/);
+  assert.match(html,/Account access: On 2026-12-02/);
+  assert.equal(snapshot.milestones.find(x=>x.id==='M11').status,'planned');
+  const identity=snapshot.publicIdentityObservation;
+  assert.equal(identity.runtimeSourceCommit,'03521483b0cc91ffbc44d2cb12580044331bdf2f');
+  assert.equal(identity.reviewedWebsiteCommit,'9ada6d9b1e04d8a92d74d72ae54f070101d8c94d');
+  assert.equal(identity.reviewedWebsiteTree,'9c0ace38b39f43db5517b9387fb85a7c6c8e98b7');
+  assert.match(identity.scope,/synthetic account completed direct registration/);
+  assert.match(identity.limitations,/No confirmation mail or email recovery/);
+});
 test('portable showcase is self-contained with one compact status and no broken archive links',()=>{
   const preview=makePreview({html:showcaseHtml,css:{'site.css':css,'evidence.css':evidenceCss,'technology.css':technologyCss},script,snapshot});
   assert.match(preview,/Private offline preview · saved evidence only/);assert.doesNotMatch(preview,/href="\.\/development\.html/);assert.doesNotMatch(preview,/<div id="status"/);assert.match(preview,/<p id="showcase-status"/);

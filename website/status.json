@@ -21,6 +21,14 @@
     "fixture": "One original local world with 256 synthetic clients and 10,000 entities. Draft PR #14 implements bounded replica-history diagnostics, immutable consecutive-state sharing and a small unchanged-view scheduling candidate. Original 128/256-client reports match prior references in both layouts, including four retained cycles. The longer distributed/dense paced controls report P99 bounds of 26.1/23.9 ms and 27/9 missed deadlines. Exact-revision PR CI passed four native/Node Linux/Windows jobs. This draft remains unmerged; sustainable timing and full-stack efficiency remain unverified.",
     "pending": "ADR-155 acceptance and review remain open for draft PR #14. Repeated timing is mixed, so the sustained 25 ms gate remains open. A shared world with 512 or at least 1,000 players, physical transport and mesh remain planned."
   },
+  "publicIdentityObservation": {
+    "observedAt": "2026-12-02T13:47:14Z",
+    "runtimeSourceCommit": "03521483b0cc91ffbc44d2cb12580044331bdf2f",
+    "reviewedWebsiteCommit": "9ada6d9b1e04d8a92d74d72ae54f070101d8c94d",
+    "reviewedWebsiteTree": "9c0ace38b39f43db5517b9387fb85a7c6c8e98b7",
+    "scope": "Public HTTPS /account.html and /api/account/v1/* route to one isolated central identity service. A synthetic account completed direct registration, voluntary MFA skip, a persistent play-account slot, password re-login, authenticated session and logout through flaremp.net. Both account and API returned HTTP 502 with the service stopped, while the homepage remained HTTP 200. Offline database backup and restore passed; a root-owned scheduled backup was checked after the public test.",
+    "limitations": "Email is required but unverified. No confirmation mail or email recovery; unverified addresses have no ownership proof. MFA is optional, but once enabled remains required. Public game client/server downloads, playable integration, creator SDK and server provisioning are not implied. This is a separate account subservice; M11 overall remains planned. Exact-commit public CI for the private identity candidate was not observed."
+  },
   "updated": "2026-12-01T08:37:38Z",
   "webBranchCheck": {
     "observedAt": "2026-12-01T11:33:18Z",
@@ -760,7 +768,7 @@
       "id": "M11",
       "title": "Platform",
       "status": "planned",
-      "detail": "Registry, account management, optional privacy-friendly cross-server identity, server browser, native localization, signed/reviewed resource marketplace and FLARE Insights aggregated analytics planned. Website discovery filters and empty list are inactive concept placeholders; no registry query, real listings, player counts or latency data."
+      "detail": "M11 overall remains planned. A separate central account subservice was observed live on 2026-12-02 at runtime source 03521483b0cc91ffbc44d2cb12580044331bdf2f: email/password registration without email confirmation, optional MFA, login and two persistent play-account slots. Email recovery is unavailable for unverified addresses. Registry, server browser, native localization, public creator integrations, marketplace and aggregated analytics remain planned. Website discovery filters and empty list are inactive concept placeholders; no registry query, real listings, player counts or latency data."
     },
     {
       "id": "M12",

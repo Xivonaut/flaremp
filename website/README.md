@@ -1,5 +1,29 @@
 # FLAREMP Web Experience
 
+## Central account cutover · 2026-12-02
+
+The public `/account.html`, `/account-assets/*` and `/api/account/v1/*` paths
+now route to the separately operated central identity service. The old static
+`account.html`/`account.js` remains an offline example in the repository and
+is excluded from the reviewed public static origin. The former German preview
+path redirects to the real German account page. The visitor CTA links to the
+real route. Direct registration requires email and password but does not
+verify email until mail delivery is available; email recovery is unavailable.
+MFA is optional at enrollment and required after a user enables it. This
+account subservice does not imply a client, game server or SDK release.
+
+The production cutover used runtime source
+`03521483b0cc91ffbc44d2cb12580044331bdf2f` and exact reviewed website
+commit `9ada6d9b1e04d8a92d74d72ae54f070101d8c94d` (website tree
+`9c0ace38b39f43db5517b9387fb85a7c6c8e98b7`). On 2026-12-02, public
+HTTPS synthetic registration, optional MFA skip, a persistent play-account
+slot, password re-login, session and logout passed. With the service stopped,
+the account and API returned 502 while the homepage stayed 200. Separate
+service/Caddy identities and Unix-socket ACL were checked. Offline backup and
+restore passed; a root-owned scheduled backup was tested after the public
+round-trip. The checked website change passed 202 Node tests, eight deploy
+tests, JavaScript syntax, JSON parsing and `git diff --check`.
+
 ## Current architecture · 2026-12-01
 
 The public FLAREMP page presents the multiplayer platform, a creator blueprint,
