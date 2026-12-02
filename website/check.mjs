@@ -148,7 +148,8 @@ test('archive visitor examples keep selected states and readable explanations in
 });
 test('showcase keeps the five interactive chapters but separates the detailed roadmap',async()=>{
   const ids=[...showcaseHtml.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(ids.length,new Set(ids).size);
-  for(const id of ['tech-streaming','tech-sync','tech-mesh','tech-world','tech-sdk','platform-client','platform-server','platform-creator','reallife-story','creator-blueprint','showcase-status','progress'])assert.ok(ids.includes(id),id);
+  for(const id of ['tech-streaming','tech-sync','tech-mesh','tech-world','tech-sdk','platform-client','platform-server','platform-creator','reallife-story','showcase-status','progress'])assert.ok(ids.includes(id),id);
+  assert.ok(!ids.includes('creator-blueprint'),'the rejected public creator selector stays in the archive only');
   for(const link of showcaseHtml.matchAll(/href="#([^"]+)"/g))assert.ok(ids.includes(link[1]),link[1]);
   for(const hidden of ['status','build-brief-readout','release-evidence','tick-journey','version-demo','job-concept','soak-concept','language-map-title'])assert.ok(!ids.includes(hidden),hidden);
   const operators=showcaseHtml.match(/<section class="chapter operator-facts"[\s\S]*?<\/section>/)?.[0];assert.ok(operators);

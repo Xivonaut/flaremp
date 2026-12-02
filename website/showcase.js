@@ -112,18 +112,13 @@ const FlareShowcase=(()=>{
     return {phase:key,html:`<div class="package-card"><div class="state-head"><strong>community-tools <span>1.0.0</span></strong><small>Illustrative package</small></div><dl class="package-facts"><div><dt>Requested permissions</dt><dd><code>world.read</code><code>events.publish</code></dd></div><div><dt>Check / runtime status</dt><dd>${m.status}</dd></div></dl></div>${key==='lifecycle'?'<ol class="fixture-steps" aria-label="Local fixture lifecycle"><li>Start</li><li>Tick</li><li>Stop</li></ol>':''}${result(m.title,m.body,m.note,key==='runtime'?'state-unavailable':'')}`,summary:`${m.title}. ${m.body} ${m.note}.`};
   }
   function feature(name,key){const model=(name==='streaming'?streaming:name==='sync'?sync:name==='mesh'?mesh:name==='world'?world:sdk)(key);return {...model,scene:scene(name,key,model)};}
-  function blueprint(selection={mode:'custom',inventory:true,jobs:false,hud:true}){
-    const sandbox=selection.mode==='sandbox',server=[selection.inventory?'Inventory (Crate, Key)':'',selection.jobs?'Jobs (optional task example)':''].filter(Boolean).join(' · ')||'No server plugins selected';
-    const client=selection.hud?'Custom HUD / optional interface example':'No client plugins selected';
-    return {name:sandbox?'Sandbox':'Custom gamemode',rule:sandbox?'Define open-ended activities for your community.':'Define your own rules, goals and progression.',server,client,summary:`${sandbox?'Sandbox':'Custom gamemode'} · optional server examples: ${[selection.inventory?'Inventory':'',selection.jobs?'Jobs':''].filter(Boolean).join(', ')||'None selected'} · optional client example: ${selection.hud?'Custom HUD':'None selected'}. Public runtime planned.`};
-  }
   function perspective(key='player'){
     if(key==='server')return {src:imageURL(assets.aerial),title:'Server / One accepted state',caption:'The local foundation owns authoritative state. Public server releases are planned.'};
     if(key==='world')return {src:imageURL(assets.plaza),title:'World / A shared context',caption:'Visibility and membership belong to platform concepts; each server defines its gameplay.'};
     return {src:imageURL(assets.street),title:'Player / A presentation',caption:'Prediction and interpolation are presentation concepts. A graphical client is planned.'};
   }
   const featureForHash=hash=>({'#platform-client':'sync','#platform-server':'mesh','#platform-creator':'sdk','#tech-streaming':'streaming','#tech-sync':'sync','#tech-mesh':'mesh','#tech-world':'world','#tech-sdk':'sdk','#feature-panel-streaming':'streaming','#feature-panel-sync':'sync','#feature-panel-mesh':'mesh','#feature-panel-world':'world','#feature-panel-sdk':'sdk'})[hash]||null;
-  return {feature,blueprint,perspective,featureForHash,streaming,sync,mesh,world,sdk};
+  return {feature,perspective,featureForHash,streaming,sync,mesh,world,sdk};
 })();
 
 if(typeof document!=='undefined')(()=>{
@@ -131,7 +126,7 @@ if(typeof document!=='undefined')(()=>{
   const root=document.documentElement,reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)'),connection=window.navigator?.connection;
   const motion=$('#motion-toggle'),featureStage=$('#feature-stage'),features=all('[data-feature]'),storyLinks=all('[data-scroll-feature]'),storySteps=all('[data-story-feature]'),storyItems=all('[data-scroll-feature],[data-story-feature]');
   const storyChoice={streaming:['range','interest'],sync:['sync','sync'],mesh:['mesh','mesh'],world:['dimension','dimension'],sdk:['sdk','sdk']};
-  let paused=false,activeFeature='streaming',activeRole='player',view='reading',previewFeature=null,storyDirty=true;
+  let paused=false,activeFeature='streaming',activeRole='player',view='reading',previewFeature=null,storyDirty=true,hoverQuietUntil=0;
   let featureBusyUntil=0;
   const quiet=()=>paused||reduceMotion.matches||connection?.saveData||document.hidden;
   const setPressed=(selector,attribute,value)=>{
@@ -150,12 +145,12 @@ if(typeof document!=='undefined')(()=>{
   function settleStateAnimations(){for(const animations of stateAnimations.values())for(const animation of animations)animation.cancel();stateAnimations.clear();}
   function animateState(name,panel,scene){
     const animations=new Set();stateAnimations.set(name,animations);
-    const run=(node,frames,delay=0,duration=440)=>{if(!node?.animate)return;const animation=node.animate(frames,{duration,delay,easing:'cubic-bezier(.2,.8,.2,1)'});animations.add(animation);animation.onfinish=()=>{animations.delete(animation);if(!animations.size&&stateAnimations.get(name)===animations)stateAnimations.delete(name);};};
-    run(scene.querySelector('.concept-scene-art svg'),[{opacity:.64,filter:'brightness(.72) saturate(.7)'},{opacity:1,filter:'none'}],0,540);
-    for(const [i,node] of [...scene.querySelectorAll('[data-scene-reveal]')].entries())run(node,[{opacity:.08,filter:'brightness(1.8)'},{opacity:Number(node.getAttribute('opacity')||1),filter:'brightness(1)'}],Math.min(i*55,275),480);
-    for(const node of scene.querySelectorAll('[data-motion-marker]')){const offset=Number(node.getAttribute('data-enter-x')||0);run(node,offset?[{transform:`translateX(${offset}px)`,opacity:.45},{transform:'translateX(0)',opacity:1}]:[{opacity:.25},{opacity:1}],0,500);}
-    for(const [i,node] of [...panel.querySelectorAll('.object-bucket li,.participant-list li,.fixture-steps li')].entries())run(node,[{opacity:.1,transform:'translateY(12px)'},{opacity:1,transform:'none'}],Math.min(i*55,275));
-    for(const [i,node] of [...panel.querySelectorAll('.movement-steps li')].entries())run(node,[{opacity:.3,transform:'translateY(10px)',backgroundColor:'#74f9dd25'},{opacity:1,transform:'none',backgroundColor:'transparent'}],i*70);
+    const run=(node,frames,delay=0,duration=720)=>{if(!node?.animate)return;const animation=node.animate(frames,{duration,delay,easing:'cubic-bezier(.2,.8,.2,1)'});animations.add(animation);animation.onfinish=()=>{animations.delete(animation);if(!animations.size&&stateAnimations.get(name)===animations)stateAnimations.delete(name);};};
+    run(scene.querySelector('.concept-scene-art svg'),[{opacity:.64,filter:'brightness(.72) saturate(.7)'},{opacity:1,filter:'none'}],0,820);
+    for(const [i,node] of [...scene.querySelectorAll('[data-scene-reveal]')].entries())run(node,[{opacity:.08,filter:'brightness(1.8)'},{opacity:Number(node.getAttribute('opacity')||1),filter:'brightness(1)'}],Math.min(i*75,360),720);
+    for(const node of scene.querySelectorAll('[data-motion-marker]')){const offset=Number(node.getAttribute('data-enter-x')||0);run(node,offset?[{transform:`translateX(${offset}px)`,opacity:.45},{transform:'translateX(0)',opacity:1}]:[{opacity:.25},{opacity:1}],0,760);}
+    for(const [i,node] of [...panel.querySelectorAll('.object-bucket li,.participant-list li,.fixture-steps li')].entries())run(node,[{opacity:.1,transform:'translateY(12px)'},{opacity:1,transform:'none'}],Math.min(i*75,360));
+    for(const [i,node] of [...panel.querySelectorAll('.movement-steps li')].entries())run(node,[{opacity:.3,transform:'translateY(10px)',backgroundColor:'#74f9dd25'},{opacity:1,transform:'none',backgroundColor:'transparent'}],i*90);
     for(const node of panel.querySelectorAll('.state-result,.region-state[data-writer="true"],.package-card'))run(node,[{opacity:.2,transform:'translateY(12px)'},{opacity:1,transform:'none'}],80);
   }
   function paintFeature(name,animate=false){
@@ -173,16 +168,6 @@ if(typeof document!=='undefined')(()=>{
     if(animate&&!quiet())animateState(name,panel,scene);
   }
   const choice={range:'near',sync:'predict',mesh:'a',dimension:'a',sdk:'preflight'};
-  const blueprint={mode:'custom',inventory:true,jobs:false,hud:true};
-  function renderBlueprint(animate=false){
-    const model=FlareShowcase.blueprint(blueprint),node=$('#creator-blueprint');
-    node.dataset.mode=blueprint.mode;for(const key of ['inventory','jobs','hud'])node.dataset[key]=blueprint[key]?'on':'off';
-    $('[data-blueprint-geometry]').textContent=model.rule;$('[data-server-modules]').textContent=model.server;$('[data-client-modules]').textContent=model.client;
-    $('#blueprint-mode-name').textContent=model.name;$('#blueprint-summary-text').textContent=model.summary;
-    setPressed('[data-blueprint-mode]','blueprintMode',blueprint.mode);
-    for(const button of all('[data-blueprint-plugin]'))button.setAttribute('aria-pressed',String(blueprint[button.dataset.blueprintPlugin]));
-
-  }
   function selectFeature(name,animate=true){
     if(!features.some(n=>n.dataset.feature===name))return;
     if(name!==activeFeature)settleStateAnimations();
@@ -210,13 +195,13 @@ if(typeof document!=='undefined')(()=>{
     const section=$('#technology').getBoundingClientRect();
     if(section.bottom<=0||section.top>=window.innerHeight)return;
     const anchor=window.innerHeight*(window.innerWidth<900?.78:.48);
-    const item=storyItems.find(node=>{const box=node.getBoundingClientRect();return box.top<=anchor&&box.bottom>anchor;});
+    const item=storyItems.find(node=>{const box=node.getBoundingClientRect();return box.top<=anchor-20&&box.bottom>anchor+20;});
     if(item?.dataset.storyFeature)chooseStoryState(item);
     else if(item?.dataset.scrollFeature&&item.dataset.scrollFeature!==activeFeature)selectFeature(item.dataset.scrollFeature,true);
   }
   const clearPreview=name=>{if(previewFeature===name)previewFeature=null;storyDirty=true;scheduleHero();};
-  for(const link of storyLinks){link.setAttribute('href','#tech-'+link.dataset.scrollFeature);for(const event of ['mouseenter','focus'])link.addEventListener(event,()=>{previewFeature=link.dataset.scrollFeature;selectFeature(previewFeature,true);});for(const event of ['mouseleave','blur'])link.addEventListener(event,()=>clearPreview(link.dataset.scrollFeature));}
-  for(const step of storySteps){for(const event of ['mouseenter','focus'])step.addEventListener(event,()=>{previewFeature=step.dataset.storyFeature;chooseStoryState(step);});for(const event of ['mouseleave','blur'])step.addEventListener(event,()=>clearPreview(step.dataset.storyFeature));step.addEventListener('click',()=>{previewFeature=null;storyDirty=false;chooseStoryState(step);});}
+  for(const link of storyLinks){link.setAttribute('href','#tech-'+link.dataset.scrollFeature);for(const event of ['mouseenter','focus'])link.addEventListener(event,()=>{if(event==='mouseenter'&&Date.now()<hoverQuietUntil)return;previewFeature=link.dataset.scrollFeature;selectFeature(previewFeature,true);});for(const event of ['mouseleave','blur'])link.addEventListener(event,()=>clearPreview(link.dataset.scrollFeature));}
+  for(const step of storySteps){for(const event of ['mouseenter','focus'])step.addEventListener(event,()=>{if(event==='mouseenter'&&Date.now()<hoverQuietUntil)return;previewFeature=step.dataset.storyFeature;chooseStoryState(step);});for(const event of ['mouseleave','blur'])step.addEventListener(event,()=>clearPreview(step.dataset.storyFeature));step.addEventListener('click',()=>{previewFeature=null;storyDirty=false;chooseStoryState(step);});}
   function renderPerspective(animate=false){
     const model=FlareShowcase.perspective(activeRole),focus=$('[data-perspective-focus]');
     if(!focus.querySelector('[data-perspective-photo="player"]'))focus.innerHTML=['player','server','world'].map(role=>{const m=FlareShowcase.perspective(role);return `<div class="scene-frame" data-perspective-photo="${role}"><img src="${m.src}" width="1672" height="941" alt="Original world concept" loading="lazy" decoding="async"></div>`;}).join('')+'<div class="perspective-caption"><strong data-perspective-title></strong><p data-perspective-caption></p></div>';
@@ -228,8 +213,6 @@ if(typeof document!=='undefined')(()=>{
   const bind=(attr,valid,action)=>{for(const button of all(`[data-${attr}]`))button.addEventListener('click',()=>{const key=button.getAttribute(`data-${attr}`);if(valid.includes(key))action(key);});};
   bind('interest',['near','wide'],key=>{choice.range=key;setPressed('[data-interest]','interest',key);paintFeature('streaming',true)});
   for(const [attr,values,name] of [['sync',['predict','reconcile','smooth','interpolate','hold'],'sync'],['mesh',['a','prepare','blocked','b'],'mesh'],['dimension',['a','b','planned'],'world'],['sdk',['preflight','lifecycle','runtime'],'sdk']])bind(attr,values,key=>{choice[attr]=key;setPressed(`[data-${attr}]`,attr,key);paintFeature(name,true)});
-  bind('blueprint-mode',['custom','sandbox'],key=>{blueprint.mode=key;renderBlueprint(true)});
-  bind('blueprint-plugin',['inventory','jobs','hud'],key=>{blueprint[key]=!blueprint[key];renderBlueprint(true)});
   bind('signal-view',['cinematic','reading'],key=>{view=key;renderPerspective(true)});
   bind('perspective',['player','server','world'],key=>{activeRole=key;renderPerspective(true)});
   // Native links still own history and scrolling. Reveal a deep-linked panel before default navigation.
@@ -286,7 +269,7 @@ if(typeof document!=='undefined')(()=>{
     video.addEventListener('ended',()=>{completed.add(video);refreshMedia()});
   }
   heroVideo?.addEventListener('loadedmetadata',scheduleHero);heroVideo?.addEventListener('seeked',scheduleHero);
-  window.addEventListener('scroll',()=>{previewFeature=null;storyDirty=true;if(window.scrollY>0)hasScrolled=true;scheduleHero()},{passive:true});
+  window.addEventListener('scroll',()=>{previewFeature=null;storyDirty=true;hoverQuietUntil=Date.now()+700;if(window.scrollY>0)hasScrolled=true;scheduleHero()},{passive:true});
   window.addEventListener('resize',()=>{storyDirty=true;scheduleHero()},{passive:true});
   if(typeof window.IntersectionObserver==='function'){
     mediaObserver=new window.IntersectionObserver(entries=>{for(const e of entries){if(e.isIntersecting&&e.intersectionRatio>=.18)visible.add(e.target);else visible.delete(e.target);}refreshMedia();},{threshold:[0,.18]});
@@ -294,7 +277,7 @@ if(typeof document!=='undefined')(()=>{
     const sceneObserver=new window.IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){e.target.classList.add('scene-entered');sceneObserver.unobserve(e.target);}},{threshold:.1});
     for(const scene of all('.community-photo,.creator-photo'))sceneObserver.observe(scene);
   }
-  renderBlueprint();for(const name of ['streaming','sync','mesh','world','sdk'])paintFeature(name,false);renderPerspective();
+  for(const name of ['streaming','sync','mesh','world','sdk'])paintFeature(name,false);renderPerspective();
   selectFeature(FlareShowcase.featureForHash(window.location.hash)||activeFeature);followHash();
   for(const detail of all('.feature-detail'))detail.removeAttribute('open');
   root.classList.add('experience-ready');syncMotion();

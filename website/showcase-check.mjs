@@ -105,12 +105,13 @@ test('scroll position changes the visible feature while hover and focus preview 
   assert.match(ui.get('[data-feature-scene="mesh"] .scene-state-overlay').textContent,/Handover blocked.*A remains the only writer/);
   assert.equal(ui.window.location.hash,'');
   const runtime=ui.get('[data-story-feature="sdk"][data-story-state="runtime"]');
-  runtime.fire('mouseenter');
+  runtime.fire('mouseenter');assert.equal(ui.get('#feature-stage').dataset.active,'mesh','scrolling does not trigger a stray pointer preview');
+  runtime.fire('focus');
   assert.equal(ui.get('#feature-stage').dataset.active,'sdk');
   assert.equal(ui.get('[data-state-panel="sdk"]').dataset.state,'runtime');
   assert.ok(ui.get('[data-feature-scene="sdk"]').querySelector('svg'));
   ui.dispatch('resize');ui.drain();assert.equal(ui.get('#feature-stage').dataset.active,'sdk','hover remains the preview until pointer leaves');
-  runtime.fire('mouseleave');ui.drain();
+  runtime.fire('blur');ui.drain();
   assert.equal(ui.get('#feature-stage').dataset.active,'mesh');
   ui.get('#tech-world').fire('focus');assert.equal(ui.get('#feature-stage').dataset.active,'world');
   scrollTo('sdk','preflight');assert.equal(ui.get('#feature-stage').dataset.active,'sdk','scroll takes ownership back from focus');
@@ -141,13 +142,14 @@ test('pause, reduced motion, Save Data and hidden tabs retain identical complete
   const ui=simulate();ui.click('interest','wide');const running=ui.animations.filter(a=>!a.cancelled);assert.ok(running.length);ui.document.hidden=true;ui.dispatch('visibilitychange');assert.ok(running.every(a=>a.cancelled));assert.match(ui.get('[data-state-panel="streaming"]').textContent,/5 of 6/);
 });
 test('visible changes are finite, replayable, staggered and cancel prior work without changing the model',()=>{
-  const ui=simulate();select(ui,'sync');ui.click('sync','reconcile');const first=ui.animations.filter(a=>!a.cancelled),before=ui.animations.length;assert.ok(first.some(a=>a.node.dataset.motionMarker!==undefined));ui.click('sync','reconcile');assert.ok(first.every(a=>a.cancelled));assert.ok(ui.animations.length>before);assert.ok(ui.animations.every(a=>a.options.duration>=380&&a.options.duration+a.options.delay<=800&&!a.options.iterations));
+  const ui=simulate();select(ui,'sync');ui.click('sync','reconcile');const first=ui.animations.filter(a=>!a.cancelled),before=ui.animations.length;assert.ok(first.some(a=>a.node.dataset.motionMarker!==undefined));ui.click('sync','reconcile');assert.ok(first.every(a=>a.cancelled));assert.ok(ui.animations.length>before);assert.ok(ui.animations.every(a=>a.options.duration>=700&&a.options.duration+a.options.delay<=1200&&!a.options.iterations));
   // A queued finish from a cancelled generation must not orphan the current one.
   for(const a of first)a.onfinish?.();const current=ui.animations.filter(a=>!a.cancelled);ui.get('#motion-toggle').fire('click');assert.ok(current.every(a=>a.cancelled));assert.equal(ui.get('[data-state-panel="sync"]').dataset.state,'reconcile');
 });
 test('platform gamemodes, world/plugin boundaries and the separate planned reference server stay explicit',()=>{
   const ui=simulate();assert.equal(ui.root.querySelectorAll('[data-life]').length,0);assert.equal(ui.get('#reallife-story').querySelector('a').attrs.href,'./reference-server.html');assert.match(ui.get('#reallife-story').textContent,/separate project|planned reference server/i);assert.equal(ui.get('.hero-down').attrs.href,'#technology');
-  ui.click('blueprint-mode','sandbox');ui.click('blueprint-plugin','jobs');assert.match(ui.get('#blueprint-summary-text').textContent,/Sandbox.*optional server examples.*Jobs.*Public runtime planned/);assert.doesNotMatch(ui.get('[data-blueprint-geometry]').textContent,/Reallife|economy|government/);
+  assert.equal(ui.root.querySelectorAll('.creator-workbench').length,0,'the rejected creator selector is absent');
+  assert.match(ui.get('#creators').textContent,/Create your own server concept/);
   ui.click('dimension','planned');assert.match(ui.get('[data-state-panel="world"]').textContent,/No members assigned.*planned/s);ui.click('sdk','runtime');assert.match(ui.get('[data-state-panel="sdk"]').textContent,/Not available.*not available/s);assert.match(ui.get('[data-state-panel="sdk"]').textContent,/No public runtime or activation/);
   const ref=read('reference-server.html');assert.match(ref,/canonical" href="https:\/\/reallife.flaremp.net\/"/);assert.match(ref,/Built on FLAREMP · planned server · no public access/);assert.doesNotMatch(ref,/showcase\.(js|css)|object-motion|<video/);
   const r=simulate({markup:ref,code:read('reference-server.js')});for(const key of ['work','civic','home']){r.click('life',key);assert.equal(r.get('#reference-state').dataset.theme,key);assert.match(r.get('#reference-caption').textContent,/· planned for our Reallife server$/);}assert.match(r.get('#reference-image').src||r.get('#reference-image').attrs.src,/urban-aerial-v2/);
