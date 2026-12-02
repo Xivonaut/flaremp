@@ -17,13 +17,19 @@ test('one verified identity cannot create a third play account in the demo', () 
   assert.equal(transition(second,{type:'select',slot:3}),second);
   assert.match(description(second),/third account cannot be created/);
 });
-test('unverified and suspended examples cannot create or select accounts', () => {
-  for (const name of ['unverified','suspended']) {
-    const state=example(name);
-    assert.equal(state.selected,null);
-    assert.equal(transition(state,{type:'create'}),state);
-    assert.equal(transition(state,{type:'select',slot:1}),state);
-  }
+test('unverified example keeps two slots but no email recovery; suspension blocks both', () => {
+  const unverified=example('unverified');
+  assert.deepEqual(unverified.accounts,[1]);
+  assert.equal(unverified.selected,1);
+  const second=transition(unverified,{type:'create'});
+  assert.deepEqual(second.accounts,[1,2]);
+  assert.equal(transition(second,{type:'select',slot:1}).selected,1);
+  assert.equal(transition(second,{type:'create'}),second);
+  assert.match(description(second),/unconfirmed.*third account cannot be created.*Email recovery is unavailable/);
+  const suspended=example('suspended');
+  assert.equal(suspended.selected,null);
+  assert.equal(transition(suspended,{type:'create'}),suspended);
+  assert.equal(transition(suspended,{type:'select',slot:1}),suspended);
   assert.match(description(example('suspended')),/both play accounts are blocked/);
   assert.deepEqual(transition(example('suspended'),{type:'scenario',scenario:'verified'}),example());
 });
@@ -32,6 +38,8 @@ test('account center is reachable and explicitly non-live, with no credential or
   assert.ok((home.match(/href="\.\/account\.html"/g)||[]).length>=3);
   assert.match(page,/Development preview/);
   assert.match(page,/Sign-in is not open yet/);
+  assert.match(page,/MFA is optional; once enabled, it is required at sign-in/);
+  assert.match(page,/An unconfirmed email cannot be used for email recovery/);
   assert.match(page,/connect-src 'none'; form-action 'none'/);
   assert.match(page,/noindex,follow/);
   assert.match(page,/aria-live="polite"/);
@@ -68,7 +76,10 @@ test('rendered account controls enforce the illustrative limit and global suspen
   assert.match(badge.textContent,/Globally suspended/);
   assert.ok(slots.children.every(card=>card.children[3].disabled));
   buttons[1].click();
-  assert.equal(count.textContent,'0 / 2');
-  assert.ok(slots.children.every(card=>card.children[3].disabled));
+  assert.equal(count.textContent,'1 / 2');
+  assert.ok(slots.children.every(card=>!card.children[3].disabled));
+  slots.querySelector('[data-slot="2"]').click();
+  assert.equal(count.textContent,'2 / 2');
+  assert.match(feedback.textContent,/Email recovery is unavailable/);
   assert.match(feedback.textContent,/No real account data/);
 });
