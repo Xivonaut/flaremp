@@ -22,15 +22,24 @@ const archiveCss=read('archive.css');
 
 test('reference server German choice translates static and selected states without changing the server boundary',()=>{
   const textNode={textContent:'No public access yet.'},meta={setAttribute(){}};
-  const image={},state={dataset:{}},caption={},anchors=['de','en'].map(dataReferenceLanguage=>({dataset:{referenceLanguage:dataReferenceLanguage},setAttribute(key,value){this[key]=value}}));
+  const image={},state={dataset:{}},caption={},anchors=['de','en'].map(dataReferenceLanguage=>({dataset:{referenceLanguage:dataReferenceLanguage},setAttribute(key,value){this[key]=value},removeAttribute(key){delete this[key]}}));
   const buttons=['work','civic','home'].map(life=>({dataset:{life},setAttribute(key,value){this[key]=value},addEventListener(key,fn){this.select=fn}}));
   const walker={nextNode(){if(this.done)return false;this.done=true;this.currentNode=textNode;return true}};
-  const document={documentElement:{lang:'en',classList:{add(){}}},body:{},title:'',createTreeWalker(){return walker},querySelector(selector){return selector.startsWith('meta')?meta:({'#reference-image':image,'#reference-state':state,'#reference-caption':caption})[selector]},querySelectorAll(selector){return selector==='[data-life]'?buttons:selector==='[data-reference-language]'?anchors:[]}};
-  runInNewContext(read('reference-server.js'),{document,location:{search:'?lang=de'},NodeFilter:{SHOW_TEXT:4}});
+  const document={documentElement:{lang:'de',classList:{add(){}}},body:{},title:'',createTreeWalker(){return walker},querySelector(selector){return selector.startsWith('meta')?meta:({'#reference-image':image,'#reference-state':state,'#reference-caption':caption})[selector]},querySelectorAll(selector){return selector==='[data-life]'?buttons:selector==='[data-reference-language]'?anchors:[]}};
+  runInNewContext(read('reference-server.js'),{document,location:{search:''},NodeFilter:{SHOW_TEXT:4}});
   assert.equal(document.documentElement.lang,'de');assert.equal(textNode.textContent,'Noch kein öffentlicher Zugang.');
-  assert.equal(anchors[0]['aria-current'],'true');assert.equal(anchors[1]['aria-current'],'false');
+  assert.equal(anchors[0]['aria-current'],'page');assert.equal(anchors[1]['aria-current'],undefined);
   buttons[0].select();assert.match(state.innerHTML,/Jobs, Qualifikationen und Unternehmen/);assert.match(caption.textContent,/für unseren Reallife-Server geplant/);
   buttons[2].select();assert.match(state.innerHTML,/Wohnraum und dauerhafte Orte/);assert.match(image.alt,/Originales Luftbildkonzept/);
+});
+test('reference server has complete static German copy and distinct language metadata',()=>{
+  const en=read('reference-server.html'),de=read('reference-server.de.html');
+  assert.match(en,/<html lang="en">/);assert.match(de,/<html lang="de">/);
+  assert.match(en,/hreflang="de" href="https:\/\/reallife\.flaremp\.net\/reference-server\.de\.html"/);
+  assert.match(de,/<link rel="canonical" href="https:\/\/reallife\.flaremp\.net\/reference-server\.de\.html">/);
+  assert.match(de,/Geplante Gamemode-Ideen/);assert.match(de,/kein öffentlicher Zugang/);
+  assert.doesNotMatch(de,/These are ideas|planned for our|covers jobs|Explore the|No public access yet/);
+  assert.match(read('../ops/flaremp-web/reference.Caddyfile'),/\/reference-server\.de\.html/);
 });
 
 test('status snapshot has unique, explicit milestones and revision evidence',()=>{

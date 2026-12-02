@@ -1,6 +1,6 @@
 /* Planned gameplay belongs to this separate reference server, not the platform. */
 (()=>{
-  const german=typeof location!=='undefined'&&/(?:^|[?&])lang=de(?:&|$)/.test(location.search);
+  const german=document.documentElement.lang==='de'||(typeof location!=='undefined'&&/(?:^|[?&])lang=de(?:&|$)/.test(location.search));
   const translations={
     'Skip to content':'Zum Inhalt springen','Server concept':'Serverkonzept','Access':'Zugang','FLAREMP platform':'FLAREMP-Plattform','Reference server navigation':'Referenzserver-Navigation','Choose a planned Reallife theme':'Geplantes Reallife-Thema wählen',
     'Original world concept: groups gather by the waterfront and food truck.':'Originales Weltkonzept: Gruppen am Wasser und beim Foodtruck.',
@@ -33,7 +33,7 @@
     while(walker.nextNode()){const node=walker.currentNode,key=node.textContent.trim();if(translations[key])node.textContent=node.textContent.replace(key,translations[key]);}
     for(const node of document.querySelectorAll('[aria-label],[alt]'))for(const attribute of ['aria-label','alt']){const value=node.getAttribute(attribute);if(translations[value])node.setAttribute(attribute,translations[value]);}
   }
-  for(const node of document.querySelectorAll('[data-reference-language]'))node.setAttribute('aria-current',String(node.dataset.referenceLanguage===(german?'de':'en')));
+  for(const node of document.querySelectorAll('[data-reference-language]')){if(node.dataset.referenceLanguage===(german?'de':'en'))node.setAttribute('aria-current','page');else node.removeAttribute('aria-current');}
   const themes={
     work:{image:'./urban-street-v2.webp',alt:'Original world concept of a coastal city street.',title:'Make a living in your community.',items:['Jobs, qualifications and companies','Trading and a player-driven economy'],summary:'Work & trade · planned for our Reallife server'},
     civic:{image:'./urban-plaza-v2.webp',alt:'Original world concept: groups gather by the waterfront and food truck.',title:'Give the community a say.',items:['Community rules and elections','Public services and a shared budget'],summary:'Town & government · planned for our Reallife server'},

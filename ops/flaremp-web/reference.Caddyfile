@@ -20,7 +20,7 @@
     redir @aliases / permanent
     @home path /
     rewrite @home /reference-server.html
-    @public path /reference-server.html /reference-server.css /reference-server.js /flaremp-logo.webp /favicon.svg /urban-plaza-v2.webp /urban-street-v2.webp /urban-aerial-v2.webp
+    @public path /reference-server.html /reference-server.de.html /reference-server.css /reference-server.js /flaremp-logo.webp /favicon.svg /urban-plaza-v2.webp /urban-street-v2.webp /urban-aerial-v2.webp
     handle @public {
         file_server
     }

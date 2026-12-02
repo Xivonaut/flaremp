@@ -43,6 +43,10 @@ until an operator reviews and updates the root-owned approved hash.
 - Root publisher units: `flaremp-origin-sync.service` and
   `flaremp-origin-sync.timer`.
 - Public release metadata: `https://flaremp.net/release.json`.
+- The separate Reallife vhost serves both `/` (English) and
+  `/reference-server.de.html` (German); the deployment health check includes
+  the German HTML for new releases. Retained older releases remain rollback
+  targets even if they predate this page.
 
 The `deploy.json` fields are `remote`, `branch`, `root`, `state`, `node`,
 `ssh_command`, and `health_url`. The last is `http://127.0.0.1:19876`;

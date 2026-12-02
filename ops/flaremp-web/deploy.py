@@ -15,7 +15,7 @@ import urllib.request
 
 PUBLIC_EXTENSIONS = {'.html', '.css', '.js', '.json', '.webp', '.png', '.jpg',
                      '.jpeg', '.svg', '.ico', '.woff', '.woff2', '.txt', '.xml', '.mp4'}
-REQUIRED = {'index.html', 'development.html', 'reference-server.html', 'reference-server.css', 'reference-server.js', 'site.js', 'site.css',
+REQUIRED = {'index.html', 'development.html', 'reference-server.html', 'reference-server.de.html', 'reference-server.css', 'reference-server.js', 'site.js', 'site.css',
             'showcase.js', 'showcase.css', 'status-summary.js', 'scene-motion.js', 'scene-motion.css',
             'object-motion/region-car.js', 'object-motion/coupe-clean-patch.webp', 'object-motion/movement-compare.css',
             'object-motion/plaza-people.js', 'object-motion/plaza-walk.mp4',
@@ -120,7 +120,7 @@ def health(config, revision):
     if b'./object-motion/movement-compare.css' in entrypoint:
         paths.append('/object-motion/movement-compare.css')
     if b'./reference-server.html' in entrypoint:
-        paths.extend(['/reference-server.html', '/reference-server.css', '/reference-server.js'])
+        paths.extend(['/reference-server.html', '/reference-server.de.html', '/reference-server.css', '/reference-server.js'])
     for path in paths:
         with opener.open(base + path, timeout=8) as response:
             if response.status != 200 or not response.read(64):

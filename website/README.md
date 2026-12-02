@@ -1,5 +1,16 @@
 # FLAREMP Web Experience
 
+## Reference-server languages · 2026-12-02
+
+The separate Reallife reference page now has complete English and German
+static HTML, distinct canonical/alternate metadata and a language switch that
+works without JavaScript. The same three planned themes update in the selected
+language when scripts are enabled. The page remains a separate planned server,
+not a playable FLAREMP release. Validation: 203 Node web tests, 18 web-origin
+and deployment tests, JavaScript syntax and diff checks. The main page,
+development archive and live account frontend still need their own complete
+German/English content passes; this increment does not claim that they do.
+
 ## Central account cutover · 2026-12-02
 
 The public `/account.html`, `/account-assets/*` and `/api/account/v1/*` paths
