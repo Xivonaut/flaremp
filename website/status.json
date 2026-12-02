@@ -30,11 +30,11 @@
     "limitations": "Email is required but unverified. No confirmation mail or email recovery; unverified addresses have no ownership proof. MFA is optional, but once enabled remains required. Public game client/server downloads, playable integration, creator SDK and server provisioning are not implied. This is a separate account subservice; M11 overall remains planned. Exact-commit public CI for the private identity candidate was not observed."
   },
   "publicWebReleaseObservation": {
-    "observedAt": "2026-12-02T16:32:17Z",
-    "sourceCommit": "2bd787f43b5d13d86417d13a4b43f185c9b0c1b1",
-    "websiteTree": "aaa1c839db602de6f3d383614bf97429bffa8bc0",
-    "reviewManifestSha256": "e4955f2e8de6e1bc89da1061523861a4924f31a6ea2d0d3819142386efce094b",
-    "scope": "Server release.json and public release.json matched this exact checked main website revision, deployed at 2026-12-02T15:40:49.574428Z. The German reference page returned HTTPS 200. The identity service, origin sync timer and web deploy timer were active; public account GET returned 200 and the account API registration mode returned direct-unverified.",
+    "observedAt": "2026-12-02T21:37:18Z",
+    "sourceCommit": "0e02b0c7ad9385e2d848feabc939c6614786afb7",
+    "websiteTree": "c71d6a391ae1f6a408a5d1d52b32ef52646c1e06",
+    "reviewManifestSha256": "511c1e7c730157a84e9dee6cda6bf405120c9a8c0c7a3fc504b8dcfdcf81fa33",
+    "scope": "Server release.json and public release.json matched this exact checked main website revision, deployed at 2026-12-02T20:38:36.851983Z. The identity service, origin sync timer and web deploy timer were active; public account GET returned 200 and the account API registration mode returned direct-unverified. The German account alias redirected to the live account page; the separate German reference page was not retested in this observation.",
     "limitations": "This checks one public release and service state, not future uptime, email delivery, a game server, a launcher release, completed site-wide bilingual content or production client/server acceptance."
   },
   "updated": "2026-12-01T08:37:38Z",
