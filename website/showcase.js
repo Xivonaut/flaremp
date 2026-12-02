@@ -129,8 +129,9 @@ const FlareShowcase=(()=>{
 if(typeof document!=='undefined')(()=>{
   const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
   const root=document.documentElement,reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)'),connection=window.navigator?.connection;
-  const motion=$('#motion-toggle'),featureStage=$('#feature-stage'),features=all('[data-feature]'),storyLinks=all('[data-scroll-feature]');
-  let paused=false,activeFeature='streaming',activeRole='player',view='reading';
+  const motion=$('#motion-toggle'),featureStage=$('#feature-stage'),features=all('[data-feature]'),storyLinks=all('[data-scroll-feature]'),storySteps=all('[data-story-feature]'),storyItems=all('[data-scroll-feature],[data-story-feature]');
+  const storyChoice={streaming:['range','interest'],sync:['sync','sync'],mesh:['mesh','mesh'],world:['dimension','dimension'],sdk:['sdk','sdk']};
+  let paused=false,activeFeature='streaming',activeRole='player',view='reading',previewFeature=null,storyDirty=true;
   let featureBusyUntil=0;
   const quiet=()=>paused||reduceMotion.matches||connection?.saveData||document.hidden;
   const setPressed=(selector,attribute,value)=>{for(const button of all(selector))button.setAttribute('aria-pressed',String(button.dataset[attribute]===value));};
@@ -150,7 +151,12 @@ if(typeof document!=='undefined')(()=>{
     const key=name==='streaming'?choice.range:choice[{sync:'sync',mesh:'mesh',world:'dimension',sdk:'sdk'}[name]];
     const model=FlareShowcase.feature(name,key),panel=$(`[data-state-panel="${name}"]`),scene=$(`[data-feature-scene="${name}"]`);
     for(const animation of stateAnimations.get(name)||[])animation.cancel();stateAnimations.delete(name);
-    panel.innerHTML=model.html;panel.dataset.state=key;scene.innerHTML=model.scene;scene.dataset.state=key;
+    panel.innerHTML=model.html;panel.dataset.state=key;
+    scene.innerHTML=model.scene.replace('<div class="concept-scene-key">','<div class="scene-state-overlay" aria-hidden="true"><strong></strong><span></span></div><div class="concept-scene-key">');scene.dataset.state=key;
+    const step=storySteps.find(node=>node.dataset.storyFeature===name&&node.dataset.storyState===key);
+    const overlay=scene.querySelector('.scene-state-overlay');
+    if(overlay){overlay.querySelector('strong').textContent=step?.dataset.storyTitle||'';overlay.querySelector('span').textContent=step?.dataset.storyNote||'';}
+    for(const node of storySteps){if(node.dataset.storyFeature===name&&node.dataset.storyState===key)node.setAttribute('aria-current','step');else node.removeAttribute('aria-current');}
     const id={streaming:'interest',sync:'sync',mesh:'mesh',world:'dimension',sdk:'sdk'}[name];
     $(`#${id}-caption`).textContent=model.summary;
     if(animate&&!quiet())animateState(name,panel,scene);
@@ -174,18 +180,31 @@ if(typeof document!=='undefined')(()=>{
     featureStage.dataset.active=name;paintFeature(name,animate);
   }
   function followHash(focus=false){
+    previewFeature=null;storyDirty=false;
     const hash=window.location.hash,name=FlareShowcase.featureForHash(hash);
     if(name){selectFeature(name);const panel=$(`[data-feature="${name}"]`);if(hash.startsWith('#platform-'))storyLinks.find(link=>link.dataset.scrollFeature===name)?.scrollIntoView({block:'center'});if(focus)panel.focus({preventScroll:true});}
   }
   // The reading position owns the scene. Hover and focus offer a temporary visual preview.
+  function chooseStoryState(node,animate=true){
+    const name=node.dataset.storyFeature,key=node.dataset.storyState;
+    const [property,control]=storyChoice[name];
+    const changed=choice[property]!==key;
+    choice[property]=key;setPressed(`[data-${control}]`,control,key);
+    if(name!==activeFeature)selectFeature(name,animate);
+    else if(changed)paintFeature(name,animate);
+  }
   function updateStory(){
+    if(previewFeature)return;
     const section=$('#technology').getBoundingClientRect();
     if(section.bottom<=0||section.top>=window.innerHeight)return;
     const anchor=window.innerHeight*(window.innerWidth<900?.78:.48);
-    const link=storyLinks.find(node=>{const box=node.getBoundingClientRect();return box.top<=anchor&&box.bottom>anchor;});
-    if(link&&link.dataset.scrollFeature!==activeFeature)selectFeature(link.dataset.scrollFeature,true);
+    const item=storyItems.find(node=>{const box=node.getBoundingClientRect();return box.top<=anchor&&box.bottom>anchor;});
+    if(item?.dataset.storyFeature)chooseStoryState(item);
+    else if(item?.dataset.scrollFeature&&item.dataset.scrollFeature!==activeFeature)selectFeature(item.dataset.scrollFeature,true);
   }
-  for(const link of storyLinks){link.setAttribute('href','#tech-'+link.dataset.scrollFeature);for(const event of ['mouseenter','focus'])link.addEventListener(event,()=>selectFeature(link.dataset.scrollFeature,true));for(const event of ['mouseleave','blur'])link.addEventListener(event,scheduleHero);}
+  const clearPreview=name=>{if(previewFeature===name)previewFeature=null;storyDirty=true;scheduleHero();};
+  for(const link of storyLinks){link.setAttribute('href','#tech-'+link.dataset.scrollFeature);for(const event of ['mouseenter','focus'])link.addEventListener(event,()=>{previewFeature=link.dataset.scrollFeature;selectFeature(previewFeature,true);});for(const event of ['mouseleave','blur'])link.addEventListener(event,()=>clearPreview(link.dataset.scrollFeature));}
+  for(const step of storySteps){for(const event of ['mouseenter','focus'])step.addEventListener(event,()=>{previewFeature=step.dataset.storyFeature;chooseStoryState(step);});for(const event of ['mouseleave','blur'])step.addEventListener(event,()=>clearPreview(step.dataset.storyFeature));step.addEventListener('click',()=>{previewFeature=null;storyDirty=false;chooseStoryState(step);});}
   function renderPerspective(animate=false){
     const model=FlareShowcase.perspective(activeRole),focus=$('[data-perspective-focus]');
     if(!focus.querySelector('[data-perspective-photo="player"]'))focus.innerHTML=['player','server','world'].map(role=>{const m=FlareShowcase.perspective(role);return `<div class="scene-frame" data-perspective-photo="${role}"><img src="${m.src}" width="1672" height="941" alt="Original world concept" loading="lazy" decoding="async"></div>`;}).join('')+'<div class="perspective-caption"><strong data-perspective-title></strong><p data-perspective-caption></p></div>';
@@ -204,6 +223,7 @@ if(typeof document!=='undefined')(()=>{
   // Native links still own history and scrolling. Reveal a deep-linked panel before default navigation.
   document.addEventListener('click',event=>{
     const link=event.target.closest?.('a[href^="#"]');if(!link)return;
+    previewFeature=null;storyDirty=false;
     const name=FlareShowcase.featureForHash(link.hash);if(name)selectFeature(name);
     const menu=link.closest('.mobile-menu');if(menu)menu.open=false;
   });
@@ -247,15 +267,15 @@ if(typeof document!=='undefined')(()=>{
     heroTarget=progress*Math.max(0,heroVideo.duration-.04);
     if(!heroVideo.seeking&&Math.abs(heroVideo.currentTime-heroTarget)>1/30)heroVideo.currentTime=heroTarget;
   }
-  function scheduleHero(){if(!heroFrame)heroFrame=window.requestAnimationFrame(()=>{updateHero();updateStory();});}
+  function scheduleHero(){if(!heroFrame)heroFrame=window.requestAnimationFrame(()=>{updateHero();if(storyDirty){storyDirty=false;updateStory();}});}
   for(const video of [...films,heroVideo].filter(Boolean)){
     video.muted=true;video.addEventListener('loadeddata',()=>{if(!failed.has(video))video.classList.add('is-ready')});
     video.addEventListener('error',()=>{failed.add(video);video.classList.remove('is-ready');video.pause()});
     video.addEventListener('ended',()=>{completed.add(video);refreshMedia()});
   }
   heroVideo?.addEventListener('loadedmetadata',scheduleHero);heroVideo?.addEventListener('seeked',scheduleHero);
-  window.addEventListener('scroll',()=>{if(window.scrollY>0)hasScrolled=true;scheduleHero()},{passive:true});
-  window.addEventListener('resize',scheduleHero,{passive:true});
+  window.addEventListener('scroll',()=>{previewFeature=null;storyDirty=true;if(window.scrollY>0)hasScrolled=true;scheduleHero()},{passive:true});
+  window.addEventListener('resize',()=>{storyDirty=true;scheduleHero()},{passive:true});
   if(typeof window.IntersectionObserver==='function'){
     mediaObserver=new window.IntersectionObserver(entries=>{for(const e of entries){if(e.isIntersecting&&e.intersectionRatio>=.18)visible.add(e.target);else visible.delete(e.target);}refreshMedia();},{threshold:[0,.18]});
     for(const video of films)mediaObserver.observe(video);
