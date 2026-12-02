@@ -24,6 +24,11 @@ restore passed; a root-owned scheduled backup was tested after the public
 round-trip. The checked website change passed 202 Node tests, eight deploy
 tests, JavaScript syntax, JSON parsing and `git diff --check`.
 
+The public static origin is root-owned. The separate origin-sync timer may
+publish a new tested `website/` release only after its exact main commit,
+website tree and file hashes match Git; account routes remain exclusive to the
+identity socket. See `ops/flaremp-web/README.md` for validation and rollback.
+
 ## Current architecture · 2026-12-01
 
 The public FLAREMP page presents the multiplayer platform, a creator blueprint,
