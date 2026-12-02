@@ -11,10 +11,23 @@ filesystem access and CPU/memory limits. No root-owned repository code runs.
 
 Before activation it checks required files, JSON, JavaScript syntax and the full
 `node --test check.mjs` suite. Only public web extensions are copied; README and
-test/build scripts are excluded. Caddy serves `/srv/flaremp/current`, an atomic
-symlink to a checked release. HTTP checks on a loopback-only listener verify
-the served commit, main page and assets. A failed check restores the old link.
-Five releases are retained, including the active and preceding release.
+test/build scripts are excluded. The deployment worker updates
+`/srv/flaremp/current`, an atomic symlink to a checked release. Its loopback-only
+HTTP listener verifies that release. A failed check restores the old link.
+Five worker releases are retained, including the active and preceding release.
+
+Since the central account cutover, public Caddy serves a separate root-owned,
+immutable origin under `/srv/flaremp-origin/releases/`. The public account
+page, assets and API are exclusive routes to the isolated identity service's
+Unix socket. This prevents the deployment user from changing credential-page
+scripts on the shared origin. `flaremp-origin-sync.timer` checks the tested
+worker release every two minutes. It fetches public `main` independently,
+requires the exact commit and `website/` tree, hashes every staged file against
+Git, and switches only the pinned static Caddy root. It validates Caddy and
+checks the homepage, account page, account JavaScript and public release before
+accepting the switch. Any failed validation restores the previous import.
+Changes to the Caddy import outside the publisher stop automatic publication
+until an operator reviews and updates the root-owned approved hash.
 
 ## Server configuration
 
@@ -23,6 +36,12 @@ Five releases are retained, including the active and preceding release.
 - Service/timer: `flaremp-web-deploy.service` / `flaremp-web-deploy.timer`.
 - Private checkout, lock and key: `/var/lib/flaremp-deploy/`.
 - Caddy import: `/etc/caddy/flaremp.Caddyfile`.
+- Root publisher program: `/usr/local/lib/flaremp-origin/origin_sync.py`, with
+  `approved_origin.py` and `draft_origin_manifest.py` in the same directory.
+- Root publisher checkout/hash: `/var/lib/flaremp-origin/repo` and
+  `/var/lib/flaremp-origin/approved-caddy.sha256`.
+- Root publisher units: `flaremp-origin-sync.service` and
+  `flaremp-origin-sync.timer`.
 - Public release metadata: `https://flaremp.net/release.json`.
 
 The `deploy.json` fields are `remote`, `branch`, `root`, `state`, `node`,
@@ -34,8 +53,11 @@ uses only this deploy key, and requires strict host verification.
 
 ```sh
 systemctl status flaremp-web-deploy.timer
+systemctl status flaremp-origin-sync.timer
 journalctl -u flaremp-web-deploy.service -n 40 --no-pager
+journalctl -u flaremp-origin-sync.service -n 40 --no-pager
 systemctl start flaremp-web-deploy.service
+systemctl start flaremp-origin-sync.service
 ```
 
 Rollback to the preceding release also pauses deployment, preventing an
@@ -51,7 +73,8 @@ Resume after fixing `main`:
 runuser -u flaremp-deploy -- python3 /usr/local/lib/flaremp-web/deploy.py --resume
 ```
 
-Stop/start the timer to disable/enable automatic checks. Caddy and existing
+Stop/start both timers to disable/enable automatic checks. The public origin
+publisher reloads Caddy only after a new reviewed website release. Existing
 Schrott und Wunder services do not restart during application updates.
 The production test runtime is an isolated Node v24.23.0 executable at
 `/usr/local/lib/flaremp-web/node`, downloaded from nodejs.org and verified

@@ -1,0 +1,11 @@
+[Unit]
+Description=Check tested FLAREMP website release for reviewed publication
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+Unit=flaremp-origin-sync.service
+Persistent=true
+
+[Install]
+WantedBy=timers.target
