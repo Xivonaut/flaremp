@@ -10,9 +10,12 @@ links relative; the standalone offline preview rewrites them to their public
 destinations. No account or platform-only path is served on the reference
 vhost.
 
-Its own `/robots.txt` and `/sitemap.xml` list only the English root and German
-reference page. They are served from reviewed files in the atomic website
-release; the platform sitemap remains scoped to `flaremp.net`.
+The reviewed release includes separate `reference-robots.txt` and
+`reference-sitemap.xml` files listing only the English root and German
+reference page. The reference vhost will expose them as `/robots.txt` and
+`/sitemap.xml` after its matching Caddy configuration is installed and
+validated. Until then those two public paths return 404. The platform sitemap
+remains scoped to `flaremp.net`.
 
 FLAREMP is the multiplayer platform. Its planned Reallife reference server is
 a separate consumer of that platform. Work, economy, homes, government and
