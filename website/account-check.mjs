@@ -34,7 +34,7 @@ test('unverified example keeps two slots but no email recovery; suspension block
   assert.deepEqual(transition(example('suspended'),{type:'scenario',scenario:'verified'}),example());
 });
 test('account center is reachable and explicitly non-live, with no credential or network path', () => {
-  const home=read('index.html'), page=read('account.html'), script=read('account.js'), css=read('account.css');
+  const home=read('index.html'), page=read('account.html'), german=read('account.de.html'), script=read('account.js'), css=read('account.css');
   assert.ok((home.match(/href="\.\/account\.html"/g)||[]).length>=3);
   assert.match(page,/Development preview/);
   assert.match(page,/Sign-in is not open yet/);
@@ -43,6 +43,13 @@ test('account center is reachable and explicitly non-live, with no credential or
   assert.match(page,/connect-src 'none'; form-action 'none'/);
   assert.match(page,/noindex,follow/);
   assert.match(page,/aria-live="polite"/);
+  assert.match(page,/href="\.\/account\.de\.html"/);
+  assert.match(german,/<html lang="de">/);
+  assert.match(german,/Die Anmeldung ist noch nicht freigeschaltet/);
+  assert.match(german,/href="\.\/account\.html"/);
+  assert.match(description(example('unverified'),'de'),/Wiederherstellung per E-Mail ist nicht verfügbar/);
+  assert.match(german,/connect-src 'none'; form-action 'none'/);
+  assert.doesNotMatch(german,/<form\b|<input\b|type="password"/i);
   assert.doesNotMatch(page,/<form\b|<input\b|type="password"/i);
   assert.doesNotMatch(script,/\bfetch\s*\(|localStorage|sessionStorage|document\.cookie|innerHTML|XMLHttpRequest/);
   assert.match(css,/prefers-reduced-motion:reduce/);
@@ -63,7 +70,7 @@ test('rendered account controls enforce the illustrative limit and global suspen
   const slots=new Element('div'),count=new Element('strong'),badge=new Element('span'),feedback=new Element('p');
   const buttons=['verified','unverified','suspended'].map(scenario=>{const el=new Element('button');el.dataset.scenario=scenario;return el;});
   const nodes={'#slots':slots,'#account-count':count,'#identity-state':badge,'#account-feedback':feedback};
-  const document={querySelector:s=>nodes[s],querySelectorAll:()=>buttons,createElement:tag=>new Element(tag)};
+  const document={documentElement:{lang:'en'},querySelector:s=>nodes[s],querySelectorAll:()=>buttons,createElement:tag=>new Element(tag)};
   runInNewContext(read('account.js').replace(/^export /gm,''),{document});
   assert.equal(count.textContent,'1 / 2');
   slots.querySelector('[data-slot="2"]').click();

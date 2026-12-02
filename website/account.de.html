@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,follow">
+  <meta name="description" content="Entdecke das geplante FLAREMP-Kontozentrum: eine Anmeldung, zwei Spielkonten und plattformweite Zugangsregeln.">
+  <meta name="theme-color" content="#10171f">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">
+  <title>Kontozentrum — FLAREMP</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./account.css">
+</head>
+<body>
+  <a class="skip" href="#main">Zum Inhalt springen</a>
+  <header class="topbar"><a class="brand" href="./index.html" aria-label="FLAREMP Startseite"><img src="./flaremp-logo.webp" width="2048" height="682" alt="FLAREMP"></a><nav aria-label="Hauptnavigation"><a href="./index.html">Entdecken</a><a href="./development.html#progress">Entwicklung</a><a class="current" href="./account.html" aria-current="page">Konto</a><span aria-current="true" lang="de">DE</span><a href="./account.html" lang="en" hreflang="en" aria-label="English">EN</a></nav></header>
+  <main id="main">
+    <section class="account-intro" aria-labelledby="account-title">
+      <div><p class="eyebrow">FLAREMP / Identität</p><h1 id="account-title">Eine Anmeldung.<br><em>Zwei Spielkonten.</em></h1><p class="intro">Eine zentrale FLAREMP-Anmeldung ist geplant. Du wählst eines von zwei Spielkonten für Community-Server. Figuren und Berechtigungen bleiben Sache des jeweiligen Servers.</p></div>
+      <aside class="access-notice"><span class="tag amber">Entwicklungsvorschau</span><h2>Die Anmeldung ist noch nicht freigeschaltet.</h2><p>Dies ist ein interaktives Beispiel mit erfundenen Konten. Es findet keine echte Registrierung, Verarbeitung persönlicher Daten oder Änderung am Server statt.</p><button disabled type="button">Anmelden · folgt später</button></aside>
+    </section>
+    <section class="dashboard" aria-labelledby="dashboard-title">
+      <header class="dashboard-head"><div><p class="eyebrow">Interaktives Beispiel</p><h2 id="dashboard-title">Dein Kontozentrum</h2></div><span class="tag">Synthetische Daten</span></header>
+      <div class="scenario"><span>Szenario auswählen</span><div role="group" aria-label="Beispiel für einen Kontozustand"><button type="button" data-scenario="verified" aria-pressed="false">E-Mail bestätigt</button><button type="button" data-scenario="unverified" aria-pressed="true">E-Mail unbestätigt</button><button type="button" data-scenario="suspended" aria-pressed="false">Sperre als Beispiel</button></div></div>
+      <div class="identity"><div><span class="eyebrow">Zentrales Plattformkonto</span><h3>Beispielspieler</h3><span id="identity-state" class="tag amber">E-Mail unbestätigt · Beispiel</span></div><div class="identity-limit"><strong id="account-count">1 / 2</strong><span>Spielkonto-Plätze</span></div></div>
+      <div class="slots" id="slots" aria-label="Deine zwei Spielkonto-Plätze">
+        <article class="slot"><span class="eyebrow">Platz 01</span><h3>Spielkonto 01</h3><p>Beispielkonto · ausgewählt</p><button type="button" data-select="1" aria-pressed="true" disabled>Ausgewählt</button></article>
+        <article class="slot vacant"><span class="eyebrow">Platz 02</span><h3>Verfügbar</h3><p>Ein zweites Beispielkonto anlegen, niemals ein drittes.</p><button type="button" id="create-account" disabled>Beispielkonto hinzufügen</button></article>
+      </div>
+      <p class="feedback" id="account-feedback" role="status" aria-live="polite">Diese Vorschau läuft lokal und erstellt keine Konten.</p>
+      <noscript><p>Für die interaktiven Beispiele ist JavaScript nötig. Eine Registrierung ist nicht verfügbar.</p></noscript>
+    </section>
+    <section class="principles" aria-label="Grundsätze zu Identität und Moderation">
+      <article><span class="number">01</span><h2>Eine zentrale Anmeldung</h2><p>Die zunächst geplante Registrierung verlangt E-Mail-Adresse und Passwort, aber bis zur Mailzustellung keine E-Mail-Bestätigung. MFA ist freiwillig; nach Aktivierung ist sie beim Anmelden erforderlich. Keine Ausweisprüfung.</p></article>
+      <article><span class="number">02</span><h2>Eigenständige Serverrollen</h2><p>Das gewählte Spielkonto dient dem Server als Referenz. Figuren, Rollen und lokale Sanktionen verwaltet jede Community selbst.</p></article>
+      <article><span class="number">03</span><h2>Plattformweite Sicherheit</h2><p>Nur berechtigte Plattformmoderatoren können globale Sanktionen verhängen. Eine globale Sperre betrifft beide Spielkonten; lokale Einschränkungen gelten nur auf dem jeweiligen Server.</p></article>
+    </section>
+    <section class="privacy"><p class="eyebrow">Datenschutz von Anfang an</p><h2>Deine Anmeldung bleibt bei der Plattform.</h2><p>Server benötigen die Spielkonto-ID und Zugangsentscheidung, nicht deine E-Mail-Adresse oder Zugangsdaten. Die Grenze von zwei Plätzen gilt pro zentralem FLAREMP-Konto. Eine unbestätigte E-Mail kann nicht zur Kontowiederherstellung genutzt werden. Registrierung und sichere Anmeldung sind öffentlich noch nicht verfügbar.</p><a href="./development.html#progress">Entwicklung verfolgen →</a></section>
+  </main>
+  <footer><a href="./index.html">FLAREMP</a><span>Unabhängiges Projekt · Konzept in Entwicklung</span><a href="https://github.com/Xivonaut/flaremp">Öffentlicher Quellcode auf GitHub</a></footer>
+  <script type="module" src="./account.js"></script>
+</body>
+</html>
