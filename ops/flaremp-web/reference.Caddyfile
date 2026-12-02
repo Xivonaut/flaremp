@@ -4,6 +4,8 @@
 (flaremp_reference_redirect) {
     @referenceServer path /reference-server.html
     redir @referenceServer https://reallife.flaremp.net/ permanent
+    @referenceServerGerman path /reference-server.de.html
+    redir @referenceServerGerman https://reallife.flaremp.net/reference-server.de.html permanent
 }
 
 (flaremp_reference_site) {

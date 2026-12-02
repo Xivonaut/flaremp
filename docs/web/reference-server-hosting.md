@@ -1,5 +1,15 @@
 # Separate reference-server website
 
+## Language-route update · 2026-12-02
+
+The reference vhost also serves the reviewed German page at
+`/reference-server.de.html`. The main-host redirect snippet sends that path
+to `https://reallife.flaremp.net/reference-server.de.html`, just as the
+English path redirects to the reference root. The main teaser keeps both
+links relative; the standalone offline preview rewrites them to their public
+destinations. No account or platform-only path is served on the reference
+vhost.
+
 FLAREMP is the multiplayer platform. Its planned Reallife reference server is
 a separate consumer of that platform. Work, economy, homes, government and
 weather belong to the reference-server vision, not mandatory platform rules.

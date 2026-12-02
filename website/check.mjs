@@ -204,12 +204,13 @@ test('public account access is stated separately from unavailable game releases'
   assert.equal(snapshot.publicWebReleaseObservation.websiteTree,'aaa1c839db602de6f3d383614bf97429bffa8bc0');
 });
 test('the separate Reallife concept is directly reachable in German',()=>{
-  assert.match(showcaseHtml,/href="https:\/\/reallife\.flaremp\.net\/reference-server\.de\.html" lang="de" hreflang="de">Deutsch<\/a>/);
+  assert.match(showcaseHtml,/href="\.\/reference-server\.de\.html" lang="de" hreflang="de">Deutsch<\/a>/);
   assert.match(showcaseHtml,/href="\.\/reference-server\.html">Reference server<\/a>/);
 });
 test('portable showcase is self-contained with one compact status and no broken archive links',()=>{
   const preview=makePreview({html:showcaseHtml,css:{'site.css':css,'evidence.css':evidenceCss,'technology.css':technologyCss},script,snapshot});
   assert.match(preview,/Private offline preview · saved evidence only/);assert.doesNotMatch(preview,/href="\.\/development\.html/);assert.doesNotMatch(preview,/<div id="status"/);assert.match(preview,/<p id="showcase-status"/);
+  assert.match(preview,/href="https:\/\/reallife\.flaremp\.net\/reference-server\.de\.html" lang="de"/);
   const dir=mkdtempSync(join(tmpdir(),'flaremp-showcase-')),output=join(dir,'preview.html');try{const cli=fileURLToPath(new URL('make-preview.mjs',import.meta.url));assert.equal(spawnSync(process.execPath,[cli,output]).status,0);assert.equal(readFileSync(output,'utf8'),preview);}finally{unlinkSync(output);rmdirSync(dir)}
 });
 test('planned Reallife city scenario remains separate from gameplay, with one active route',async()=>{

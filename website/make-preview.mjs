@@ -57,7 +57,7 @@ export function makePreview({html,css,script,snapshot,showcaseScript=read('showc
     result=replaceOnce(result,'<section class="build-brief" aria-labelledby="build-brief-title">','<section class="build-brief" aria-labelledby="build-brief-title">\n'+note);
     result=result.replaceAll('href="./index.html"','href="#page-top"').replaceAll('>Return to the FLAREMP experience<','>Back to top<').replaceAll('>Showcase<','>Back to top<');
   }
-  result=result.replaceAll('href="./reference-server.html"','href="https://flaremp.net/reference-server.html"');
+  result=result.replaceAll('href="./reference-server.html"','href="https://flaremp.net/reference-server.html"').replaceAll('href="./reference-server.de.html"','href="https://reallife.flaremp.net/reference-server.de.html"');
   result=replaceOnce(result,'<script src="./status-summary.js" defer></script>','');
   result=replaceOnce(result,'<script src="./'+(publicExperience?'showcase':'site')+'.js" defer></script>','<script type="application/json" id="embedded-status">'+encoded+'</script>\n<script>\n'+summaryScript+'\n'+mainScript+'\n</script>');
   return result;
