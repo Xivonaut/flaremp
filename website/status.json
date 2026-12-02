@@ -30,12 +30,12 @@
     "limitations": "Email is required but unverified. No confirmation mail or email recovery; unverified addresses have no ownership proof. MFA is optional, but once enabled remains required. Public game client/server downloads, playable integration, creator SDK and server provisioning are not implied. This is a separate account subservice; M11 overall remains planned. Exact-commit public CI for the private identity candidate was not observed."
   },
   "publicWebReleaseObservation": {
-    "observedAt": "2026-12-02T14:30:25Z",
-    "sourceCommit": "4b067b6adf234bd6200481123a754ab8464d8ff7",
-    "websiteTree": "ea34e833f966a3101c53fa4bba182e217f891007",
-    "reviewManifestSha256": "0e599a38c5d9600726556e0e864d569f511451aac4089b1ccda944eac6b4c227",
-    "scope": "Public release.json matched this exact checked main website revision. The root-owned origin sync reported that it was already published at 2026-12-02T14:30:25Z. The identity service, backup timer, origin sync timer and web deploy timer were active; public account GET returned 200 and registration mode returned direct-unverified.",
-    "limitations": "This checks one public release and service state, not future uptime, email delivery, a game server, a launcher release or production client/server acceptance."
+    "observedAt": "2026-12-02T16:32:17Z",
+    "sourceCommit": "2bd787f43b5d13d86417d13a4b43f185c9b0c1b1",
+    "websiteTree": "aaa1c839db602de6f3d383614bf97429bffa8bc0",
+    "reviewManifestSha256": "e4955f2e8de6e1bc89da1061523861a4924f31a6ea2d0d3819142386efce094b",
+    "scope": "Server release.json and public release.json matched this exact checked main website revision, deployed at 2026-12-02T15:40:49.574428Z. The German reference page returned HTTPS 200. The identity service, origin sync timer and web deploy timer were active; public account GET returned 200 and the account API registration mode returned direct-unverified.",
+    "limitations": "This checks one public release and service state, not future uptime, email delivery, a game server, a launcher release, completed site-wide bilingual content or production client/server acceptance."
   },
   "updated": "2026-12-01T08:37:38Z",
   "webBranchCheck": {

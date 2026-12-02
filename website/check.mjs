@@ -200,8 +200,12 @@ test('public account access is stated separately from unavailable game releases'
   assert.equal(identity.reviewedWebsiteTree,'9c0ace38b39f43db5517b9387fb85a7c6c8e98b7');
   assert.match(identity.scope,/synthetic account completed direct registration/);
   assert.match(identity.limitations,/No confirmation mail or email recovery/);
-  assert.equal(snapshot.publicWebReleaseObservation.sourceCommit,'4b067b6adf234bd6200481123a754ab8464d8ff7');
-  assert.equal(snapshot.publicWebReleaseObservation.websiteTree,'ea34e833f966a3101c53fa4bba182e217f891007');
+  assert.equal(snapshot.publicWebReleaseObservation.sourceCommit,'2bd787f43b5d13d86417d13a4b43f185c9b0c1b1');
+  assert.equal(snapshot.publicWebReleaseObservation.websiteTree,'aaa1c839db602de6f3d383614bf97429bffa8bc0');
+});
+test('the separate Reallife concept is directly reachable in German',()=>{
+  assert.match(showcaseHtml,/href="https:\/\/reallife\.flaremp\.net\/reference-server\.de\.html" lang="de" hreflang="de">Deutsch<\/a>/);
+  assert.match(showcaseHtml,/href="\.\/reference-server\.html">Reference server<\/a>/);
 });
 test('portable showcase is self-contained with one compact status and no broken archive links',()=>{
   const preview=makePreview({html:showcaseHtml,css:{'site.css':css,'evidence.css':evidenceCss,'technology.css':technologyCss},script,snapshot});
