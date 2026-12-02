@@ -134,7 +134,18 @@ if(typeof document!=='undefined')(()=>{
   let paused=false,activeFeature='streaming',activeRole='player',view='reading',previewFeature=null,storyDirty=true;
   let featureBusyUntil=0;
   const quiet=()=>paused||reduceMotion.matches||connection?.saveData||document.hidden;
-  const setPressed=(selector,attribute,value)=>{for(const button of all(selector))button.setAttribute('aria-pressed',String(button.dataset[attribute]===value));};
+  const setPressed=(selector,attribute,value)=>{
+    for(const button of all(selector)){
+      const selected=button.dataset[attribute]===value;
+      button.setAttribute('aria-pressed',String(selected));
+      if(!selected||!button.closest('.feature-controls'))continue;
+      const rail=button.closest('.choices');
+      if(!rail||rail.scrollWidth<=rail.clientWidth)continue;
+      const item=button.getBoundingClientRect(),viewport=rail.getBoundingClientRect();
+      if(item.left<viewport.left)rail.scrollLeft-=viewport.left-item.left;
+      else if(item.right>viewport.right)rail.scrollLeft+=item.right-viewport.right;
+    }
+  };
   const stateAnimations=new Map();
   function settleStateAnimations(){for(const animations of stateAnimations.values())for(const animation of animations)animation.cancel();stateAnimations.clear();}
   function animateState(name,panel,scene){

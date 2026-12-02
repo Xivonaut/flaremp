@@ -119,6 +119,21 @@ test('scroll position changes the visible feature while hover and focus preview 
   assert.equal(ui.get('#feature-stage').dataset.active,'sdk');assert.equal(ui.animations.length,before);
   assert.match(ui.get('[data-feature-scene="sdk"] .scene-state-overlay').textContent,/Runtime planned/);
 });
+test('scroll-selected mobile states stay visible in their horizontal control rail',()=>{
+  const ui=simulate(),buttons=ui.root.querySelectorAll('[data-sync]'),rail=buttons[0].closest('.choices');
+  rail.clientWidth=180;rail.scrollWidth=buttons.length*95;rail.scrollLeft=0;
+  rail.getBoundingClientRect=()=>({left:0,right:180});
+  buttons.forEach((button,index)=>button.getBoundingClientRect=()=>({left:index*95-rail.scrollLeft,right:(index+1)*95-rail.scrollLeft}));
+  ui.get('#technology').getBoundingClientRect=()=>({top:-100,bottom:4000});
+  const items=ui.root.querySelectorAll('[data-scroll-feature],[data-story-feature]');
+  const hold=ui.get('[data-story-feature="sync"][data-story-state="hold"]');
+  items.forEach(item=>item.getBoundingClientRect=()=>item===hold?{top:600,bottom:840}:{top:1000,bottom:1240});
+  ui.window.innerWidth=390;ui.window.scrollY=720;ui.dispatch('scroll');ui.drain();
+  assert.equal(rail.scrollLeft,295,'the fifth selected state is fully revealed');
+  assert.equal(buttons[4].attrs['aria-pressed'],'true');
+  assert.equal(ui.window.scrollY,720,'revealing the control does not scroll the page');
+  ui.click('sync','predict');assert.equal(rail.scrollLeft,0,'earlier states remain reachable');
+});
 test('pause, reduced motion, Save Data and hidden tabs retain identical complete outcomes and cancel finite transitions',()=>{
   for(const mode of ['paused','reduced','saveData','hidden']){const ui=simulate({reduced:mode==='reduced',saveData:mode==='saveData'});if(mode==='paused')ui.get('#motion-toggle').fire('click');if(mode==='hidden'){ui.document.hidden=true;ui.dispatch('visibilitychange');}const before=ui.animations.length;for(const [name,keys]of Object.entries(cases))for(const key of keys){select(ui,name);ui.click(attr[name],key);assert.equal(ui.get(`[data-state-panel="${name}"]`).innerHTML,models.feature(name,key).html);const drawing=ui.get(`[data-feature-scene="${name}"]`);assert.equal(drawing.innerHTML.replace('<div class="scene-state-overlay" aria-hidden="true"><strong></strong><span></span></div>',''),models.feature(name,key).scene);assert.ok(drawing.querySelector('.scene-state-overlay').textContent.trim());}assert.equal(ui.animations.length,before);}
   const ui=simulate();ui.click('interest','wide');const running=ui.animations.filter(a=>!a.cancelled);assert.ok(running.length);ui.document.hidden=true;ui.dispatch('visibilitychange');assert.ok(running.every(a=>a.cancelled));assert.match(ui.get('[data-state-panel="streaming"]').textContent,/5 of 6/);
