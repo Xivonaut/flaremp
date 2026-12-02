@@ -121,13 +121,15 @@ test('scroll position changes the visible feature while hover and focus preview 
 });
 test('scroll-selected mobile states stay visible in their horizontal control rail',()=>{
   const ui=simulate(),buttons=ui.root.querySelectorAll('[data-sync]'),rail=buttons[0].closest('.choices');
-  rail.clientWidth=180;rail.scrollWidth=buttons.length*95;rail.scrollLeft=0;
+  Object.defineProperty(rail,'clientWidth',{get:()=>rail.closest('[data-feature]').hidden?0:180});
+  rail.scrollWidth=buttons.length*95;rail.scrollLeft=0;
   rail.getBoundingClientRect=()=>({left:0,right:180});
   buttons.forEach((button,index)=>button.getBoundingClientRect=()=>({left:index*95-rail.scrollLeft,right:(index+1)*95-rail.scrollLeft}));
   ui.get('#technology').getBoundingClientRect=()=>({top:-100,bottom:4000});
   const items=ui.root.querySelectorAll('[data-scroll-feature],[data-story-feature]');
   const hold=ui.get('[data-story-feature="sync"][data-story-state="hold"]');
   items.forEach(item=>item.getBoundingClientRect=()=>item===hold?{top:600,bottom:840}:{top:1000,bottom:1240});
+  assert.equal(rail.clientWidth,0,'Movement controls start inside a hidden feature');
   ui.window.innerWidth=390;ui.window.scrollY=720;ui.dispatch('scroll');ui.drain();
   assert.equal(rail.scrollLeft,295,'the fifth selected state is fully revealed');
   assert.equal(buttons[4].attrs['aria-pressed'],'true');

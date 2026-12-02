@@ -140,7 +140,7 @@ if(typeof document!=='undefined')(()=>{
       button.setAttribute('aria-pressed',String(selected));
       if(!selected||!button.closest('.feature-controls'))continue;
       const rail=button.closest('.choices');
-      if(!rail||rail.scrollWidth<=rail.clientWidth)continue;
+      if(!rail?.clientWidth||rail.scrollWidth<=rail.clientWidth)continue;
       const item=button.getBoundingClientRect(),viewport=rail.getBoundingClientRect();
       if(item.left<viewport.left)rail.scrollLeft-=viewport.left-item.left;
       else if(item.right>viewport.right)rail.scrollLeft+=item.right-viewport.right;
@@ -200,9 +200,10 @@ if(typeof document!=='undefined')(()=>{
     const name=node.dataset.storyFeature,key=node.dataset.storyState;
     const [property,control]=storyChoice[name];
     const changed=choice[property]!==key;
-    choice[property]=key;setPressed(`[data-${control}]`,control,key);
+    choice[property]=key;
     if(name!==activeFeature)selectFeature(name,animate);
     else if(changed)paintFeature(name,animate);
+    setPressed(`[data-${control}]`,control,key);
   }
   function updateStory(){
     if(previewFeature)return;
