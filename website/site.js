@@ -1928,7 +1928,7 @@ async function loadStatusSnapshot(){
 }
 // The showcase never constructs the engineering evidence directory or panels.
 // Its compact date is an observation, not a feature or release confirmation.
-function renderShowcaseStatus(data){const target=document.querySelector('#showcase-status');if(!target)return;const text=showcaseStatusText(data);if(text)target.textContent=text;}
+function renderShowcaseStatus(data){const target=document.querySelector('#showcase-status');if(!target)return;const text=showcaseStatusText(data,document.documentElement.lang);if(text)target.textContent=text;}
 function appendCoreObservation(target, observation) {
   if (!validCoreObservation(observation)) return;
   const section = el('section', undefined, 'notice core-observation');

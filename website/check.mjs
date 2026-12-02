@@ -20,6 +20,20 @@ const evidenceCss=read('evidence.css');
 const technologyCss=read('technology.css');
 const archiveCss=read('archive.css');
 
+test('compact public status uses one evidence gate and date in both languages',()=>{
+  const {showcaseStatusText}=runInNewContext(statusSummary+'\n({showcaseStatusText})');
+  const english=showcaseStatusText(snapshot,'en');
+  const german=showcaseStatusText(snapshot,'de');
+  const date=english.match(/status observed (\d{4}-\d{2}-\d{2})/)?.[1];
+  assert.ok(date);
+  assert.match(english,/foundation verified/);
+  assert.equal(german,'Öffentliche Entwicklung · Grundlage verifiziert · Status beobachtet am '+date+' · keine Veröffentlichung verfügbar.');
+  const unverified={...snapshot,foundationGate:{...snapshot.foundationGate,merged:false}};
+  assert.doesNotMatch(showcaseStatusText(unverified,'en'),/foundation verified/);
+  assert.doesNotMatch(showcaseStatusText(unverified,'de'),/Grundlage verifiziert/);
+  assert.equal(showcaseStatusText({...snapshot,coreCommit:'invalid'},'de'),undefined);
+});
+
 test('reference server German choice translates static and selected states without changing the server boundary',()=>{
   const textNode={textContent:'No public access yet.'},meta={setAttribute(){}};
   const image={},state={dataset:{}},caption={},anchors=['de','en'].map(dataReferenceLanguage=>({dataset:{referenceLanguage:dataReferenceLanguage},setAttribute(key,value){this[key]=value},removeAttribute(key){delete this[key]}}));

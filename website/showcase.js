@@ -284,5 +284,5 @@ if(typeof document!=='undefined')(()=>{
   // Load exactly the same saved summary used by the engineering archive; offline previews never fetch.
   const embedded=$('#embedded-status');
   const statusPromise=embedded?Promise.resolve().then(()=>JSON.parse(embedded.textContent)):fetch('./status.json',{cache:'no-store'}).then(response=>{if(!response.ok)throw Error('snapshot');return response.json()});
-  statusPromise.then(data=>{const summary=showcaseStatusText(data);if(summary)$('#showcase-status').textContent=summary;}).catch(()=>{});
+  statusPromise.then(data=>{const summary=showcaseStatusText(data,document.documentElement.lang);if(summary)$('#showcase-status').textContent=summary;}).catch(()=>{});
 })();

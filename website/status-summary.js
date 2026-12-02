@@ -13,12 +13,13 @@ function validCoreObservation(observation) {
     /^\d+$/.test(observation.runId) && Number.isFinite(Date.parse(observation.observedAt));
 }
 
-function showcaseStatusText(data){
+function showcaseStatusText(data, language='en'){
   if(!/^[a-f0-9]{40}$/.test(data?.coreCommit||'')||!Array.isArray(data?.milestones)||!Number.isFinite(Date.parse(data.updated)))return;
   const observation = data.latestCoreObservation;
   const observedAt = validCoreObservation(observation) &&
     Date.parse(observation.observedAt) >= Date.parse(data.updated) ? observation.observedAt : data.updated;
   const observed=new Date(observedAt).toISOString().slice(0,10);
   const foundation=observedFoundationGate(data)&&data.milestones.some(x=>x.id==='M01'&&x.status==='verified');
+  if(language==='de')return 'Öffentliche Entwicklung · '+(foundation?'Grundlage verifiziert · ':'')+'Status beobachtet am '+observed+' · keine Veröffentlichung verfügbar.';
   return 'Public development · '+(foundation?'foundation verified · ':'')+'status observed '+observed+' · release not available.';
 }
