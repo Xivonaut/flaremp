@@ -20,6 +20,19 @@ const evidenceCss=read('evidence.css');
 const technologyCss=read('technology.css');
 const archiveCss=read('archive.css');
 
+test('reference server German choice translates static and selected states without changing the server boundary',()=>{
+  const textNode={textContent:'No public access yet.'},meta={setAttribute(){}};
+  const image={},state={dataset:{}},caption={},anchors=['de','en'].map(dataReferenceLanguage=>({dataset:{referenceLanguage:dataReferenceLanguage},setAttribute(key,value){this[key]=value}}));
+  const buttons=['work','civic','home'].map(life=>({dataset:{life},setAttribute(key,value){this[key]=value},addEventListener(key,fn){this.select=fn}}));
+  const walker={nextNode(){if(this.done)return false;this.done=true;this.currentNode=textNode;return true}};
+  const document={documentElement:{lang:'en',classList:{add(){}}},body:{},title:'',createTreeWalker(){return walker},querySelector(selector){return selector.startsWith('meta')?meta:({'#reference-image':image,'#reference-state':state,'#reference-caption':caption})[selector]},querySelectorAll(selector){return selector==='[data-life]'?buttons:selector==='[data-reference-language]'?anchors:[]}};
+  runInNewContext(read('reference-server.js'),{document,location:{search:'?lang=de'},NodeFilter:{SHOW_TEXT:4}});
+  assert.equal(document.documentElement.lang,'de');assert.equal(textNode.textContent,'Noch kein öffentlicher Zugang.');
+  assert.equal(anchors[0]['aria-current'],'true');assert.equal(anchors[1]['aria-current'],'false');
+  buttons[0].select();assert.match(state.innerHTML,/Jobs, Qualifikationen und Unternehmen/);assert.match(caption.textContent,/für unseren Reallife-Server geplant/);
+  buttons[2].select();assert.match(state.innerHTML,/Wohnraum und dauerhafte Orte/);assert.match(image.alt,/Originales Luftbildkonzept/);
+});
+
 test('status snapshot has unique, explicit milestones and revision evidence',()=>{
   assert.equal(snapshot.milestones.length,15);
   assert.equal(new Set(snapshot.milestones.map(x=>x.id)).size,15);
