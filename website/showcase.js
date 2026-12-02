@@ -122,14 +122,14 @@ const FlareShowcase=(()=>{
     if(key==='world')return {src:imageURL(assets.plaza),title:'World / A shared context',caption:'Visibility and membership belong to platform concepts; each server defines its gameplay.'};
     return {src:imageURL(assets.street),title:'Player / A presentation',caption:'Prediction and interpolation are presentation concepts. A graphical client is planned.'};
   }
-  const featureForHash=hash=>({'#platform-client':'sync','#platform-server':'mesh','#platform-creator':'sdk','#tech-streaming':'streaming','#tech-sync':'sync','#tech-mesh':'mesh','#tech-world':'world','#tech-sdk':'sdk'})[hash]||null;
+  const featureForHash=hash=>({'#platform-client':'sync','#platform-server':'mesh','#platform-creator':'sdk','#tech-streaming':'streaming','#tech-sync':'sync','#tech-mesh':'mesh','#tech-world':'world','#tech-sdk':'sdk','#feature-panel-streaming':'streaming','#feature-panel-sync':'sync','#feature-panel-mesh':'mesh','#feature-panel-world':'world','#feature-panel-sdk':'sdk'})[hash]||null;
   return {feature,blueprint,perspective,featureForHash,streaming,sync,mesh,world,sdk};
 })();
 
 if(typeof document!=='undefined')(()=>{
   const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
   const root=document.documentElement,reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)'),connection=window.navigator?.connection;
-  const motion=$('#motion-toggle'),featureStage=$('#feature-stage'),features=all('[data-feature]');
+  const motion=$('#motion-toggle'),featureStage=$('#feature-stage'),features=all('[data-feature]'),storyLinks=all('[data-scroll-feature]');
   let paused=false,activeFeature='streaming',activeRole='player',view='reading';
   let featureBusyUntil=0;
   const quiet=()=>paused||reduceMotion.matches||connection?.saveData||document.hidden;
@@ -175,8 +175,17 @@ if(typeof document!=='undefined')(()=>{
   }
   function followHash(focus=false){
     const hash=window.location.hash,name=FlareShowcase.featureForHash(hash);
-    if(name){selectFeature(name);const panel=$(`[data-feature="${name}"]`);if(hash.startsWith('#platform-'))panel.scrollIntoView({block:'start'});if(focus)panel.focus({preventScroll:true});}
+    if(name){selectFeature(name);const panel=$(`[data-feature="${name}"]`);if(hash.startsWith('#platform-'))storyLinks.find(link=>link.dataset.scrollFeature===name)?.scrollIntoView({block:'center'});if(focus)panel.focus({preventScroll:true});}
   }
+  // The reading position owns the scene. Hover and focus offer a temporary visual preview.
+  function updateStory(){
+    const section=$('#technology').getBoundingClientRect();
+    if(section.bottom<=0||section.top>=window.innerHeight)return;
+    const anchor=window.innerHeight*(window.innerWidth<900?.78:.48);
+    const link=storyLinks.find(node=>{const box=node.getBoundingClientRect();return box.top<=anchor&&box.bottom>anchor;});
+    if(link&&link.dataset.scrollFeature!==activeFeature)selectFeature(link.dataset.scrollFeature,true);
+  }
+  for(const link of storyLinks){link.setAttribute('href','#tech-'+link.dataset.scrollFeature);for(const event of ['mouseenter','focus'])link.addEventListener(event,()=>selectFeature(link.dataset.scrollFeature,true));for(const event of ['mouseleave','blur'])link.addEventListener(event,scheduleHero);}
   function renderPerspective(animate=false){
     const model=FlareShowcase.perspective(activeRole),focus=$('[data-perspective-focus]');
     if(!focus.querySelector('[data-perspective-photo="player"]'))focus.innerHTML=['player','server','world'].map(role=>{const m=FlareShowcase.perspective(role);return `<div class="scene-frame" data-perspective-photo="${role}"><img src="${m.src}" width="1672" height="941" alt="Original world concept" loading="lazy" decoding="async"></div>`;}).join('')+'<div class="perspective-caption"><strong data-perspective-title></strong><p data-perspective-caption></p></div>';
@@ -238,7 +247,7 @@ if(typeof document!=='undefined')(()=>{
     heroTarget=progress*Math.max(0,heroVideo.duration-.04);
     if(!heroVideo.seeking&&Math.abs(heroVideo.currentTime-heroTarget)>1/30)heroVideo.currentTime=heroTarget;
   }
-  function scheduleHero(){if(!heroFrame)heroFrame=window.requestAnimationFrame(updateHero);}
+  function scheduleHero(){if(!heroFrame)heroFrame=window.requestAnimationFrame(()=>{updateHero();updateStory();});}
   for(const video of [...films,heroVideo].filter(Boolean)){
     video.muted=true;video.addEventListener('loadeddata',()=>{if(!failed.has(video))video.classList.add('is-ready')});
     video.addEventListener('error',()=>{failed.add(video);video.classList.remove('is-ready');video.pause()});
@@ -255,6 +264,7 @@ if(typeof document!=='undefined')(()=>{
   }
   renderBlueprint();for(const name of ['streaming','sync','mesh','world','sdk'])paintFeature(name,false);renderPerspective();
   selectFeature(FlareShowcase.featureForHash(window.location.hash)||activeFeature);followHash();
+  for(const detail of all('.feature-detail'))detail.removeAttribute('open');
   root.classList.add('experience-ready');syncMotion();
   // Load exactly the same saved summary used by the engineering archive; offline previews never fetch.
   const embedded=$('#embedded-status');

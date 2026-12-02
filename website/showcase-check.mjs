@@ -85,6 +85,30 @@ test('native fragment and role-alias navigation preserve selected states on back
   const ui=simulate({hash:'#tech-mesh'});ui.click('mesh','blocked');for(const hash of ['#tech-sync','#platform-server','#platform-creator','#tech-streaming','#tech-world','#tech-mesh']){ui.window.location.hash=hash;ui.dispatch('hashchange');const expected=models.featureForHash(hash);assert.deepEqual(ui.root.querySelectorAll('[data-feature]').filter(p=>!p.hidden).map(p=>p.dataset.feature),[expected]);assert.ok(ui.get(`[data-feature="${expected}"]`).focused);}
   assert.equal(ui.get('[data-state-panel="mesh"]').dataset.state,'blocked');assert.match(ui.get('#mesh-caption').textContent,/A is the only active writer/);
 });
+test('scroll position changes the visible feature while hover and focus preview its scene',()=>{
+  const ui=simulate(),links=ui.root.querySelectorAll('[data-scroll-feature]');
+  assert.equal(links.length,5);
+  assert.deepEqual(links.map(link=>link.attrs.id),['tech-streaming','tech-sync','tech-mesh','tech-world','tech-sdk']);
+  for(const name of Object.keys(cases)){assert.match(html,new RegExp(`href="#feature-panel-${name}" id="tech-${name}"`));assert.equal(ui.get('#tech-'+name).hash,'#tech-'+name);}
+  assert.equal(ui.root.querySelectorAll('.feature-detail').length,5);
+  assert.ok(ui.root.querySelectorAll('.feature-detail').every(detail=>!('open'in detail.attrs)));
+  ui.get('#technology').getBoundingClientRect=()=>({top:-100,bottom:4000});
+  let step=0;
+  links.forEach((link,i)=>link.getBoundingClientRect=()=>({top:(i-step)*500,bottom:(i-step+1)*500}));
+  step=2;ui.dispatch('scroll');ui.drain();
+  assert.deepEqual(ui.root.querySelectorAll('[data-feature]').filter(panel=>!panel.hidden).map(panel=>panel.dataset.feature),['mesh']);
+  assert.equal(ui.get('#tech-mesh').attrs['aria-current'],'true');
+  assert.equal(ui.window.location.hash,'');
+  ui.get('#tech-sdk').fire('mouseenter');
+  assert.equal(ui.get('#feature-stage').dataset.active,'sdk');
+  assert.ok(ui.get('[data-feature-scene="sdk"]').querySelector('svg'));
+  ui.get('#tech-sdk').fire('mouseleave');ui.drain();
+  assert.equal(ui.get('#feature-stage').dataset.active,'mesh');
+  ui.get('#tech-world').fire('focus');assert.equal(ui.get('#feature-stage').dataset.active,'world');
+  step=3;ui.dispatch('scroll');ui.drain();assert.equal(ui.get('#feature-stage').dataset.active,'world');
+  ui.get('#motion-toggle').fire('click');step=4;const before=ui.animations.length;ui.dispatch('scroll');ui.drain();
+  assert.equal(ui.get('#feature-stage').dataset.active,'sdk');assert.equal(ui.animations.length,before);
+});
 test('pause, reduced motion, Save Data and hidden tabs retain identical complete outcomes and cancel finite transitions',()=>{
   for(const mode of ['paused','reduced','saveData','hidden']){const ui=simulate({reduced:mode==='reduced',saveData:mode==='saveData'});if(mode==='paused')ui.get('#motion-toggle').fire('click');if(mode==='hidden'){ui.document.hidden=true;ui.dispatch('visibilitychange');}const before=ui.animations.length;for(const [name,keys]of Object.entries(cases))for(const key of keys){select(ui,name);ui.click(attr[name],key);assert.equal(ui.get(`[data-state-panel="${name}"]`).innerHTML,models.feature(name,key).html);assert.equal(ui.get(`[data-feature-scene="${name}"]`).innerHTML,models.feature(name,key).scene);}assert.equal(ui.animations.length,before);}
   const ui=simulate();ui.click('interest','wide');const running=ui.animations.filter(a=>!a.cancelled);assert.ok(running.length);ui.document.hidden=true;ui.dispatch('visibilitychange');assert.ok(running.every(a=>a.cancelled));assert.match(ui.get('[data-state-panel="streaming"]').textContent,/5 of 6/);
