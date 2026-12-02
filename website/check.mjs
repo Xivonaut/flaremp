@@ -39,7 +39,6 @@ test('reference server has complete static German copy and distinct language met
   assert.match(de,/<link rel="canonical" href="https:\/\/reallife\.flaremp\.net\/reference-server\.de\.html">/);
   assert.match(de,/Geplante Gamemode-Ideen/);assert.match(de,/kein öffentlicher Zugang/);
   assert.doesNotMatch(de,/These are ideas|planned for our|covers jobs|Explore the|No public access yet/);
-  assert.match(read('../ops/flaremp-web/reference.Caddyfile'),/\/reference-server\.de\.html/);
 });
 
 test('status snapshot has unique, explicit milestones and revision evidence',()=>{

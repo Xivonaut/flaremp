@@ -18,6 +18,10 @@ SPEC.loader.exec_module(deployment)
 
 
 class DeploymentTest(unittest.TestCase):
+    def test_reference_language_route_is_checked_for_new_releases(self):
+        self.assertIn('reference-server.de.html', deployment.REQUIRED)
+        self.assertIn('/reference-server.de.html', Path(__file__).with_name('reference.Caddyfile').read_text())
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
