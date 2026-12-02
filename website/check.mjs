@@ -178,7 +178,7 @@ test('showcase keeps the five interactive chapters but separates the detailed ro
   assert.equal((operators.match(/<dt>/g)||[]).length,7);assert.equal((operators.match(/<dd>/g)||[]).length,7);
   assert.deepEqual([...operators.matchAll(/class="operator-status" data-state="([^"]+)">([^<]+)/g)].map(m=>[m[1],m[2]]),[['planned','Planned'],['local','Local foundation'],['planned','Planned'],['local','Local foundation'],['local','Local foundation'],['local','Local foundation'],['unknown','Not established']]);
   const operatorWords=operators.replace(/<[^>]+>/g,' ').replace(/&amp;/g,'&').trim().split(/\s+/).length;assert.ok(operatorWords>=150&&operatorWords<=190);
-  assert.match(operators,/production authentication and encrypted networking remain pending/);assert.match(operators,/public client\/server downloads are not available/);
+  assert.match(operators,/authenticated game sessions and encrypted game networking remain pending\. Website accounts are a separate service/);assert.match(operators,/public client\/server downloads are not available/);
   assert.doesNotMatch(operators,/<svg|<img|<video|<button|\b(?:128|256|512|1,000|32 GiB|16 GiB)\b/);
   assert.match(showcaseHtml,/href="\.\/development\.html#progress"/);assert.match(html,/href="\.\/index\.html">Return to the FLAREMP experience/);assert.match(showcaseHtml,/Downloads unavailable/);assert.match(showcaseHtml,/Server browser planned/);
   assert.match(showcaseHtml, /href="https:\/\/github\.com\/Xivonaut\/flaremp">Public source on GitHub/);

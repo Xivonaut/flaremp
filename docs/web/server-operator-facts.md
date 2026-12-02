@@ -1,5 +1,16 @@
 # FLAREMP: Serverbetreiber-Fakten — Arbeitsnotiz, 2026-12-01
 
+## Präzisierung, 2026-12-02
+
+Die untenstehende Arbeitsnotiz beschreibt den damaligen Stand des Spielserver-Cores.
+Der spätere öffentliche Identitätsdienst bietet Website-Konten und direkte
+Registrierung ohne E-Mail-Bestätigung; seine gesonderte Abnahme ist in
+`website/status.json` unter `publicIdentityObservation` revisionsgepinnt.
+Das ist keine authentifizierte Spielsession. Deshalb grenzt die aktuelle
+Besucher-Copy ausdrücklich **Spielsession-Authentifizierung und verschlüsseltes
+Spielnetzwerk** als weiterhin offen von den Website-Konten ab. Die historischen
+Quellenangaben der Notiz bleiben unverändert.
+
 Nur lesend recherchiert; keine Produkt-, Core-, Status- oder Motiondateien geändert. Keine Veröffentlichung. Quellen zuletzt am **2026-12-01 um 20:18 UTC** erneut geprüft.
 
 ## Geprüfter aktueller Stand
