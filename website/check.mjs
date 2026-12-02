@@ -181,6 +181,7 @@ test('showcase keeps the five interactive chapters but separates the detailed ro
 });
 test('public account access is stated separately from unavailable game releases',()=>{
   assert.match(showcaseHtml,/Log in \/ Register<\/a>/);
+  assert.match(showcaseHtml,/<div class="hero-actions">[^\n]*href="\.\/account\.html">Log in \/ Register<\/a>/);
   assert.match(showcaseHtml,/FLAREMP accounts are open: register with email and password/);
   assert.match(showcaseHtml,/Email confirmation and email recovery are unavailable for now; MFA is optional/);
   assert.match(html,/Account access: On 2026-12-02/);
@@ -191,6 +192,8 @@ test('public account access is stated separately from unavailable game releases'
   assert.equal(identity.reviewedWebsiteTree,'9c0ace38b39f43db5517b9387fb85a7c6c8e98b7');
   assert.match(identity.scope,/synthetic account completed direct registration/);
   assert.match(identity.limitations,/No confirmation mail or email recovery/);
+  assert.equal(snapshot.publicWebReleaseObservation.sourceCommit,'4b067b6adf234bd6200481123a754ab8464d8ff7');
+  assert.equal(snapshot.publicWebReleaseObservation.websiteTree,'ea34e833f966a3101c53fa4bba182e217f891007');
 });
 test('portable showcase is self-contained with one compact status and no broken archive links',()=>{
   const preview=makePreview({html:showcaseHtml,css:{'site.css':css,'evidence.css':evidenceCss,'technology.css':technologyCss},script,snapshot});
