@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://reallife.flaremp.net/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://reallife.flaremp.net/" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://reallife.flaremp.net/reference-server.de.html" />
+  </url>
+  <url>
+    <loc>https://reallife.flaremp.net/reference-server.de.html</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://reallife.flaremp.net/" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://reallife.flaremp.net/reference-server.de.html" />
+  </url>
+</urlset>

@@ -51,8 +51,22 @@ test('reference server has complete static German copy and distinct language met
   assert.match(en,/<html lang="en">/);assert.match(de,/<html lang="de">/);
   assert.match(en,/hreflang="de" href="https:\/\/reallife\.flaremp\.net\/reference-server\.de\.html"/);
   assert.match(de,/<link rel="canonical" href="https:\/\/reallife\.flaremp\.net\/reference-server\.de\.html">/);
+  assert.match(en,/<meta property="og:locale" content="en_US">/);
+  assert.match(de,/<meta property="og:locale" content="de_DE">/);
   assert.match(de,/Geplante Gamemode-Ideen/);assert.match(de,/kein öffentlicher Zugang/);
   assert.doesNotMatch(de,/These are ideas|planned for our|covers jobs|Explore the|No public access yet/);
+});
+
+test('reference sitemap lists only the separate English and German pages',()=>{
+  const map=read('reference-sitemap.xml'),robots=read('reference-robots.txt');
+  assert.deepEqual([...map.matchAll(/<loc>([^<]+)<\/loc>/g)].map(match=>match[1]),[
+    'https://reallife.flaremp.net/',
+    'https://reallife.flaremp.net/reference-server.de.html'
+  ]);
+  assert.equal((map.match(/hreflang="en"/g)||[]).length,2);
+  assert.equal((map.match(/hreflang="de"/g)||[]).length,2);
+  assert.doesNotMatch(map,/https:\/\/flaremp\.net\//);
+  assert.match(robots,/^Sitemap: https:\/\/reallife\.flaremp\.net\/sitemap\.xml$/m);
 });
 
 test('status snapshot has unique, explicit milestones and revision evidence',()=>{

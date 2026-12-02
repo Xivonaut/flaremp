@@ -20,9 +20,13 @@ SPEC.loader.exec_module(deployment)
 class DeploymentTest(unittest.TestCase):
     def test_reference_language_route_is_checked_for_new_releases(self):
         self.assertIn('reference-server.de.html', deployment.REQUIRED)
+        self.assertIn('reference-robots.txt', deployment.REQUIRED)
+        self.assertIn('reference-sitemap.xml', deployment.REQUIRED)
         routing = Path(__file__).with_name('reference.Caddyfile').read_text()
         self.assertIn('@referenceServerGerman path /reference-server.de.html', routing)
         self.assertIn('redir @referenceServerGerman https://reallife.flaremp.net/reference-server.de.html permanent', routing)
+        self.assertIn('rewrite @referenceRobots /reference-robots.txt', routing)
+        self.assertIn('rewrite @referenceSitemap /reference-sitemap.xml', routing)
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

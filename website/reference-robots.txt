@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://reallife.flaremp.net/sitemap.xml

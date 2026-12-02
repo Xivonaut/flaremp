@@ -10,6 +10,10 @@ links relative; the standalone offline preview rewrites them to their public
 destinations. No account or platform-only path is served on the reference
 vhost.
 
+Its own `/robots.txt` and `/sitemap.xml` list only the English root and German
+reference page. They are served from reviewed files in the atomic website
+release; the platform sitemap remains scoped to `flaremp.net`.
+
 FLAREMP is the multiplayer platform. Its planned Reallife reference server is
 a separate consumer of that platform. Work, economy, homes, government and
 weather belong to the reference-server vision, not mandatory platform rules.
