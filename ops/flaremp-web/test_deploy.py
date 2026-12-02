@@ -19,6 +19,8 @@ SPEC.loader.exec_module(deployment)
 
 class DeploymentTest(unittest.TestCase):
     def test_reference_language_route_is_checked_for_new_releases(self):
+        self.assertIn('index.de.html', deployment.REQUIRED)
+        self.assertIn('showcase-de.js', deployment.REQUIRED)
         self.assertIn('reference-server.de.html', deployment.REQUIRED)
         self.assertIn('reference-robots.txt', deployment.REQUIRED)
         self.assertIn('reference-sitemap.xml', deployment.REQUIRED)
@@ -50,6 +52,7 @@ class DeploymentTest(unittest.TestCase):
                                          '<script src="./object-motion/region-car.js"></script>'
                                          '<link rel="stylesheet" href="./object-motion/movement-compare.css">'
                                          '<script src="./object-motion/plaza-people.js"></script>'
+                                         '<a href="./index.de.html">Deutsch</a>'
                                          '<a href="./reference-server.html">Reference server</a>')
         (site / 'check.mjs').write_text("import test from 'node:test'; test('valid',()=>{});\n")
         (site / 'README.md').write_text('must not be published')
