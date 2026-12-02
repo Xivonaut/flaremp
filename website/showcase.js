@@ -9,7 +9,23 @@ const FlareShowcase=(()=>{
   const mint='#74f9dd',pink='#ff8db7',amber='#ffca94',muted='#63738e';
   function city(kind,content){
     const id='flare-scene-'+kind;
-    return `<svg viewBox="0 0 640 260" aria-hidden="true" focusable="false"><defs><linearGradient id="${id}-sky" x2="0" y2="1"><stop stop-color="#28223f"/><stop offset="1" stop-color="#0c1729"/></linearGradient><linearGradient id="${id}-sun" x2="0" y2="1"><stop stop-color="#ffcb99"/><stop offset="1" stop-color="#fb6caa" stop-opacity=".12"/></linearGradient><pattern id="${id}-grid" width="40" height="32" patternUnits="userSpaceOnUse"><path d="M40 0H0V32" fill="none" stroke="#7aa4c4" stroke-opacity=".12"/></pattern></defs><path d="M0 0H640V260H0Z" fill="url(#${id}-sky)"/><circle cx="510" cy="47" r="68" fill="url(#${id}-sun)" opacity=".55"/><path d="M0 69H640M0 79H640M0 92H640" stroke="#131d30" stroke-width="5"/><path d="M0 105H640V260H0Z" fill="url(#${id}-grid)"/><g fill="#17283d" stroke="#40506d" stroke-width="1"><path d="M0 103V65H24V44H47V83H65V60H85V104M105 102V75H133V49H154V101M175 103V69H198V39H216V70H240V103M413 103V74H433V52H458V103M554 103V60H581V35H604V76H624V55H640V103"/></g><path d="M0 249L146 115M640 249L494 115M0 230H640" stroke="#6e83a3" stroke-opacity=".16" fill="none"/>${content}</svg>`;
+    return `<svg viewBox="0 0 640 260" aria-hidden="true" focusable="false"><defs>
+      <linearGradient id="${id}-sky" x2="0" y2="1"><stop stop-color="#332743"/><stop offset=".49" stop-color="#151e35"/><stop offset="1" stop-color="#081523"/></linearGradient>
+      <radialGradient id="${id}-glow"><stop stop-color="#ffc293" stop-opacity=".58"/><stop offset=".56" stop-color="#fc8caa" stop-opacity=".23"/><stop offset="1" stop-color="#fb6caa" stop-opacity="0"/></radialGradient>
+      <pattern id="${id}-grid" width="40" height="32" patternUnits="userSpaceOnUse"><path d="M40 0H0V32" fill="none" stroke="#7aa4c4" stroke-opacity=".11"/></pattern>
+      <pattern id="${id}-windows" width="12" height="11" patternUnits="userSpaceOnUse"><path d="M4 3h3" stroke="#ffbe9d" stroke-opacity=".4" stroke-width="2"/></pattern>
+    </defs>
+    <path d="M0 0H640V260H0Z" fill="url(#${id}-sky)"/>
+    <ellipse cx="490" cy="80" rx="164" ry="88" fill="url(#${id}-glow)"/>
+    <circle cx="510" cy="49" r="37" fill="#ffb795" opacity=".8"/>
+    <path d="M0 88q100-12 210 0t230-2t200-1v22H0Z" fill="#1f2c42" opacity=".68"/>
+    <path d="M0 103V65h24V44h23v39h18V60h20v44m20-2V75h28V49h21v52m21 2V69h23V39h18v31h24v33m173 0V74h20V52h25v51m96 0V60h27V35h23v41h20V55h16v48" fill="#15273b" stroke="#52617c" stroke-width="1"/>
+    <path d="M0 103V65h24V44h23v39h18V60h20v44m20-2V75h28V49h21v52m21 2V69h23V39h18v31h24v33m173 0V74h20V52h25v51m96 0V60h27V35h23v41h20V55h16v48" fill="url(#${id}-windows)" opacity=".6"/>
+    <path d="M0 102H640" stroke="#f8ad9f" stroke-opacity=".34"/>
+    <path d="M0 105H640V260H0Z" fill="url(#${id}-grid)"/>
+    <path d="M0 254 166 105M640 254 474 105M0 230H640M0 174H640" stroke="#6e83a3" stroke-opacity=".18" fill="none"/>
+    <path d="M0 259H640" stroke="#74f9dd" stroke-opacity=".38" stroke-width="2"/>
+    ${content}</svg>`;
   }
   function scene(kind,key,model){
     let art='',legend='';
@@ -103,7 +119,8 @@ if(typeof document!=='undefined')(()=>{
   function animateState(name,panel,scene){
     const animations=new Set();stateAnimations.set(name,animations);
     const run=(node,frames,delay=0,duration=440)=>{if(!node?.animate)return;const animation=node.animate(frames,{duration,delay,easing:'cubic-bezier(.2,.8,.2,1)'});animations.add(animation);animation.onfinish=()=>{animations.delete(animation);if(!animations.size&&stateAnimations.get(name)===animations)stateAnimations.delete(name);};};
-    for(const [i,node] of [...scene.querySelectorAll('[data-scene-reveal]')].entries())run(node,[{opacity:.08},{opacity:Number(node.getAttribute('opacity')||1)}],Math.min(i*55,275));
+    run(scene.querySelector('.concept-scene-art svg'),[{opacity:.64,filter:'brightness(.72) saturate(.7)'},{opacity:1,filter:'none'}],0,540);
+    for(const [i,node] of [...scene.querySelectorAll('[data-scene-reveal]')].entries())run(node,[{opacity:.08,filter:'brightness(1.8)'},{opacity:Number(node.getAttribute('opacity')||1),filter:'brightness(1)'}],Math.min(i*55,275),480);
     for(const node of scene.querySelectorAll('[data-motion-marker]')){const offset=Number(node.getAttribute('data-enter-x')||0);run(node,offset?[{transform:`translateX(${offset}px)`,opacity:.45},{transform:'translateX(0)',opacity:1}]:[{opacity:.25},{opacity:1}],0,500);}
     for(const [i,node] of [...panel.querySelectorAll('.object-bucket li,.participant-list li,.fixture-steps li')].entries())run(node,[{opacity:.1,transform:'translateY(12px)'},{opacity:1,transform:'none'}],Math.min(i*55,275));
     for(const [i,node] of [...panel.querySelectorAll('.movement-steps li')].entries())run(node,[{opacity:.3,transform:'translateY(10px)',backgroundColor:'#74f9dd25'},{opacity:1,transform:'none',backgroundColor:'transparent'}],i*70);
