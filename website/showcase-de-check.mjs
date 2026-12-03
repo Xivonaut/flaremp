@@ -35,6 +35,7 @@ test('German showcase preserves a static translated default and language metadat
   assert.match(de,/Keine öffentliche Laufzeit oder Aktivierung|keine öffentliche Plugin-Laufzeitumgebung/);
   assert.match(de,/href="\.\/reference-server\.de\.html"/);
   assert.match(de,/href="\.\/account\.html">Anmelden \/ Registrieren<\/a>/);
+  assert.match(de,/href="\.\/development\.de\.html#progress"/);
   for(const key of new Set(texts(en)))assert.ok(words[key]||skip.has(key),`missing static translation: ${key}`);
   for(const [key,value] of Object.entries(words))assert.ok(value&&typeof value==='string',`empty translation: ${key}`);
   const jsonLd=[...de.matchAll(/<script type="application\/ld\+json">\s*([\s\S]*?)\s*<\/script>/g)].map(m=>JSON.parse(m[1]));

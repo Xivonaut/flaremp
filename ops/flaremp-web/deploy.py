@@ -15,7 +15,7 @@ import urllib.request
 
 PUBLIC_EXTENSIONS = {'.html', '.css', '.js', '.json', '.webp', '.png', '.jpg',
                      '.jpeg', '.svg', '.ico', '.woff', '.woff2', '.txt', '.xml', '.mp4'}
-REQUIRED = {'index.html', 'index.de.html', 'development.html', 'reference-server.html', 'reference-server.de.html', 'reference-server.css', 'reference-server.js', 'reference-robots.txt', 'reference-sitemap.xml', 'site.js', 'site.css',
+REQUIRED = {'index.html', 'index.de.html', 'development.html', 'development.de.html', 'development-de.css', 'reference-server.html', 'reference-server.de.html', 'reference-server.css', 'reference-server.js', 'reference-robots.txt', 'reference-sitemap.xml', 'site.js', 'site.css',
             'showcase.js', 'showcase-de.js', 'showcase.css', 'status-summary.js', 'scene-motion.js', 'scene-motion.css',
             'object-motion/region-car.js', 'object-motion/coupe-clean-patch.webp', 'object-motion/movement-compare.css',
             'object-motion/plaza-people.js', 'object-motion/plaza-walk.mp4',
@@ -111,7 +111,7 @@ def health(config, revision):
         paths.extend(['/showcase.js', '/showcase.css', '/status-summary.js',
                       '/urban-street-v2.webp'])
     if b'./index.de.html' in entrypoint:
-        paths.extend(['/index.de.html', '/showcase-de.js'])
+        paths.extend(['/index.de.html', '/showcase-de.js', '/development.de.html', '/development-de.css'])
     if b'./scene-motion.js' in entrypoint or b'./scene-motion.css' in entrypoint:
         paths.extend(['/scene-motion.js', '/scene-motion.css'])
     if b'./object-motion/region-car.js' in entrypoint:

@@ -20,6 +20,20 @@ const evidenceCss=read('evidence.css');
 const technologyCss=read('technology.css');
 const archiveCss=read('archive.css');
 
+test('German development summary is dated, scoped and reachable without scripts',()=>{
+  const german=read('development.de.html'),styles=read('development-de.css');
+  assert.match(german,/<html lang="de">/);
+  assert.match(german,/<meta name="robots" content="noindex,nofollow">/);
+  assert.match(german,/datetime="2026-12-01T08:37:38Z"/);
+  assert.match(german,/3aa43f31218bbab7634d97a89fb2cccada4a8b65/);
+  assert.equal((german.match(/<tr><th scope="row">M\d\d<\/th>/g)||[]).length,15);
+  assert.match(german,/interaktiven technischen Kapitel sind derzeit im englischen Archiv/);
+  assert.match(german,/Spielzugang und Client-\/Serverdownloads folgen daraus nicht/);
+  assert.match(german,/href="\.\/reference-server\.de\.html"/);
+  assert.doesNotMatch(german,/<script\b/i);
+  assert.match(styles,/prefers-reduced-motion/);
+});
+
 test('compact public status uses one evidence gate and date in both languages',()=>{
   const {showcaseStatusText}=runInNewContext(statusSummary+'\n({showcaseStatusText})');
   const english=showcaseStatusText(snapshot,'en');

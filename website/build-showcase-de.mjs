@@ -55,7 +55,7 @@ html=html.replace(/(<script type="application\/ld\+json">\n)([\s\S]*?)(\n<\/scri
 html=html.replaceAll('href="./" aria-label="FLAREMP-Startseite"','href="./index.de.html" aria-label="FLAREMP-Startseite"');
 html=html.replaceAll('href="./index.de.html" lang="de" hreflang="de" aria-label="Deutsch">DE</a>','href="./" lang="en" hreflang="en" aria-label="English">EN</a>');
 html=html.replace('href="./reference-server.html"','href="./reference-server.de.html"').replace('href="./reference-server.de.html" lang="de" hreflang="de">Deutsch</a>','href="./reference-server.html" lang="en" hreflang="en">English</a>');
-html=html.replaceAll('href="./development.html#progress"','href="./development.html#progress"');
+html=html.replaceAll('href="./development.html#progress"','href="./development.de.html#progress"');
 html=html.replace('<script src="./showcase.js" defer></script>',`<script type="application/json" id="showcase-translations">${JSON.stringify(translations).replaceAll('<','\\u003c')}</script>\n<script src="./showcase.js" defer></script>\n<script src="./showcase-de.js" defer></script>`);
 const output=join(root,'index.de.html');
 if(process.argv.includes('--check')){

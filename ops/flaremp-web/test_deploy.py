@@ -20,6 +20,8 @@ SPEC.loader.exec_module(deployment)
 class DeploymentTest(unittest.TestCase):
     def test_reference_language_route_is_checked_for_new_releases(self):
         self.assertIn('index.de.html', deployment.REQUIRED)
+        self.assertIn('development.de.html', deployment.REQUIRED)
+        self.assertIn('development-de.css', deployment.REQUIRED)
         self.assertIn('showcase-de.js', deployment.REQUIRED)
         self.assertIn('reference-server.de.html', deployment.REQUIRED)
         self.assertIn('reference-robots.txt', deployment.REQUIRED)
