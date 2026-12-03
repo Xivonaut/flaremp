@@ -30,6 +30,9 @@ test('German development summary is dated, scoped and reachable without scripts'
   assert.match(german,/interaktiven technischen Kapitel sind derzeit im englischen Archiv/);
   assert.match(german,/Spielzugang und Client-\/Serverdownloads folgen daraus nicht/);
   assert.match(german,/href="\.\/reference-server\.de\.html"/);
+  assert.equal((german.match(/<article><h3>/g)||[]).length,5);
+  assert.match(german,/genau eine Region den autoritativen Zustand/);
+  assert.match(german,/öffentliche TypeScript-Laufzeit.*nicht freigegeben/);
   assert.doesNotMatch(german,/<script\b/i);
   assert.match(styles,/prefers-reduced-motion/);
 });
