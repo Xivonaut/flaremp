@@ -32,6 +32,7 @@ test('German development summary is dated, scoped and reachable without scripts'
   assert.equal((german.match(/<tr><th scope="row">M\d\d<\/th>/g)||[]).length,15);
   assert.match(german,/interaktiven technischen Kapitel sind derzeit im englischen Archiv/);
   assert.match(german,/Spielzugang und Client-\/Serverdownloads folgen daraus nicht/);
+  assert.match(german,/MFA ist freiwillig und die Wiederherstellung per E-Mail derzeit nicht verfügbar/);
   assert.match(german,/href="\.\/reference-server\.de\.html"/);
   assert.equal((german.match(/<article><h3>/g)||[]).length,5);
   assert.match(german,/genau eine Region den autoritativen Zustand/);
@@ -46,6 +47,12 @@ test('English development archive links back to the German overview on desktop a
   assert.equal((html.match(/href="\.\/development\.de\.html#progress"[^>]*lang="de" hreflang="de">Deutsch<\/a>/g)||[]).length,2);
   assert.match(html,/<div class="motion-dock"[^>]*>[\s\S]*?href="\.\/development\.de\.html#progress" class="motion-top-link" lang="de" hreflang="de">Deutsch<\/a>/);
   assert.match(archiveCss,/max-width: 420px/);
+});
+
+test('archive distinguishes live account access from unavailable game services',()=>{
+  assert.match(html,/href="\.\/account\.html" lang="de" hreflang="de">Open login and registration \(German\)<\/a>/);
+  assert.match(html,/no live game service or public game deployment/);
+  assert.doesNotMatch(html,/no live service · no public deployment/);
 });
 
 test('compact public status uses one evidence gate and date in both languages',()=>{
@@ -1505,7 +1512,7 @@ test('creator language map distinguishes local authoring, planned runtime and op
 
 test('release gates remain disabled placeholders without fictional downloads or server data',()=>{
   assert.match(html,/class="release-gates"/);assert.match(html,/RELEASE NOT APPROVED/);assert.match(html,/NO PUBLIC DOWNLOAD/);assert.match(html,/REGISTRY PLANNED/);assert.match(html,/NO LIVE DATA/);assert.match(html,/no installer, launcher or production server package today/i);assert.match(html,/No listings, locations, ping values or player counts are connected yet/);
-  assert.equal((html.match(/class="release-disabled" disabled/g)||[]).length,2);assert.match(html,/Original browser-local concepts · no game integration · no live service · no public deployment/);
+  assert.equal((html.match(/class="release-disabled" disabled/g)||[]).length,2);assert.match(html,/Original browser-local concepts · no game integration · no live game service or public game deployment/);
   assert.match(css,/@keyframes release-orbit/);assert.match(css,/@keyframes radar-sweep/);assert.match(css,/\.pause-motion \.release-orbits/);assert.match(css,/prefers-reduced-motion:reduce\)\{\.release-orbits/);
 });
 
