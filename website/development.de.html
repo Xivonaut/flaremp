@@ -22,19 +22,30 @@
     <p class="eyebrow">FLAREMP / Öffentliche Entwicklung</p>
     <h1 id="title">Der Stand. <em>Die Grenzen.</em></h1>
     <p>FLAREMP entsteht als Multiplayer-Plattform mit Client, Server und Erweiterungssystem. Die technische Grundlage wird mit eigenen synthetischen Testdaten entwickelt. Eine unterstützte, autorisierte Spielschnittstelle ist Voraussetzung für jede spätere Spielintegration.</p>
-    <p class="note">Diese deutschsprachige Übersicht gibt den gespeicherten Stand vom <time datetime="2026-12-01T08:37:38Z">1. Dezember 2026, 09:37 MEZ</time> wieder. Sie ist keine Live-Telemetrie und keine Freigabe für Downloads oder Spielzugang. <a href="./development.html#progress" lang="en">Die interaktiven technischen Kapitel sind derzeit im englischen Archiv verfügbar.</a></p>
+    <p class="note">Der Roadmap-Snapshot unten stammt vom <time datetime="2026-12-01T08:37:38Z">1. Dezember 2026, 09:37 MEZ</time>; die jüngere Core-Beobachtung ist gesondert datiert. Diese Übersicht ist keine Live-Telemetrie und keine Freigabe für Downloads oder Spielzugang. <a href="./development.html#progress" lang="en">Die interaktiven technischen Kapitel sind derzeit im englischen Archiv verfügbar.</a></p>
+  </section>
+  <section id="latest-core" aria-labelledby="latest-core-title">
+    <p class="eyebrow">01 / Aktuelle Core-Beobachtung</p>
+    <h2 id="latest-core-title">Was der jüngere Stand belegt.</h2>
+    <p class="source">Beobachtet am <time datetime="2026-12-01T14:30:09Z">1. Dezember 2026, 15:30 MEZ</time> auf Branch <code>foundation/single-world-256-history</code>, Revision <a href="https://github.com/Xivonaut/flaremp/commit/8ef4fe230cb578de9c5b322c2977884ffc951553"><code>8ef4fe2</code></a>. Dies ist eine getrennte Beobachtung nach dem älteren Roadmap-Snapshot unten.</p>
+    <div class="facts">
+      <article><strong>Endlicher Fortschritt bestätigt</strong><p>PR #13 führte begrenzte Replikationsdiagnostik und eine abgesicherte Suche in bestätigten Basiszuständen zusammen. Die unabhängigen Linux- und Windows-Prüfungen für Native und Node waren an der aufgezeichneten Revision erfolgreich. Die bisherigen endlichen Berichte für 128 und 256 synthetische Clients blieben deterministisch gleich.</p></article>
+      <article><strong>PR #14: lokale Fixture</strong><p>Der weiterhin nicht zusammengeführte Entwurf prüft einen synthetischen Weltzustand mit 256 Clients und 10.000 Objekten. Für die längeren verteilten und dichten Taktprofile sind P99-Grenzen von 26,1 bzw. 23,9 ms und 27 bzw. 9 verpasste Fristen dokumentiert. Das ist keine produktive Spielerkapazität oder dauerhafte Leistungsabnahme.</p></article>
+      <article><strong>Abnahme offen</strong><p>Die Prüfung von ADR-155 und ein stabiler 25-ms-Nachweis stehen aus. Physischer Transport, ein live verteilter Regionenverbund und eine gemeinsame Welt mit 512 oder mindestens 1.000 Spielern bleiben geplant.</p></article>
+    </div>
+    <p class="source">Quellen: <a href="https://github.com/Xivonaut/flaremp/blob/8ef4fe230cb578de9c5b322c2977884ffc951553/ROADMAP.md">Roadmap zur Revision</a> · <a href="https://github.com/Xivonaut/flaremp/actions/runs/46653206272">PR-Prüflauf</a> · <a href="./status.json">gespeicherte Beobachtung</a>. Ein grüner Prüflauf ist keine Veröffentlichungsfreigabe.</p>
   </section>
   <section aria-labelledby="gate-title">
-    <p class="eyebrow">01 / Nachweis</p><h2 id="gate-title">Was ist belegt?</h2>
+    <p class="eyebrow">02 / Nachweis</p><h2 id="gate-title">Was ist belegt?</h2>
     <div class="facts">
       <article><strong>Grundlage verifiziert</strong><p>M01 wurde über den exakten Commit und die dokumentierten Linux-/Windows-CI-Prüfungen angenommen und per PR #1 in <code>main</code> zusammengeführt.</p></article>
       <article><strong>Lokale Implementierung</strong><p>Weitere Meilensteine enthalten Code und Tests mit synthetischen Fixtures. Das ersetzt keine Abnahme des Gesamtmeilensteins oder einen öffentlichen Release.</p></article>
       <article><strong>Kontozugang getrennt</strong><p>Der zentrale Kontodienst bietet Anmeldung und Registrierung auf <a href="./account.html">flaremp.net/account.html</a>. Die E-Mail bleibt im derzeitigen Modus unbestätigt; MFA ist freiwillig und die Wiederherstellung per E-Mail derzeit nicht verfügbar. Spielzugang und Client-/Serverdownloads folgen daraus nicht.</p></article>
     </div>
-    <p class="source">Gepinnte Statusquelle: <a href="./status.json">status.json</a>, Core-Revision <a href="https://github.com/Xivonaut/flaremp/commit/3aa43f31218bbab7634d97a89fb2cccada4a8b65"><code>3aa43f3</code></a>. Die getrennte Core-Entwicklung kann seit diesem gespeicherten Stand weitergegangen sein.</p>
+    <p class="source">Älterer Roadmap-Snapshot: <a href="./status.json">status.json</a>, Core-Revision <a href="https://github.com/Xivonaut/flaremp/commit/3aa43f31218bbab7634d97a89fb2cccada4a8b65"><code>3aa43f3</code></a>. Die getrennte Core-Entwicklung kann seit diesem gespeicherten Stand weitergegangen sein.</p>
   </section>
   <section aria-labelledby="milestones-title">
-    <p class="eyebrow">02 / Roadmap-Snapshot</p><h2 id="milestones-title">15 Meilensteine.</h2>
+    <p class="eyebrow">03 / Roadmap-Snapshot</p><h2 id="milestones-title">15 Meilensteine.</h2>
     <p>„Code“ bedeutet: Implementierung vorhanden, weitere Prüfung offen. „Geplant“ und „bedingt“ sind keine verfügbaren Funktionen.</p>
     <div class="table-scroll"><table><caption>Gespeicherte Meilensteine vom 1. Dezember 2026</caption><thead><tr><th scope="col">ID</th><th scope="col">Bereich</th><th scope="col">Stand</th></tr></thead><tbody>
       <tr><th scope="row">M01</th><td>Grundlage</td><td>Verifiziert</td></tr>
@@ -49,14 +60,14 @@
       <tr><th scope="row">M10</th><td>Entwicklerwerkzeuge</td><td>Lokaler Vorläufer</td></tr>
       <tr><th scope="row">M11</th><td>Plattformdienste</td><td>Geplant</td></tr>
       <tr><th scope="row">M12</th><td>Regionenverbund</td><td>Code</td></tr>
-      <tr><th scope="row">M13</th><td>Eigener Reallife-Referenzserver</td><td>Geplant</td></tr>
+      <tr><th scope="row">M13</th><td>Reallife-Konzept</td><td>Geplant</td></tr>
       <tr><th scope="row">M14</th><td>Spielintegration</td><td>Bedingt</td></tr>
       <tr><th scope="row">M15</th><td>Webauftritt</td><td>Code</td></tr>
     </tbody></table></div>
     <p class="source">Die genaue Abnahme und aktuelle Entwicklung stehen in der <a href="https://github.com/Xivonaut/flaremp/blob/main/ROADMAP.md">Roadmap</a> und im <a href="https://github.com/Xivonaut/flaremp/blob/main/SECURITY.md">Sicherheitsmodell</a>. Die Tabelle ist ein datierter Snapshot, keine automatisch aktualisierte Roadmap.</p>
   </section>
   <section aria-labelledby="technology-title">
-    <p class="eyebrow">03 / Technik</p><h2 id="technology-title">Fünf Blickwinkel.</h2>
+    <p class="eyebrow">04 / Technik</p><h2 id="technology-title">Fünf Blickwinkel.</h2>
     <p>Die interaktiven Szenen im <a href="./development.html#technology" lang="en">englischen Archiv</a> veranschaulichen die Architektur. Sie zeigen keine laufende Spielverbindung und keine gemessene Netzwerkkapazität.</p>
     <div class="topics">
       <article><h3>Objekt-Streaming</h3><p>Lokale Tests wählen relevante Objekte anhand von Sichtbereich und Dimension aus. Modulare Asset-Auslieferung im echten Client steht noch aus.</p></article>
@@ -67,7 +78,7 @@
     </div>
   </section>
   <section aria-labelledby="scope-title">
-    <p class="eyebrow">04 / Projektgrenze</p><h2 id="scope-title">Eine Plattform. Eigene Welten.</h2>
+    <p class="eyebrow">05 / Projektgrenze</p><h2 id="scope-title">Eine Plattform. Eigene Welten.</h2>
     <p>Creator sollen eigene Gamemodes und optionale Erweiterungen wählen können. Unser geplanter <a href="./reference-server.de.html">Reallife-Referenzserver</a> ist ein separater Verbraucher der Plattform. Jobs, Häuser, Wirtschaft, Staat und Wetter sind Konzepte dieses Servers und keine allgemeinen Plattformregeln.</p>
     <p>Öffentliche Client-/Serverdownloads, produktive Spielerkapazität, KI-Werkzeuge, Bereitstellung und eine Spielverbindung sind derzeit nicht nachgewiesen.</p>
   </section>

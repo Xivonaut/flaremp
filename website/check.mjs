@@ -28,6 +28,13 @@ test('German development summary is dated, scoped and reachable without scripts'
   assert.match(german,/<link rel="alternate" hreflang="en" href="https:\/\/flaremp\.net\/development\.html">/);
   assert.match(german,/href="\.\/development\.html#progress" lang="en" hreflang="en">English<\/a>/);
   assert.match(german,/datetime="2026-12-01T08:37:38Z"/);
+  assert.match(german,/datetime="2026-12-01T14:30:09Z"/);
+  assert.match(german,/8ef4fe230cb578de9c5b322c2977884ffc951553/);
+  assert.match(german,/46653206272/);
+  assert.match(german,/PR #14: lokale Fixture/);
+  assert.match(german,/keine produktive Spielerkapazität oder dauerhafte Leistungsabnahme/);
+  assert.match(german,/Ein grüner Prüflauf ist keine Veröffentlichungsfreigabe/);
+  assert.match(german,/<tr><th scope="row">M13<\/th><td>Reallife-Konzept<\/td><td>Geplant<\/td><\/tr>/);
   assert.match(german,/3aa43f31218bbab7634d97a89fb2cccada4a8b65/);
   assert.equal((german.match(/<tr><th scope="row">M\d\d<\/th>/g)||[]).length,15);
   assert.match(german,/interaktiven technischen Kapitel sind derzeit im englischen Archiv/);
