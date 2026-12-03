@@ -57,5 +57,13 @@ html=html.replaceAll('href="./index.de.html" lang="de" hreflang="de" aria-label=
 html=html.replace('href="./reference-server.html"','href="./reference-server.de.html"').replace('href="./reference-server.de.html" lang="de" hreflang="de">Deutsch</a>','href="./reference-server.html" lang="en" hreflang="en">English</a>');
 html=html.replaceAll('href="./development.html#progress"','href="./development.html#progress"');
 html=html.replace('<script src="./showcase.js" defer></script>',`<script type="application/json" id="showcase-translations">${JSON.stringify(translations).replaceAll('<','\\u003c')}</script>\n<script src="./showcase.js" defer></script>\n<script src="./showcase-de.js" defer></script>`);
-writeFileSync(join(root,'index.de.html'),html);
-console.log(`German showcase: ${translated.size} strings translated`);
+const output=join(root,'index.de.html');
+if(process.argv.includes('--check')){
+  if(readFileSync(output,'utf8')!==html){
+    console.error('German showcase is stale; run node website/build-showcase-de.mjs');
+    process.exitCode=1;
+  }else console.log(`German showcase is current: ${translated.size} strings translated`);
+}else{
+  writeFileSync(output,html);
+  console.log(`German showcase: ${translated.size} strings translated`);
+}

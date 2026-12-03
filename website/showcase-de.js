@@ -17,6 +17,9 @@
     for(const child of node.childNodes)translate(child);
   };
   translate(document.body);
-  const observer=new MutationObserver(records=>{for(const record of records){if(record.type==='characterData')translate(record.target);else for(const node of record.addedNodes)translate(node);}});
-  observer.observe(document.body,{subtree:true,childList:true,characterData:true});
+  const observer=new MutationObserver(records=>{for(const record of records){
+    if(record.type==='characterData'||record.type==='attributes')translate(record.target);
+    else for(const node of record.addedNodes)translate(node);
+  }});
+  observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-label','alt','data-story-title','data-story-note']});
 })();
