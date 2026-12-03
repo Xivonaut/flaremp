@@ -245,9 +245,9 @@ test('public account access is stated separately from unavailable game releases'
   assert.equal(identity.reviewedWebsiteTree,'9c0ace38b39f43db5517b9387fb85a7c6c8e98b7');
   assert.match(identity.scope,/synthetic account completed direct registration/);
   assert.match(identity.limitations,/No confirmation mail or email recovery/);
-  assert.equal(snapshot.publicWebReleaseObservation.sourceCommit,'0e02b0c7ad9385e2d848feabc939c6614786afb7');
-  assert.equal(snapshot.publicWebReleaseObservation.websiteTree,'c71d6a391ae1f6a408a5d1d52b32ef52646c1e06');
-  assert.equal(snapshot.publicWebReleaseObservation.reviewManifestSha256,'511c1e7c730157a84e9dee6cda6bf405120c9a8c0c7a3fc504b8dcfdcf81fa33');
+  assert.equal(snapshot.publicWebReleaseObservation.sourceCommit,'ca920b9b4423446d7fda20cc9c4ba855be1b6b1e');
+  assert.equal(snapshot.publicWebReleaseObservation.websiteTree,'94c3d380ee643b61161f72c7557d50bc13c2012d');
+  assert.equal(snapshot.publicWebReleaseObservation.reviewManifestSha256,'849a696e863f7a67c0f65e77c232884d1591b33bb9b95edaec0f8b915e915960');
 });
 test('the separate Reallife concept is directly reachable in German',()=>{
   assert.match(showcaseHtml,/href="\.\/reference-server\.de\.html" lang="de" hreflang="de">Deutsch<\/a>/);

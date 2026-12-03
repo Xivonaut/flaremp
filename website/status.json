@@ -30,12 +30,12 @@
     "limitations": "Email is required but unverified. No confirmation mail or email recovery; unverified addresses have no ownership proof. MFA is optional, but once enabled remains required. Public game client/server downloads, playable integration, creator SDK and server provisioning are not implied. This is a separate account subservice; M11 overall remains planned. Exact-commit public CI for the private identity candidate was not observed."
   },
   "publicWebReleaseObservation": {
-    "observedAt": "2026-12-02T21:37:18Z",
-    "sourceCommit": "0e02b0c7ad9385e2d848feabc939c6614786afb7",
-    "websiteTree": "c71d6a391ae1f6a408a5d1d52b32ef52646c1e06",
-    "reviewManifestSha256": "511c1e7c730157a84e9dee6cda6bf405120c9a8c0c7a3fc504b8dcfdcf81fa33",
-    "scope": "Server release.json and public release.json matched this exact checked main website revision, deployed at 2026-12-02T20:38:36.851983Z. The identity service, origin sync timer and web deploy timer were active; public account GET returned 200 and the account API registration mode returned direct-unverified. The German account alias redirected to the live account page; the separate German reference page was not retested in this observation.",
-    "limitations": "This checks one public release and service state, not future uptime, email delivery, a game server, a launcher release, completed site-wide bilingual content or production client/server acceptance."
+    "observedAt": "2026-12-03T03:28:48Z",
+    "sourceCommit": "ca920b9b4423446d7fda20cc9c4ba855be1b6b1e",
+    "websiteTree": "94c3d380ee643b61161f72c7557d50bc13c2012d",
+    "reviewManifestSha256": "849a696e863f7a67c0f65e77c232884d1591b33bb9b95edaec0f8b915e915960",
+    "scope": "Server release.json and public release.json matched this exact checked main website revision, deployed at 2026-12-03T02:35:33.650315Z. The isolated identity service, origin sync timer and web deploy timer were active. The German development page and public account GET returned HTTP 200; the account API registration mode returned direct-unverified.",
+    "limitations": "This is a point-in-time web release and service observation, not future uptime or a repeat registration/login E2E. Unverified email has no ownership proof or email recovery. Interactive archive chapters and the central account UI are not fully bilingual. No public game server, launcher or client/server release is implied."
   },
   "updated": "2026-12-01T08:37:38Z",
   "webBranchCheck": {
