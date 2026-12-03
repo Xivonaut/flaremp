@@ -587,6 +587,71 @@ Fresh final Linux verification: 362 Rust tests, 215 strict Node tests against re
 
 ADR-153 finite 256-client stage acceptance: exact final head `39c41e3a55fdac727f57d50fd5d702e0b86b124e` passed [PR 46633871504](https://github.com/Xivonaut/flaremp/actions/runs/46633871504) and [push 46633861700](https://github.com/Xivonaut/flaremp/actions/runs/46633861700): all eight jobs green, both new full-scale single-world smoke profiles successful on Linux and Windows, six non-expired nonzero native artifacts with SHA-256 metadata at that head per run. PR #12 merged unchanged/conflict-free at `497832a87b08a34e6de19a500e2206cf0d9a861f`. No sustained 256, 512/1,000, full-stack or real transport acceptance. ADR-154 now diagnoses dense tails before raising capacity.
 
+### ADR-155 candidate: same-replica immutable consecutive-state sharing (2026-12-01)
+
+Finite original synthetic workload, not production capacity: 256 active clients in one world, 10,000 entities, 514 ticks/two retained cycles, 300,000 aggregate/205,392 keyframe/1,024 delta byte caps and unchanged 512-view limit. Rust 1.85.1 release, shared Linux x86_64 AMD EPYC 9V74, nine available logical processors, reported MemTotal 10,206,472 KiB. No dedicated 32-GiB machine or enforced production memory budget. Separate sequential fresh processes, no competing tests deliberately run during measurement; shared runner load is uncontrolled.
+
+The initial diagnostic-only build found 44,707,840 committed records, 37,822 identical adjacent states containing 19,364,864 records, 673,792 abandoned staged records and peak per-replica retained vector capacity 8,192 records in the dense layout. A first full-comparison sharing prototype had a dense median unpaced CPU cost of 4.633 s versus 4.314 s before (three pairs); do not retain its extra full-state comparison on adaptive ordinary frames. The revised candidate derives exact identity during staging/selection, independently asserts it in debug builds, and still compares full frames bitwise.
+
+The following are fresh unpaced three-pair CPU user+system seconds (alternating baseline/candidate, identical command; no elapsed samples interpreted as CPU):
+
+| Layout | Baseline trials | Candidate trials | Median before → after |
+|---|---|---|---|
+| Distributed | 0.669 / 0.574 / 0.549 | 0.742 / 0.655 / 0.810 | 0.574 → 0.742 |
+| Clustered | 5.062 / 4.408 / 4.340 | 4.375 / 4.276 / 4.415 | 4.408 → 4.375 |
+
+Unpaced command: `owned_impairment_profile 256 10000 180 1024 --budgeted-recovery --layout <distributed|clustered> --retained 2 --fixed-timing`. Paced command uses `--paced-budgeted-recovery` and adds `--memory`; control adds `--unprofiled-host`. One isolated before/after paced process per mode/layout, same 514 ticks; earlier prototype measurements excluded from this table.
+
+| Layout / mode | Baseline host P50/P95/P99/max ms | Candidate host P50/P95/P99/max ms | Loop P99 before → after ms | Misses before → after | CPU s before → after | RSS peak KiB before → after |
+|---|---|---|---|---|---|---|
+| Distributed control | 1.4/3.0/7.0/15.436 | 1.6/3.4/21.5/70.443 | 14.3 → 61.7 | 0 → 8 | 1.325 → 1.972 | 9,884 → 9,356 |
+| Distributed profile | 1.5/3.1/12.2/36.006 | 1.5/4.5/18.4/78.157 | 31.9 → 46.9 | 6 → 10 | 1.722 → 1.935 | 9,904 → 9,356 |
+| Clustered control | 9.3/16.0/39.1/102.686 | 9.3/17.1/25.7/83.858 | 46.4 → 32.9 | 10 → 5 | 6.078 → 6.154 | 163,204 → 161,700 |
+| Clustered profile | 9.6/15.0/23.0/68.705 | 9.0/15.7/23.4/52.549 | 36.0 → 27.1 | 6 → 5 | 5.617 → 5.835 | 163,400 → 161,652 |
+
+Candidate profile work (514 ticks): distributed committed 1,360,424, duplicates 99,701 states / 1,043,113 records, distinct retained 317,311, abandoned zero, peak capacity 77; clustered committed 44,707,840, duplicates 37,822 states / 19,364,864 records, distinct retained 25,342,976, abandoned 673,792, peak capacity 7,680. Thus 43.3% of dense committed logical records reuse preceding storage, but peak retained capacity falls only 6.25% at the busiest individual replica, and whole fixture RSS falls only about 1%. Counts are not heap bytes or allocations; fixture RSS includes all simulated clients. The dense candidate control first/last RSS window peaks were 159,660/161,700 KiB; the baseline was 162,768/163,204 KiB. Both had 18 available samples, zero unavailable. Worst candidate control tick 22 exceeded deadline by 86.157 ms (outer phase microseconds 338/10,454/83,858/24,839); all five misses dominated by host. Distributed candidate control worst tick 246 exceeded deadline by 72.695 ms (1,232/24,318/70,444/10,034), with four host and four ingress dominated misses. These are elapsed observations, not causal CPU attribution.
+
+All six paired unpaced 256 runs, both 128-player 10,000-entity layouts, and all four final paced reports exactly match the original deterministic report for the same layout. Dense settled views 512/512 contain all 256 players, max settled view age five ticks, max accepted gap 31 ticks, convergence, expiry and recovery all 512/512 client-cycles, no queue overflow, peak tick payload 271,068 bytes and keyframe 205,392 bytes. No change to wire/fairness/freshness. Local workspace tests: 367 passed, including explicit signed-zero identity, ACK/expiry/resync and unchanged state sharing.
+
+**Disposition:** implementation candidate, not an accepted optimization or sustained capacity claim. The dense control P99 is still 25.7 ms; distributed unpaced median CPU increased and paced misses worsened. More controlled repetition/attribution and/or an allocation strategy avoiding sparse-view overhead are required before merging this candidate. 512/1,000 shared-world stages, real transport, integrated application RSS and 32-GiB self-hosting gate remain open.
+
+#### ADR-155 follow-up: exact small-view no-op and dense stage reserve
+
+The previous candidate head `fef3b056d3c4a39bda75d08394de9458f67c8abe` passed [PR CI](https://github.com/Xivonaut/flaremp/actions/runs/46648844454) and [push CI](https://github.com/Xivonaut/flaremp/actions/runs/46648835376) but was not merged. Scratch-only prototype testing (three interleaved baseline/previous-candidate/prototype trials, same 514 ticks) showed distributed median CPU 0.635 / 0.620 / 0.759 seconds and dense 4.439 / 4.200 / 4.109 seconds. It therefore did not solve the small-view overhead.
+
+The follow-up skips stage copying only for authoritative relevant views of at most 64 records that are bit-identical to the latest advertised state, checking mandatory carried delta bytes against the older confirmed ACK first. It retains the normal encoder and age update. Large stages reuse only cleared exact-capacity reserves, and those buffers never alias retained history. Same machine, Rust 1.85.1, original workload/commands above. Three sequential independent before/after CPU pairs:
+
+| Layout | Pre-ADR-155 baseline CPU s | Follow-up CPU s | Median before → after |
+|---|---|---|---|
+| Distributed | 0.619 / 0.602 / 0.678 | 0.577 / 0.557 / 0.533 | 0.619 → 0.557 (-10.0%) |
+| Clustered | 4.742 / 4.278 / 4.748 | 4.668 / 4.454 / 5.025 | 4.742 → 4.668 (-1.6%) |
+
+Fresh independent 514-tick paced windows (baseline/follow-up, profiled/control):
+
+| Layout/mode | Baseline host P50/P95/P99/max ms | Follow-up host P50/P95/P99/max ms | Loop P99 ms before → after | Misses before → after | CPU s before → after | RSS peak KiB before → after |
+|---|---|---|---|---|---|---|
+| Distributed control | 1.5/3.8/11.2/26.069 | 1.6/2.9/5.7/38.405 | 25.8 → 10.9 | 5 → 1 | 1.651 → 1.442 | 9,888 → 9,360 |
+| Distributed profile | 1.8/3.1/8.1/16.620 | 1.7/2.4/4.9/11.956 | 18.5 → 8.3 | 1 → 0 | 1.651 → 1.336 | 9,908 → 9,364 |
+| Clustered control | 9.2/15.2/19.1/53.344 | 9.4/16.6/25.1/56.265 | 26.2 → 31.4 | 3 → 5 | 5.817 → 5.942 | 163,200 → 161,708 |
+| Clustered profile | 9.1/15.1/19.0/28.724 | 9.0/15.9/23.5/39.239 | 24.0 → 27.7 | 2 → 3 | 5.287 → 5.447 | 163,400 → 161,740 |
+
+Distributed profile skips 89,472 complete no-op stage operations / 936,009 records; 33,552 ordinary stages acquire fresh buffers, zero large reserve acquisitions. Dense profile has 38,880 exact-capacity reused and 46,566 fresh stage acquisitions, no small no-op frames. The original history-duplicate record counts and all exact deterministic reports remain unchanged. Candidate control worst deadlines: distributed tick 30, 18.442 ms excess, outer phase microseconds 389/7,042/38,406/5,937; clustered tick 39, 47.032 ms excess, 1,609/14,081/56,265/8,409. All six candidate-control misses are host-dominant. These observations cannot isolate causes of scheduler delays.
+
+All six paired unpaced 256-player and both 128-player 10,000-entity reports exactly match the pre-ADR-155 reference. All eight 514-tick paced reports also match exactly, with no change in delivered state, fairness, recovery, expiry, freshness, or budgets. Unit tests cover exact-size reserve pointer reuse without history aliasing, independent per-replica sharing, ACK/expiry/resync and small no-op mandatory carried upserts at the exact 62-byte limit, in addition to signed-zero and existing selection oracles. Local workspace: 368 passed; formatting and Clippy all-targets passed.
+
+The sparse CPU regression from the first history-sharing candidate is not present in the new three-pair 514-tick workload. Dense CPU differences are small/mixed; the 25.1 ms control P99 and five misses are still above the sustained target. Do not equate 43.3% logical dense duplicate records with total RAM savings (fixture RSS fell only ~0.9%).
+
+Additional independently launched four-retained-cycle control windows (1,028 ticks each; same args except `--retained 4`, candidate first, then baseline):
+
+| Layout | Baseline host P50/P95/P99/max ms | Follow-up host P50/P95/P99/max ms | Loop P99 ms before → after | Misses before → after | CPU s before → after | RSS peak KiB before → after |
+|---|---|---|---|---|---|---|
+| Distributed | 1.5/2.7/18.2/46.704 | 1.6/4.7/26.1/153.007 | 43.1 → 64.8 | 12 → 27 | 3.261 → 4.658 | 9,884 → 9,472 |
+| Clustered | 9.9/15.2/44.6/259.172 | 9.8/15.2/23.9/115.867 | 76.4 → 32.4 | 20 → 9 | 13.290 → 11.871 | 163,336 → 161,932 |
+
+Both original and candidate complete reports match exactly over 1,028 ticks. Dense settled views 1,024/1,024 contain all 256 players, max settled view age five ticks, max accepted gap 31 ticks, peak payload/keyframe 271,215/205,392 bytes. RSS first/last closed/last window peaks in KiB: distributed baseline 9,500/9,852/9,852 vs candidate 8,940/9,472/9,304; clustered baseline 162,768/163,336/162,664 vs candidate 153,024/161,932/161,100. Each window had 35–37 samples total per process and zero unavailable. Worst candidate dense deadline tick 386, excess 116.258 ms, phase microseconds 1,347/39,569/101,830/6,844 (all nine host dominant); distributed tick 407, excess 155.687 ms, 829/23,874/153,007/11,310 (17 ingress and 10 host dominant). These observations include uncontrolled shared-host scheduling.
+
+The longer distributed paced regression prompted a separate 1,028-tick unpaced CPU check pinned to logical CPU 2 using `taskset -c 2` (candidate first then baseline, three pairs, no paced sleeps). Original CPU s 1.293/1.763/1.759, candidate 1.405/1.348/1.367; median 1.759 → 1.367 (-22.3%), with one slower pair. The affinity pin is not exclusive core isolation. Exact reports unchanged. Collectively the deterministic work reduction and repeated unpaced CPU measurements support the finite optimization experiment, not a universal CPU or elapsed-tail speedup. The latest long distributed paced control fails P99 and misses; the long dense control meets P99 but misses deadlines. No sustainable/full-stack or 512/1,000-player acceptance; repeat on isolated target hardware and retain phase attribution.
+
 ### ADR-154 bounded replica work and paced control (2026-12-01)
 
 Original 256-client single world, 10,000 entities, 514 ticks/two retained cycles, two fresh sequential processes per mode/layout. Same release toolchain (Rust 1.85.1), shared Linux x86_64 AMD EPYC 9V74, nine available logical processors, same 300,000 aggregate/205,392 keyframe/1,024 delta payload caps, 512 view entries, virtual loss and delay. `owned_impairment_profile 256 10000 180 1024 --paced-budgeted-recovery --layout <distributed|clustered> --retained 2 --fixed-timing --memory`, add `--unprofiled-host` for the control. Bash `time` user+system CPU separately from elapsed tick timings. Profiled mode includes inner clocks and aggregate counters, control only the outer timing. All eight complete deterministic reports match the ADR-153 exact independent unpaced reference, including visibility/freshness, 512 client-cycle outcomes each, no pressure/overflow; fresh 128/10,000 unpaced two-cycle reports match both legacy reference layouts exactly.
@@ -645,6 +710,8 @@ Final gated-cursor paced repeat, same configuration/commands as the initial tabl
 Final RSS 18–19 available samples each: first/final peaks 9,476–9,496 / 9,888–9,892 KiB distributed, 162,780–162,840 / 163,180–163,192 dense. Dense profile worst tick 38, excess 285.478 ms, lag/pre/host/post 0.186/5.227/298.963/14.433 ms, inclusive replication 296.008 ms (relevance 66.791, staging 113.813, selection 23.195, frame 33.735, enqueue 47.042, residual 11.430 ms); 196 deliveries/60 aggregate deferrals, 263,684 payload/51,348 keyframe bytes, 192 carried and 4 confirmed stages; 98,304 cloned records, 45,574 candidates/4,017 admitted. Dense outer-only control still misses 25 ms P99; paced CPU does not establish improvement in control mode even though unpaced dense paired CPU did. Retain the proven exact ordered lookup and document mixed elapsed evidence, no sustained performance or memory acceptance. Next: isolate carried-state cloning/retention and immutable history duplication with allocation-aware counters and controlled comparisons, then explicit versioned 512+ crowd visibility contract. Do not claim 512 or 1,000 acceptance from this result.
 
 Final local verification: 365 Rust tests (three additions: branch/counter parity, paced outer-only control parity, 64/65-record lookup boundary and sparse late/missing baseline IDs against the independent map oracle); 215 strict Node tests against rebuilt native binaries and fixture examples, zero failures/ignored/skips. fmt, warning-denied Clippy, workspace all-target check, release workspace/fixture builds passed. Both new one-cycle dense paced smoke commands passed with exact report parity. Final 128/10,000 two-cycle reports still equal ADR-153 references in both layouts. Exact Linux/Windows CI remains required.
+
+ADR-154 exact-head acceptance: `26a6110251c3669f9cdf356f37036131248b3df4` passed [PR 46643452089](https://github.com/Xivonaut/flaremp/actions/runs/46643452089) and [push 46643440774](https://github.com/Xivonaut/flaremp/actions/runs/46643440774): eight green jobs, both new paced 256-client smoke modes on both platforms, six non-expired nonzero artifacts per run with exact head and SHA-256 metadata. Local core blobs matched all 201 paths; already merged website and web-ops blobs were retained byte-for-byte, synchronized main unchanged through merge. PR #13 merged at `b1c1d7bac486944bbbd79e1c5d329d2c6e3befa3`. Private owner-server archival of all six exact PR ZIPs completed, each SHA256SUMS verification OK. No game deployment, release or sustained performance acceptance. Next ADR-155.
 
 ## CI diagnosis and acceptance
 
