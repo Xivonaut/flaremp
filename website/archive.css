@@ -136,3 +136,8 @@
   .memory-signal i { animation: none!important }
   .memory-chart .budget-track i { transition: none!important }
 }
+@media (max-width: 420px) {
+  .development-archive .motion-dock { flex-wrap: wrap; }
+  .development-archive .motion-dock .control { flex: 1 0 100%; }
+  .development-archive .motion-dock .motion-top-link { flex: 1 1 0; min-width: 0; }
+}

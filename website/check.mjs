@@ -24,6 +24,9 @@ test('German development summary is dated, scoped and reachable without scripts'
   const german=read('development.de.html'),styles=read('development-de.css');
   assert.match(german,/<html lang="de">/);
   assert.match(german,/<meta name="robots" content="noindex,nofollow">/);
+  assert.match(german,/<link rel="alternate" hreflang="de" href="https:\/\/flaremp\.net\/development\.de\.html">/);
+  assert.match(german,/<link rel="alternate" hreflang="en" href="https:\/\/flaremp\.net\/development\.html">/);
+  assert.match(german,/href="\.\/development\.html#progress" lang="en" hreflang="en">English<\/a>/);
   assert.match(german,/datetime="2026-12-01T08:37:38Z"/);
   assert.match(german,/3aa43f31218bbab7634d97a89fb2cccada4a8b65/);
   assert.equal((german.match(/<tr><th scope="row">M\d\d<\/th>/g)||[]).length,15);
@@ -35,6 +38,14 @@ test('German development summary is dated, scoped and reachable without scripts'
   assert.match(german,/öffentliche TypeScript-Laufzeit.*nicht freigegeben/);
   assert.doesNotMatch(german,/<script\b/i);
   assert.match(styles,/prefers-reduced-motion/);
+});
+
+test('English development archive links back to the German overview on desktop and mobile',()=>{
+  assert.match(html,/<link rel="alternate" hreflang="en" href="https:\/\/flaremp\.net\/development\.html">/);
+  assert.match(html,/<link rel="alternate" hreflang="de" href="https:\/\/flaremp\.net\/development\.de\.html">/);
+  assert.equal((html.match(/href="\.\/development\.de\.html#progress"[^>]*lang="de" hreflang="de">Deutsch<\/a>/g)||[]).length,2);
+  assert.match(html,/<div class="motion-dock"[^>]*>[\s\S]*?href="\.\/development\.de\.html#progress" class="motion-top-link" lang="de" hreflang="de">Deutsch<\/a>/);
+  assert.match(archiveCss,/max-width: 420px/);
 });
 
 test('compact public status uses one evidence gate and date in both languages',()=>{
